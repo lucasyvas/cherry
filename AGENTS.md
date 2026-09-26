@@ -60,8 +60,8 @@ service + error over `views`/`apps`/`components`/`databases`/`models` + the cher
 a leaf: its repository owns the pool **and the encryption key**; domains resolve their own
 secret ids and delegate decryption by id — never the other way around. No secrets
 router (write-only, admin scope, nothing serialized). Organizations is a leaf too:
-`ensure` provisions in admin scope, while read/rename/delete run on the org's own
-scope; an organization is soft-deleted only when it has no live dependents.
+`create`/`list` run in admin scope, while get/rename/delete scope to the addressed
+org id; an organization is soft-deleted only when it has no live dependents.
 
 ## Services & routes
 
@@ -200,12 +200,13 @@ scope; an organization is soft-deleted only when it has no live dependents.
   `cherry_core::Pagination`/`Page` from the repository up (see
   `cherry_core::pagination`). The **message is a static string** (never
   interpolated); the **`context` object carries machine detail** (ids, offending
-  values). `OrgId` reads the org header (400 on missing/malformed);
-  `ValidJson`/`ValidPath`/`ValidQuery` funnel bad input to one 400 envelope.
-- Routes (all `x-organization-id`): `GET /health`; **organizations** (`POST
-  /organizations` self-provisions the header org, `{name}`; `GET /organizations`;
-  `GET|PATCH|DELETE /organizations/{organization_id}`, all self-scoped — a path id the
-  header does not own is `404`, and delete is `409` while live dependents exist);
+  values). `OrgId` reads the org header (400 on missing/malformed) on tenant-scoped
+  routes; `ValidJson`/`ValidPath`/`ValidQuery` funnel bad input to one 400 envelope.
+- Routes (all except organizations take `x-organization-id`): `GET /health`;
+  **organizations** (no header: `POST /organizations` creates an organization and mints
+  its id, `{name}`; `GET /organizations` lists every organization;
+  `GET|PATCH|DELETE /organizations/{organization_id}`; delete is `409` while live
+  dependents exist);
   **databases** (`POST /databases`
   registers or updates by name, `{name, url, schema, dialect}`; `GET /databases`; and
   `GET|PATCH|DELETE /databases/{database_id}`); **components catalogues**

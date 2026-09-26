@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Organizations service: provisioning and the organization's own lifecycle.
+//! Organizations service: creation and the organization's own lifecycle.
 
 use std::sync::Arc;
 
@@ -24,38 +24,33 @@ impl OrganizationsService {
         Arc::new(Self { repository })
     }
 
-    /// Return the organization if it exists, creating it otherwise.
-    pub async fn ensure(
+    /// Create an organization with a freshly minted id.
+    pub async fn create(
         &self,
         tx: Option<&mut AdminTx<'_, '_>>,
-        org_id: OrgId,
         name: Name,
     ) -> Result<Organization, OrganizationsError> {
         let mut tx = Tx::admin(self.repository.pool(), tx).await?;
-        let raw = tx.inner().await?;
 
-        let organization = match self.repository.find_by_id(raw, org_id).await? {
-            Some(organization) => organization,
+        let organization = Organization::new(OrgId::new(), name);
 
-            None => {
-                let organization = Organization::new(org_id, name);
-                self.repository.insert(raw, &organization).await?
-            }
-        };
+        let organization = self
+            .repository
+            .insert(tx.inner().await?, &organization)
+            .await?;
 
         tx.commit().await?;
 
         Ok(organization)
     }
 
-    /// Load an organization by id; `None` when the org does not own it.
+    /// Load an organization by id; `None` when it does not exist.
     pub async fn get(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
-        org_id: OrgId,
         organization_id: OrgId,
     ) -> Result<Option<Organization>, OrganizationsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), organization_id, tx).await?;
 
         let organization = self
             .repository
@@ -67,14 +62,13 @@ impl OrganizationsService {
         Ok(organization)
     }
 
-    /// The organizations visible to the org, newest first.
+    /// Every organization, newest first.
     pub async fn list(
         &self,
-        tx: Option<&mut OrgTx<'_, '_>>,
-        org_id: OrgId,
+        tx: Option<&mut AdminTx<'_, '_>>,
         pagination: Pagination,
     ) -> Result<Page<Organization>, OrganizationsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::admin(self.repository.pool(), tx).await?;
         let organizations = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
@@ -82,15 +76,14 @@ impl OrganizationsService {
         Ok(organizations)
     }
 
-    /// Rename an organization. An unowned target is `NotFound`.
+    /// Rename an organization. A missing organization is `NotFound`.
     pub async fn update(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
-        org_id: OrgId,
         organization_id: OrgId,
         name: Name,
     ) -> Result<Organization, OrganizationsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), organization_id, tx).await?;
         let raw = tx.inner().await?;
 
         let existing = self
@@ -113,15 +106,14 @@ impl OrganizationsService {
         Ok(organization)
     }
 
-    /// Soft-delete an organization. Live dependents are `HasDependents`; an
-    /// unowned target is `NotFound`.
+    /// Soft-delete an organization. Live dependents are `HasDependents`; a
+    /// missing organization is `NotFound`.
     pub async fn delete(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
-        org_id: OrgId,
         organization_id: OrgId,
     ) -> Result<(), OrganizationsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), organization_id, tx).await?;
 
         self.repository
             .delete(tx.inner().await?, organization_id)

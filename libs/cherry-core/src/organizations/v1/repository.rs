@@ -50,9 +50,12 @@ impl OrganizationsRepository {
             ])
             .build_sqlx(PostgresQueryBuilder);
 
-        sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
+        if let Err(err) = sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
             .execute(&mut **tx)
-            .await?;
+            .await
+        {
+            return Err(OrganizationsError::from_insert(err));
+        }
 
         self.find_by_id(tx, organization.id)
             .await?
