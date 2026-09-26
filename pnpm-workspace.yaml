@@ -29,4 +29,6 @@ catalog:
 allowBuilds:
   esbuild: true
 
+storeDir: node_modules/.pnpm-store
+
 minimumReleaseAge: 0
