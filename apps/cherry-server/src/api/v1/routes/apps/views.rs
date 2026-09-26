@@ -29,12 +29,19 @@ use std::sync::Arc;
 use tracing::Instrument;
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::extractors::OrgHeaderParam;
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::responses::{DataResponse, ErrorResponse, StatusResponse};
 use crate::api::v1::responses::{HandlerResult, Response};
 use crate::extractors::RequestId;
 
 /// A view to create: the intent prompt and the database it runs against.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateView {
     /// The intent prompt.
     pub prompt: PromptText,
@@ -45,6 +52,7 @@ pub struct CreateView {
 /// A view patch; `None` leaves a field unchanged.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateView {
     /// The new intent prompt.
     pub prompt: Option<PromptText>,
@@ -56,7 +64,8 @@ pub struct UpdateView {
 /// pinned to and the materialized tree, when the view has one for the resolved
 /// version.
 #[derive(Debug, Serialize)]
-pub(super) struct ViewResponse {
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub(crate) struct ViewResponse {
     #[serde(flatten)]
     view: View,
     /// The resolved per-org components version, when one was resolvable.
@@ -71,6 +80,7 @@ pub(super) struct ViewResponse {
     /// The materialized layout, absent until the view has an artifact for the
     /// resolved version.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
     layout: Option<SduiNode>,
 }
 
@@ -90,7 +100,26 @@ impl ViewResponse {
 /// Create a view for the path's app (`201`). The app must exist (404
 /// otherwise) and the database must be registered for the org (400 otherwise).
 /// A new view has no layouts until it is rendered.
-pub(super) async fn create_view(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/apps/{app_id}/views",
+        tag = "Views",
+        operation_id = "createView",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7).")
+        ),
+        request_body = CreateView,
+        responses(
+            (status = 201, description = "The created view", body = DataResponse<View>),
+            (status = 400, description = "The database is not registered", body = ErrorResponse),
+            (status = 404, description = "App not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn create_view(
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
@@ -122,7 +151,26 @@ pub(super) async fn create_view(
 /// **that already has a layout**, or the catalogue's latest version (with no
 /// layout) when none has one. `200`; `404` when the view does not exist. Any
 /// `{{name}}` query tokens bind from the query string.
-pub(super) async fn get_view(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/apps/{app_id}/views/{view_id}",
+        tag = "Views",
+        operation_id = "getView",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7)."),
+            ("view_id" = String, Path, description = "The view id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The view and its newest materialized layout", body = DataResponse<ViewResponse>),
+            (status = 400, description = "Unknown query parameter", body = ErrorResponse),
+            (status = 404, description = "View not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_view(
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,
@@ -152,7 +200,27 @@ pub(super) async fn get_view(
 /// Return a view and its layout for an exact catalogue version. `200`; `404`
 /// when the view does not exist, the version is unknown, or the view has no
 /// layout for that version.
-pub(super) async fn get_view_version(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/apps/{app_id}/views/{view_id}/{version}",
+        tag = "Views",
+        operation_id = "getViewVersion",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7)."),
+            ("view_id" = String, Path, description = "The view id (uuid v7)."),
+            ("version" = i64, Path, description = "The components version number (1-based).")
+        ),
+        responses(
+            (status = 200, description = "The view and its layout for that version", body = DataResponse<ViewResponse>),
+            (status = 400, description = "Unknown query parameter", body = ErrorResponse),
+            (status = 404, description = "View or layout not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_view_version(
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,
@@ -190,7 +258,27 @@ pub(super) async fn get_view_version(
 /// Update a view's intent and database binding; `200`. `404` when the view
 /// does not exist; `400` when the database is not registered. Existing layouts
 /// are kept — re-render to regenerate them for the new intent.
-pub(super) async fn update_view(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        patch,
+        path = "/apps/{app_id}/views/{view_id}",
+        tag = "Views",
+        operation_id = "updateView",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7)."),
+            ("view_id" = String, Path, description = "The view id (uuid v7).")
+        ),
+        request_body = UpdateView,
+        responses(
+            (status = 200, description = "The updated view", body = DataResponse<View>),
+            (status = 400, description = "The database is not registered", body = ErrorResponse),
+            (status = 404, description = "View not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn update_view(
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
@@ -220,7 +308,25 @@ pub(super) async fn update_view(
 
 /// Soft-delete a view and its layouts; `200`. `404` when the view does not
 /// exist.
-pub(super) async fn delete_view(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        delete,
+        path = "/apps/{app_id}/views/{view_id}",
+        tag = "Views",
+        operation_id = "deleteView",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7)."),
+            ("view_id" = String, Path, description = "The view id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The view was deleted", body = DataResponse<StatusResponse>),
+            (status = 404, description = "View not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn delete_view(
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
@@ -246,7 +352,25 @@ pub(super) async fn delete_view(
 /// exist and the version must resolve) before the engine runs in the
 /// background; on success the winning query is upserted onto the view's layout
 /// for that version.
-pub(super) async fn render_view(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/apps/{app_id}/views/{view_id}/render",
+        tag = "Views",
+        operation_id = "renderView",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7)."),
+            ("view_id" = String, Path, description = "The view id (uuid v7).")
+        ),
+        responses(
+            (status = 202, description = "The render was accepted and runs in the background", body = DataResponse<StatusResponse>),
+            (status = 404, description = "View not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn render_view(
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,
@@ -278,7 +402,26 @@ pub(super) async fn render_view(
 /// Render a view against an exact catalogue version: `202` on success. The
 /// request is validated synchronously — the version must exist (`404`) — before
 /// the engine runs in the background.
-pub(super) async fn render_view_version(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/apps/{app_id}/views/{view_id}/{version}/render",
+        tag = "Views",
+        operation_id = "renderViewVersion",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7)."),
+            ("view_id" = String, Path, description = "The view id (uuid v7)."),
+            ("version" = i64, Path, description = "The components version number (1-based).")
+        ),
+        responses(
+            (status = 202, description = "The render was accepted and runs in the background", body = DataResponse<StatusResponse>),
+            (status = 404, description = "View or version not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn render_view_version(
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,

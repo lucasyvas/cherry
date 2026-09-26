@@ -14,6 +14,7 @@ use crate::components::v1::schema::{self, ComponentsId, ComponentsVersionId, Nam
 /// A components catalogue: its id, name, and timestamps. Its definitions are
 /// separate [`ComponentsVersion`] snapshots.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Components {
     /// The catalogue's stable identifier.
     pub id: ComponentsId,
@@ -57,6 +58,7 @@ impl From<schema::Components> for Components {
 /// catalogue is stored as jsonb but parsed at the boundary, so an invalid
 /// catalogue is rejected on the way in.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ComponentsVersion {
     /// The version's stable identifier.
     pub id: ComponentsVersionId,
@@ -65,6 +67,7 @@ pub struct ComponentsVersion {
     /// The catalogue's per-catalogue version number (1-based, monotonic).
     pub version: Version,
     /// The parsed components definitions.
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     pub catalogue: Catalogue,
     /// When the version was created.
     #[serde(with = "crate::utils::time::serde")]

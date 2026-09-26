@@ -16,11 +16,18 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::extractors::OrgHeaderParam;
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A model binding to create or update.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModelPayload {
     /// The provider model identifier.
     pub model: ModelName,
@@ -28,6 +35,7 @@ pub struct ModelPayload {
     pub open_ai_url: OpenAiUrl,
     /// The provider api key (encrypted at rest; never returned).
     #[serde(deserialize_with = "api_key")]
+    #[cfg_attr(feature = "openapi", schema(value_type = String, write_only = true))]
     pub api_key: SecretValue,
 }
 
@@ -41,7 +49,8 @@ where
 
 /// A model patch; `None` leaves a field unchanged.
 #[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateModel {
     /// The provider model identifier.
     pub model: Option<ModelName>,
@@ -49,6 +58,7 @@ pub struct UpdateModel {
     pub open_ai_url: Option<OpenAiUrl>,
     /// The provider api key (encrypted at rest; never returned).
     #[serde(deserialize_with = "optional_api_key")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, write_only = true))]
     pub api_key: Option<SecretValue>,
 }
 
@@ -75,7 +85,22 @@ pub fn router() -> Router<V1Services> {
 
 /// Create a model binding for the org in the header (`201`). The api key is
 /// encrypted into a fresh secret.
-async fn create_model(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/models",
+        tag = "Models",
+        operation_id = "createModel",
+        params(OrgHeaderParam),
+        request_body = ModelPayload,
+        responses(
+            (status = 201, description = "The created model binding", body = DataResponse<Model>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn create_model(
     State(V1Services { models, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<ModelPayload>,
@@ -88,7 +113,21 @@ async fn create_model(
 }
 
 /// List the org's models, newest first.
-async fn list_models(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/models",
+        tag = "Models",
+        operation_id = "listModels",
+        params(OrgHeaderParam, Pagination),
+        responses(
+            (status = 200, description = "A page of model bindings, newest first", body = ListResponse<Model>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn list_models(
     State(V1Services { models, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination>,
@@ -98,7 +137,24 @@ async fn list_models(
 }
 
 /// Return a model within the org.
-async fn get_model(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/models/{model_id}",
+        tag = "Models",
+        operation_id = "getModel",
+        params(
+            OrgHeaderParam,
+            ("model_id" = String, Path, description = "The model binding id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The model binding", body = DataResponse<Model>),
+            (status = 404, description = "Model not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_model(
     State(V1Services { models, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(model_id): ValidPath<ModelId>,
@@ -111,7 +167,26 @@ async fn get_model(
 
 /// Update a model binding's mutable fields in place. `404` when it does not
 /// exist.
-async fn update_model(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        patch,
+        path = "/models/{model_id}",
+        tag = "Models",
+        operation_id = "updateModel",
+        params(
+            OrgHeaderParam,
+            ("model_id" = String, Path, description = "The model binding id (uuid v7).")
+        ),
+        request_body = UpdateModel,
+        responses(
+            (status = 200, description = "The updated model binding", body = DataResponse<Model>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
+            (status = 404, description = "Model not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn update_model(
     State(V1Services { models, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(model_id): ValidPath<ModelId>,
@@ -129,7 +204,25 @@ async fn update_model(
 
 /// Soft-delete a model. `404` when it does not exist; `409` while a live app
 /// binds it.
-async fn delete_model(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        delete,
+        path = "/models/{model_id}",
+        tag = "Models",
+        operation_id = "deleteModel",
+        params(
+            OrgHeaderParam,
+            ("model_id" = String, Path, description = "The model binding id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The model was deleted", body = DataResponse<StatusResponse>),
+            (status = 404, description = "Model not found", body = ErrorResponse),
+            (status = 409, description = "Model still bound to a live app", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn delete_model(
     State(V1Services { models, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(model_id): ValidPath<ModelId>,

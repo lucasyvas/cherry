@@ -20,6 +20,18 @@ use crate::api::v1::responses::{ResponseError, error_response};
 /// The header carrying the org id.
 const ORG_HEADER: &str = "x-organization-id";
 
+/// The required org header, described for the OpenAPI spec. A schema-only type:
+/// the real extraction is [`OrgId`].
+#[cfg(feature = "openapi")]
+#[derive(utoipa::IntoParams)]
+#[into_params(parameter_in = Header)]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+pub struct OrgHeaderParam {
+    /// The organization id (uuid v7).
+    #[param(rename = "x-organization-id")]
+    pub organization_id: String,
+}
+
 /// The org from the `x-organization-id` header (v7; 400 on missing/malformed).
 pub struct OrgId(pub cherry_core::OrgId);
 

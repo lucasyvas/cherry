@@ -80,6 +80,8 @@ pub(crate) const COMPONENTS_INSERT_COLUMNS: [ComponentsIden; 3] = [
 /// A catalogue's per-catalogue version number: a positive `u32`. The base
 /// trigger numbers versions from 1, so zero is unrepresentable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(value_type = i64))]
 pub struct Version(NonZeroU32);
 
 impl Version {

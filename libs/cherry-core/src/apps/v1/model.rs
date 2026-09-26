@@ -13,6 +13,7 @@ use crate::models::ModelId;
 
 /// An app's public representation, converted from its row entity.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct App {
     /// Owning organization.
     pub org_id: OrgId,

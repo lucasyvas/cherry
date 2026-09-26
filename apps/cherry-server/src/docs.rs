@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! OpenAPI documentation: every API version's operations aggregated into one
+//! document and served as a Scalar UI at `/api/docs`.
+//!
+//! Each version owns an `ApiDoc` derive (paths relative to its mount); this
+//! module nests them under their prefixes so the UI shows a single tree of
+//! every version. The compile-time `openapi` feature (default on) gates the
+//! whole module, so a release build can drop it with `--no-default-features`.
+
+use axum::Router;
+use utoipa::OpenApi;
+use utoipa_scalar::{Scalar, Servable};
+
+use crate::api;
+
+/// The aggregated document: all API versions, one view.
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Cherry API",
+        description = "Server-driven UI compiler: manage organizations, databases, components catalogues, models, apps, and views.",
+        license(name = "AGPL-3.0-or-later"),
+    ),
+    nest((path = "/v1", api = api::v1::ApiDocV1))
+)]
+pub struct ApiDoc;
+
+/// Mount the Scalar UI (with the embedded spec) at `/api/docs`.
+pub fn router() -> Router {
+    Router::new().merge(Scalar::with_url("/api/docs", ApiDoc::openapi()))
+}

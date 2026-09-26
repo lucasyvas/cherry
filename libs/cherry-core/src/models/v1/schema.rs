@@ -30,6 +30,8 @@ pub const OPEN_AI_URL_MAX_LEN: usize = 2048;
 /// A parsed `http(s)` endpoint URL for `models.open_ai_url` (a
 /// [`OPEN_AI_URL_MAX_LEN`]-bounded string).
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(value_type = String))]
 pub struct OpenAiUrl(Url);
 
 impl OpenAiUrl {

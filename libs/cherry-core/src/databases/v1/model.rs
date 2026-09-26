@@ -13,6 +13,7 @@ use crate::secrets::{SecretId, SecretValue};
 
 /// A registered database definition for an org, converted from its row entity.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Database {
     /// Owning organization.
     pub org_id: OrgId,
@@ -23,6 +24,7 @@ pub struct Database {
     /// The schema the agent introspects for this database.
     pub schema: Schema,
     /// The SQL dialect of the database.
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "POSTGRES"))]
     pub dialect: Dialect,
     /// The id of the secret the connection URL is encrypted under. Internal —
     /// never serialized over the API.

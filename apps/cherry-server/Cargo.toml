@@ -11,6 +11,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["openapi"]
+openapi = ["dep:utoipa", "dep:utoipa-scalar", "cherry-core/openapi"]
+
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
@@ -27,4 +31,6 @@ tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+utoipa = { workspace = true, optional = true }
+utoipa-scalar = { workspace = true, optional = true }
 uuid = { workspace = true, features = ["v7"] }

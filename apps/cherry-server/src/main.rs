@@ -10,6 +10,8 @@
 
 mod api;
 mod app;
+#[cfg(feature = "openapi")]
+mod docs;
 mod error;
 mod extractors;
 mod middleware;

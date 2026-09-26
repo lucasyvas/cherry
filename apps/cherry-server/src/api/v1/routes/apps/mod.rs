@@ -6,7 +6,7 @@
 //! catalogue. Org-scoped (the org arrives via the header, the resource ids via
 //! the path).
 
-mod views;
+pub(crate) mod views;
 
 use axum::Router;
 use axum::extract::State;
@@ -19,11 +19,18 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::extractors::OrgHeaderParam;
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A new app: a display name and the components catalogue it is born bound to.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateApp {
     /// The app's display name.
     pub name: Name,
@@ -34,6 +41,7 @@ pub struct CreateApp {
 /// An app patch; `None` leaves a field unchanged.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateApp {
     /// The app's new display name.
     pub name: Option<Name>,
@@ -72,7 +80,22 @@ pub fn router() -> Router<V1Services> {
 
 /// Create an app for the org in the header, bound to the request's components
 /// catalogue (`201`). A missing catalogue is `400`.
-async fn create_app(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/apps",
+        tag = "Apps",
+        operation_id = "createApp",
+        params(OrgHeaderParam),
+        request_body = CreateApp,
+        responses(
+            (status = 201, description = "The created app", body = DataResponse<App>),
+            (status = 400, description = "The referenced components catalogue does not exist", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn create_app(
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<CreateApp>,
@@ -94,7 +117,21 @@ async fn create_app(
 }
 
 /// List the org's apps, newest first.
-async fn list_apps(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/apps",
+        tag = "Apps",
+        operation_id = "listApps",
+        params(OrgHeaderParam, Pagination),
+        responses(
+            (status = 200, description = "A page of apps, newest first", body = ListResponse<App>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn list_apps(
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination>,
@@ -104,7 +141,24 @@ async fn list_apps(
 }
 
 /// Return an app within the org.
-async fn get_app(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/apps/{app_id}",
+        tag = "Apps",
+        operation_id = "getApp",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The app", body = DataResponse<App>),
+            (status = 404, description = "App not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_app(
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
@@ -117,7 +171,26 @@ async fn get_app(
 
 /// Update an app's mutable fields. `404` when it does not exist; `400` when a
 /// referenced model does not exist.
-async fn update_app(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        patch,
+        path = "/apps/{app_id}",
+        tag = "Apps",
+        operation_id = "updateApp",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7).")
+        ),
+        request_body = UpdateApp,
+        responses(
+            (status = 200, description = "The updated app", body = DataResponse<App>),
+            (status = 400, description = "The referenced model does not exist", body = ErrorResponse),
+            (status = 404, description = "App not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn update_app(
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
@@ -143,7 +216,25 @@ async fn update_app(
 
 /// Soft-delete an app. `404` when it does not exist; `409` while it owns live
 /// views.
-async fn delete_app(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        delete,
+        path = "/apps/{app_id}",
+        tag = "Apps",
+        operation_id = "deleteApp",
+        params(
+            OrgHeaderParam,
+            ("app_id" = String, Path, description = "The app id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The app was deleted", body = DataResponse<StatusResponse>),
+            (status = 404, description = "App not found", body = ErrorResponse),
+            (status = 409, description = "App still owns live views", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn delete_app(
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,

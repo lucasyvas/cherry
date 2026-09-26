@@ -15,6 +15,7 @@ use crate::secrets::SecretId;
 /// A model's representation: the org-scoped AI provider binding. The api key
 /// secret id is internal and never serialized over the API.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Model {
     /// Owning organization.
     pub org_id: OrgId,

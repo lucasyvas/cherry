@@ -45,6 +45,8 @@ tower-http = { version = "0.7", features = ["cors", "normalize-path", "request-i
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
+utoipa = { version = "6", features = ["time"] }
+utoipa-scalar = { version = "0.4", features = ["axum"] }
 uuid = "1"
 wasm-bindgen = "0.2"
 zeroize = { version = "1", features = ["alloc"] }

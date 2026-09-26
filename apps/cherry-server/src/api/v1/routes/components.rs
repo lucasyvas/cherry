@@ -18,12 +18,19 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::extractors::OrgHeaderParam;
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A new components catalogue: a per-org unique name and its first version's
 /// `<slug>: <definition>` map.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateComponents {
     /// The catalogue's display name (unique per org).
     pub name: Name,
@@ -34,6 +41,7 @@ pub struct CreateComponents {
 /// A new version to append to an existing catalogue.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateComponentsVersion {
     /// The components definitions: a `<slug>: <definition object>` map.
     pub catalogue: Value,
@@ -42,6 +50,7 @@ pub struct CreateComponentsVersion {
 /// A catalogue patch; `None` leaves a field unchanged.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateComponents {
     /// The catalogue's new display name (unique per org).
     pub name: Option<Name>,
@@ -72,7 +81,23 @@ pub fn router() -> Router<V1Services> {
 }
 
 /// Create a catalogue (with its first version) for the org in the header.
-async fn create_components(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/components",
+        tag = "Components",
+        operation_id = "createComponents",
+        params(OrgHeaderParam),
+        request_body = CreateComponents,
+        responses(
+            (status = 201, description = "The catalogue with its first version", body = DataResponse<ComponentsVersion>),
+            (status = 400, description = "Invalid components catalogue", body = ErrorResponse),
+            (status = 409, description = "A catalogue with that name already exists", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn create_components(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<CreateComponents>,
@@ -100,7 +125,21 @@ async fn create_components(
 }
 
 /// List the org's catalogues, newest first.
-async fn list_components(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/components",
+        tag = "Components",
+        operation_id = "listComponents",
+        params(OrgHeaderParam, Pagination),
+        responses(
+            (status = 200, description = "A page of catalogues, newest first", body = ListResponse<Components>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn list_components(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination>,
@@ -110,7 +149,24 @@ async fn list_components(
 }
 
 /// Return a catalogue within the org.
-async fn get_components(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/components/{components_id}",
+        tag = "Components",
+        operation_id = "getComponents",
+        params(
+            OrgHeaderParam,
+            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The catalogue", body = DataResponse<Components>),
+            (status = 404, description = "Components not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_components(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
@@ -134,7 +190,25 @@ async fn get_components(
 
 /// Soft-delete a catalogue within the org. Catalogues bound to live apps are
 /// blocked (409).
-async fn delete_components(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        delete,
+        path = "/components/{components_id}",
+        tag = "Components",
+        operation_id = "deleteComponents",
+        params(
+            OrgHeaderParam,
+            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The catalogue was deleted", body = DataResponse<StatusResponse>),
+            (status = 404, description = "Components not found", body = ErrorResponse),
+            (status = 409, description = "Components is bound to live apps", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn delete_components(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
@@ -166,7 +240,26 @@ async fn delete_components(
 
 /// Update a catalogue's mutable fields. `404` when it does not exist; `409`
 /// when another catalogue already carries the name.
-async fn update_components(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        patch,
+        path = "/components/{components_id}",
+        tag = "Components",
+        operation_id = "updateComponents",
+        params(
+            OrgHeaderParam,
+            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+        ),
+        request_body = UpdateComponents,
+        responses(
+            (status = 200, description = "The updated catalogue", body = DataResponse<Components>),
+            (status = 404, description = "Components not found", body = ErrorResponse),
+            (status = 409, description = "A catalogue with that name already exists", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn update_components(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
@@ -195,7 +288,26 @@ async fn update_components(
 }
 
 /// Append a version to an existing catalogue.
-async fn create_version(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/components/{components_id}/versions",
+        tag = "Components",
+        operation_id = "createComponentsVersion",
+        params(
+            OrgHeaderParam,
+            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+        ),
+        request_body = CreateComponentsVersion,
+        responses(
+            (status = 201, description = "The appended version", body = DataResponse<ComponentsVersion>),
+            (status = 400, description = "Invalid components catalogue", body = ErrorResponse),
+            (status = 404, description = "Components not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn create_version(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
@@ -224,7 +336,25 @@ async fn create_version(
 }
 
 /// List a catalogue's versions, newest first.
-async fn list_versions(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/components/{components_id}/versions",
+        tag = "Components",
+        operation_id = "listComponentsVersions",
+        params(
+            OrgHeaderParam,
+            Pagination,
+            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "A page of versions, newest first", body = ListResponse<ComponentsVersion>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn list_versions(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
@@ -238,7 +368,25 @@ async fn list_versions(
 }
 
 /// Return a catalogue version by its per-catalogue number.
-async fn get_version(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/components/{components_id}/versions/{version}",
+        tag = "Components",
+        operation_id = "getComponentsVersion",
+        params(
+            OrgHeaderParam,
+            ("components_id" = String, Path, description = "The catalogue id (uuid v7)."),
+            ("version" = i64, Path, description = "The per-catalogue version number (1-based).")
+        ),
+        responses(
+            (status = 200, description = "The catalogue version", body = DataResponse<ComponentsVersion>),
+            (status = 404, description = "Components version not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_version(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((components_id, version)): ValidPath<(ComponentsId, Version)>,
@@ -261,7 +409,26 @@ async fn get_version(
 
 /// Soft-delete a catalogue version. Versions pinned by a live view layout are
 /// blocked (409).
-async fn delete_version(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        delete,
+        path = "/components/{components_id}/versions/{version}",
+        tag = "Components",
+        operation_id = "deleteComponentsVersion",
+        params(
+            OrgHeaderParam,
+            ("components_id" = String, Path, description = "The catalogue id (uuid v7)."),
+            ("version" = i64, Path, description = "The per-catalogue version number (1-based).")
+        ),
+        responses(
+            (status = 200, description = "The version was deleted", body = DataResponse<StatusResponse>),
+            (status = 404, description = "Components version not found", body = ErrorResponse),
+            (status = 409, description = "The version is pinned by a live view, or is the catalogue's last version", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn delete_version(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((components_id, version)): ValidPath<(ComponentsId, Version)>,

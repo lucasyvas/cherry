@@ -16,6 +16,7 @@ use crate::views::v1::schema::{self, PromptText, ViewId, ViewLayoutId};
 /// database, and creation time. The layout is a separate [`ViewLayout`]
 /// artifact.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct View {
     /// The view's stable identifier.
     pub id: ViewId,

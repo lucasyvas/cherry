@@ -10,6 +10,7 @@ use crate::organizations::v1::schema::{self, Name};
 
 /// An organization's public representation.
 #[derive(Debug, Clone, serde::Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Organization {
     /// The organization's stable identifier.
     pub id: OrgId,

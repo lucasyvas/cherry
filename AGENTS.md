@@ -263,6 +263,12 @@ scope; an organization is soft-deleted only when it has no live dependents.
   `debug` (agent steps, tool calls and results by name/length, provider round-trips, tool
   failure, provider retry, schema re-ask). Ids are structured fields, never interpolated
   into messages; secrets and payloads are never logged.
+- **OpenAPI docs.** With the compile-time `openapi` feature (on by default; a release can
+  drop it with `--no-default-features`), every v1 route is documented with `utoipa` and the
+  merged spec is served as a Scalar UI at `/api/docs` — one view over all API versions
+  (v1 nests under `/v1`; a future version nests alongside). `cherry-core` mirrors its
+  models and newtypes behind its own opt-in `openapi` feature (never required by a default
+  build); router DTOs stay in the server.
 
 ## Database — one instance, `cherry` schema
 
@@ -469,5 +475,3 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   stays datastore-free, so concurrency and soft-delete-guard regressions are exercised by
   the `.tmp/guard-e2e.sh` (HTTP) and `.tmp/last-version-race.sh` scripts rather than a
   `#[sqlx::test]`.
-- **Generated API docs.** No OpenAPI document or docs UI is served; the endpoints and
-  their DTOs could derive one with `utoipa`.

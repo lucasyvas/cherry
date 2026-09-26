@@ -8,8 +8,12 @@ use cherry_core::V1Services;
 use tower_http::cors::CorsLayer;
 
 pub fn router(services: V1Services) -> Router {
-    Router::<V1Services>::new()
+    let router = Router::<V1Services>::new()
         .merge(v1::router())
-        .layer(CorsLayer::permissive())
-        .with_state(services)
+        .with_state(services);
+
+    #[cfg(feature = "openapi")]
+    let router = router.merge(crate::docs::router());
+
+    router.layer(CorsLayer::permissive())
 }

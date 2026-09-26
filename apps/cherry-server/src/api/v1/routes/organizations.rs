@@ -14,12 +14,18 @@ use cherry_core::organizations::{Name, Organization, OrganizationsError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+#[cfg(feature = "openapi")]
+use crate::api::v1::extractors::OrgHeaderParam;
 use crate::api::v1::extractors::{OrgId as OrgHeader, ValidJson, ValidPath, ValidQuery};
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// An organization's name, for provisioning or renaming.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct OrganizationPayload {
     /// Display name.
     pub name: Name,
@@ -41,7 +47,22 @@ pub fn router() -> Router<V1Services> {
 }
 
 /// Provision the header organization (idempotent).
-async fn create_organization(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/organizations",
+        tag = "Organizations",
+        operation_id = "createOrganization",
+        params(OrgHeaderParam),
+        request_body = OrganizationPayload,
+        responses(
+            (status = 201, description = "The provisioned organization", body = DataResponse<Organization>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn create_organization(
     State(V1Services { organizations, .. }): State<V1Services>,
     OrgHeader(org_id): OrgHeader,
     ValidJson(body): ValidJson<OrganizationPayload>,
@@ -51,7 +72,21 @@ async fn create_organization(
 }
 
 /// List the organizations visible to the org, newest first.
-async fn list_organizations(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/organizations",
+        tag = "Organizations",
+        operation_id = "listOrganizations",
+        params(OrgHeaderParam, Pagination),
+        responses(
+            (status = 200, description = "A page of organizations, newest first", body = ListResponse<Organization>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn list_organizations(
     State(V1Services { organizations, .. }): State<V1Services>,
     OrgHeader(org_id): OrgHeader,
     ValidQuery(pagination): ValidQuery<Pagination>,
@@ -61,7 +96,24 @@ async fn list_organizations(
 }
 
 /// Return the header organization.
-async fn get_organization(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/organizations/{organization_id}",
+        tag = "Organizations",
+        operation_id = "getOrganization",
+        params(
+            OrgHeaderParam,
+            ("organization_id" = String, Path, description = "The organization id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The organization", body = DataResponse<Organization>),
+            (status = 404, description = "Organization not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_organization(
     State(V1Services { organizations, .. }): State<V1Services>,
     OrgHeader(org_id): OrgHeader,
     ValidPath(organization_id): ValidPath<OrgId>,
@@ -73,7 +125,26 @@ async fn get_organization(
 }
 
 /// Rename the header organization.
-async fn update_organization(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        patch,
+        path = "/organizations/{organization_id}",
+        tag = "Organizations",
+        operation_id = "updateOrganization",
+        params(
+            OrgHeaderParam,
+            ("organization_id" = String, Path, description = "The organization id (uuid v7).")
+        ),
+        request_body = OrganizationPayload,
+        responses(
+            (status = 200, description = "The renamed organization", body = DataResponse<Organization>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
+            (status = 404, description = "Organization not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn update_organization(
     State(V1Services { organizations, .. }): State<V1Services>,
     OrgHeader(org_id): OrgHeader,
     ValidPath(organization_id): ValidPath<OrgId>,
@@ -90,7 +161,25 @@ async fn update_organization(
 }
 
 /// Soft-delete the header organization.
-async fn delete_organization(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        delete,
+        path = "/organizations/{organization_id}",
+        tag = "Organizations",
+        operation_id = "deleteOrganization",
+        params(
+            OrgHeaderParam,
+            ("organization_id" = String, Path, description = "The organization id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The organization was deleted", body = DataResponse<StatusResponse>),
+            (status = 404, description = "Organization not found", body = ErrorResponse),
+            (status = 409, description = "Organization still has live dependents", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn delete_organization(
     State(V1Services { organizations, .. }): State<V1Services>,
     OrgHeader(org_id): OrgHeader,
     ValidPath(organization_id): ValidPath<OrgId>,

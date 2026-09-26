@@ -34,8 +34,16 @@ pub struct InvalidLimit;
 
 /// A keyset-paginated request: at most `limit` rows strictly after `after`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(feature = "openapi", into_params(parameter_in = Query))]
 pub struct Pagination {
+    /// The maximum number of rows to return.
+    #[cfg_attr(
+        feature = "openapi",
+        param(required = false, default = 25, minimum = 1, maximum = 100)
+    )]
     limit: u8,
+    /// The cursor to page after, if any.
     after: Option<Cursor>,
 }
 
@@ -98,6 +106,8 @@ impl<'de> Deserialize<'de> for Pagination {
 
 /// An opaque keyset position: the last id of the previous page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "openapi", schema(value_type = String, format = "uuid"))]
 pub struct Cursor(UuidV7);
 
 impl Cursor {

@@ -71,9 +71,60 @@ where
 
 /// A list's pagination metadata.
 #[derive(Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ListMeta {
     /// The cursor to pass as `after` for the next page, if any.
     pub next_cursor: Option<Cursor>,
+}
+
+/// The success envelope's OpenAPI shape: `{"data": ...}`. The handlers render
+/// this by hand, so the type exists only to document it.
+#[cfg(feature = "openapi")]
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+pub struct DataResponse<T> {
+    /// The resource.
+    pub data: T,
+}
+
+/// The list envelope's OpenAPI shape: `{"data": [...], "meta": {...}}`.
+#[cfg(feature = "openapi")]
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+pub struct ListResponse<T> {
+    /// The page's rows.
+    pub data: Vec<T>,
+    /// The pagination metadata.
+    pub meta: ListMeta,
+}
+
+/// The error envelope's OpenAPI shape: `{"error": {...}}`.
+#[cfg(feature = "openapi")]
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+pub struct ErrorResponse {
+    /// The error body.
+    pub error: ErrorBody,
+}
+
+/// The error body's OpenAPI shape: a static message plus optional context.
+#[cfg(feature = "openapi")]
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+pub struct ErrorBody {
+    /// The static error message.
+    pub message: String,
+    /// Optional machine-readable detail (ids, offending values).
+    pub context: Option<serde_json::Value>,
+}
+
+/// The `{"status": "..."}` body used by deletes and background accepts.
+#[cfg(feature = "openapi")]
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+pub struct StatusResponse {
+    /// The status token (e.g. `deleted`, `accepted`).
+    pub status: String,
 }
 
 impl<T> ResponseList<T>

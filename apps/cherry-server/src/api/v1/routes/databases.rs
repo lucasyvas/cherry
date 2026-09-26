@@ -17,36 +17,48 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::extractors::OrgHeaderParam;
+
+#[cfg(feature = "openapi")]
+use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A database definition to register or update.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RegisterDatabase {
     /// Database name (unique per org; the registration handle).
     pub name: Name,
     /// The database connection string (parsed and scheme-checked).
+    #[cfg_attr(feature = "openapi", schema(value_type = String, write_only = true))]
     pub url: ConnectionUrl,
     /// The schema the agent introspects for this database.
     pub schema: Schema,
     /// The SQL dialect — the canonical `POSTGRES` enum value (enforced by the
     /// `databases.dialect` CHECK constraint); any other spelling fails
     /// deserialization.
+    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "POSTGRES"))]
     pub dialect: Dialect,
 }
 
 /// A database patch; `None` leaves a field unchanged. A `url`, when present,
 /// is re-encrypted into the definition's existing secret.
 #[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateDatabase {
     /// The definition's new name (unique per org).
     pub name: Option<Name>,
     /// The database's new connection string (parsed and scheme-checked).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, write_only = true))]
     pub url: Option<ConnectionUrl>,
     /// The schema the agent introspects for this database.
     pub schema: Option<Schema>,
     /// The SQL dialect.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     pub dialect: Option<Dialect>,
 }
 
@@ -69,7 +81,22 @@ pub fn router() -> Router<V1Services> {
 /// dialect is deserialized as the canonical `POSTGRES` enum value (any other
 /// spelling is a 400 envelope via [`ValidJson`]); the definition is upserted
 /// by name.
-async fn register_database(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        post,
+        path = "/databases",
+        tag = "Databases",
+        operation_id = "registerDatabase",
+        params(OrgHeaderParam),
+        request_body = RegisterDatabase,
+        responses(
+            (status = 201, description = "The registered database definition", body = DataResponse<Database>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn register_database(
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<RegisterDatabase>,
@@ -82,7 +109,21 @@ async fn register_database(
 }
 
 /// The org's database definitions, newest first.
-async fn list_databases(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/databases",
+        tag = "Databases",
+        operation_id = "listDatabases",
+        params(OrgHeaderParam, Pagination),
+        responses(
+            (status = 200, description = "A page of database definitions, newest first", body = ListResponse<Database>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn list_databases(
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination>,
@@ -92,7 +133,24 @@ async fn list_databases(
 }
 
 /// Return a database definition by id.
-async fn get_database(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/databases/{database_id}",
+        tag = "Databases",
+        operation_id = "getDatabase",
+        params(
+            OrgHeaderParam,
+            ("database_id" = String, Path, description = "The database definition id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The database definition", body = DataResponse<Database>),
+            (status = 404, description = "Database not found", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn get_database(
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
@@ -105,7 +163,27 @@ async fn get_database(
 
 /// Update a database definition by id. `404` when it does not exist; `409`
 /// when another definition already carries the name.
-async fn update_database(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        patch,
+        path = "/databases/{database_id}",
+        tag = "Databases",
+        operation_id = "updateDatabase",
+        params(
+            OrgHeaderParam,
+            ("database_id" = String, Path, description = "The database definition id (uuid v7).")
+        ),
+        request_body = UpdateDatabase,
+        responses(
+            (status = 200, description = "The updated database definition", body = DataResponse<Database>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
+            (status = 404, description = "Database not found", body = ErrorResponse),
+            (status = 409, description = "A database with that name already exists", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn update_database(
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
@@ -138,7 +216,25 @@ async fn update_database(
 
 /// Soft-delete a database definition. `404` when it does not exist; `409`
 /// while live views reference it.
-async fn delete_database(
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        delete,
+        path = "/databases/{database_id}",
+        tag = "Databases",
+        operation_id = "deleteDatabase",
+        params(
+            OrgHeaderParam,
+            ("database_id" = String, Path, description = "The database definition id (uuid v7).")
+        ),
+        responses(
+            (status = 200, description = "The database was deleted", body = DataResponse<StatusResponse>),
+            (status = 404, description = "Database not found", body = ErrorResponse),
+            (status = 409, description = "Database still referenced by live views", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn delete_database(
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
