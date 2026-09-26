@@ -11,9 +11,11 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use cherry_core::Pagination;
 use cherry_core::components::Name;
+
 use cherry_core::{
     Components, ComponentsError, ComponentsId, ComponentsVersion, V1Services, Version,
 };
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -414,7 +416,7 @@ pub(crate) async fn list_versions(
         params(
             OrgHeaderParam,
             ("components_id" = String, Path, description = "The catalogue id (UUID)."),
-            ("version" = i64, Path, description = "The per-catalogue version number (1-based).")
+            ("version" = u32, Path, minimum = 1, description = "The per-catalogue version number (1-based).")
         ),
         responses(
             (status = 200, description = "The catalogue version", body = DataResponse<ComponentsVersion>),
@@ -457,7 +459,7 @@ pub(crate) async fn get_version(
         params(
             OrgHeaderParam,
             ("components_id" = String, Path, description = "The catalogue id (UUID)."),
-            ("version" = i64, Path, description = "The per-catalogue version number (1-based).")
+            ("version" = u32, Path, minimum = 1, description = "The per-catalogue version number (1-based).")
         ),
         responses(
             (status = 200, description = "The version was deleted", body = DataResponse<StatusResponse>),

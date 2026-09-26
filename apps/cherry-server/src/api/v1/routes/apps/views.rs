@@ -264,7 +264,7 @@ pub(crate) async fn get_view(
             OrgHeaderParam,
             ("app_id" = String, Path, description = "The app id (UUID)."),
             ("view_id" = String, Path, description = "The view id (UUID)."),
-            ("version" = i64, Path, description = "The components version number (1-based).")
+            ("version" = u32, Path, minimum = 1, description = "The components version number (1-based).")
         ),
         responses(
             (status = 200, description = "The view and its layout for that version", body = DataResponse<ViewResponse>),
@@ -474,7 +474,7 @@ pub(crate) async fn render_view(
             OrgHeaderParam,
             ("app_id" = String, Path, description = "The app id (UUID)."),
             ("view_id" = String, Path, description = "The view id (UUID)."),
-            ("version" = i64, Path, description = "The components version number (1-based).")
+            ("version" = u32, Path, minimum = 1, description = "The components version number (1-based).")
         ),
         responses(
             (status = 202, description = "The render was accepted and runs in the background", body = DataResponse<StatusResponse>),

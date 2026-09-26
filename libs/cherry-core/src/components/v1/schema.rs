@@ -85,7 +85,7 @@ pub(crate) const COMPONENTS_INSERT_COLUMNS: [ComponentsIden; 3] = [
 /// trigger numbers versions from 1, so zero is unrepresentable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(value_type = i64))]
+#[cfg_attr(feature = "openapi", schema(value_type = u32, minimum = 1))]
 #[cfg_attr(
     feature = "openapi",
     schema(description = "The catalogue's version number, starting at 1.")
