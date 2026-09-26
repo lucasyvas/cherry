@@ -60,12 +60,13 @@ where
     }
 }
 
-/// A list response: `{"data": [...], "meta": {"count", "total"}}` on success.
+/// A list response: `{"data": [...], "meta": {"count", "next_cursor"}}` on
+/// success.
 pub enum ResponseList<T>
 where
     T: Serialize,
 {
-    /// `{"data": [...], "meta": {"count": <len>, "total": <total>}}`.
+    /// `{"data": [...], "meta": {"count": <len>, "next_cursor": <cursor|null>}}`.
     Success(StatusCode, Vec<T>, ListMeta),
 }
 
@@ -77,6 +78,8 @@ where
     schema(description = "Pagination metadata for a list response.")
 )]
 pub struct ListMeta {
+    /// The number of items in this page.
+    pub count: usize,
     /// The cursor to pass as `after` for the next page, if any.
     pub next_cursor: Option<Cursor>,
 }
@@ -145,7 +148,9 @@ where
     /// A `200 OK` list response from a keyset [`Page`].
     pub fn page(page: Page<T>) -> Self {
         let (items, next_cursor) = page.into_parts();
-        ResponseList::Success(StatusCode::OK, items, ListMeta { next_cursor })
+        let count = items.len();
+
+        ResponseList::Success(StatusCode::OK, items, ListMeta { count, next_cursor })
     }
 }
 
@@ -159,7 +164,7 @@ where
                 status,
                 Json(json!({
                     "data": data,
-                    "meta": { "count": data.len(), "next_cursor": meta.next_cursor },
+                    "meta": { "count": meta.count, "next_cursor": meta.next_cursor },
                 })),
             )
                 .into_response(),
