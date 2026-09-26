@@ -394,7 +394,8 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   playground's own datastore) share the external `cherry` Docker network (created by
   `mise run docker:network`, or the devcontainer's `initializeCommand`), so peers resolve
   them by service name. `db:reset` destroys both via `docker compose down -v` (`db:up` /
-  `stack:init` recreates them); Postgres 18 moved `PGDATA` into a versioned dir, so the
+  `stack:init` recreates them; `stack:reset` also removes the shared network via
+  `docker:network:reset`); Postgres 18 moved `PGDATA` into a versioned dir, so the
   volumes mount at `/var/lib/postgresql` (not `/var/lib/postgresql/data`).
 - **Seed:** `moon run cherry-core:seed` bootstraps tenant zero's default app (catalogue,
   app, model, api-key secret); `moon run cherry-playground:register-datasource` registers
@@ -402,18 +403,20 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   data fixture. cherry-core bakes in no project values, and no application binary is
   involved.
 - **Run:** `mise run stack:init` is the from-scratch entry point — it installs deps,
-  migrates + seeds (`db:seed`), then runs `stack:up`. `mise run stack:up` is the frequent
-  command: install deps, start the compose datastores, then run every app's `dev` task in
-  the devcontainer (`moon run :dev`); `mise run stack:down` stops it all. `mise run
-  stack:reset` is the destructive one (`stack:down` → `dev:reset` → `db:reset`); `mise run
-  reset:all` is the master reset (that plus `clean:all`). Run `stack:init` after either.
+  migrates + seeds (`db:seed`), then runs every app (`stack:apps`). `mise run stack:up` is
+  the frequent command: install deps, start the compose datastores, then run every app's
+  `dev` task in the devcontainer (`moon run :dev`); `mise run stack:down` stops it all.
+  `mise run stack:reset` is the destructive one (`dev:reset` → `db:reset` →
+  `docker:network:reset`); `mise run reset:all` is the master reset (that plus `clean:all`).
+  Run `stack:init` after either.
   Seeding is never in the frequent path. The `dev` tasks are run-only (they no longer
   migrate or seed): `moon run cherry-server:dev` serves
   `127.0.0.1:3000` and `moon run cherry-playground:dev` starts Vite, both assuming `db:seed`
   has run.
 - **Dev container & mise tasks.** `.devcontainer/` builds Debian + PGDG `psql` + Docker CLI
   + mise, joins the shared `cherry` network (so `cherry-pg`/`cherry-playground-pg` resolve
-  by service name — `containerEnv` sets the DB hosts, which wins over `.env`), and mounts
+  by service name — `containerEnv` overrides the DB host and the playground URL, which win
+  over `.env`), and mounts
   the host Docker socket so compose runs from either side, and publishes 3000/5173 to the
   host (`runArgs`; Vite binds `0.0.0.0` when `CHERRY_IN_CONTAINER` is set). `.mise.toml` owns the toolchain
   (Rust, Node, pnpm, `moon`, nextest, wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
@@ -427,8 +430,10 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   datastores + every app's `dev` task) are the defaults; all app processes run in the
   devcontainer via `moon run :dev`, each app `dev` task persistent. The `dev:*`/`db:*`
   tasks remain for granular control. `*:down` only stops containers (kept for fast
-  restarts); `dev:reset`/`db:reset`/`stack:reset` remove/destroy state. Guard tasks make an
-  out-of-place command bail with a clear message instead of failing obscurely: `check:host`
+  restarts); `dev:reset`/`db:reset` destroy the container/volumes and `stack:reset` also
+  removes the shared network (`docker:network:reset`) for `stack:init` to recreate. Guard
+  tasks make an out-of-place command bail with a clear message instead of failing obscurely:
+  `check:host`
   (not inside the container, `devcontainer` CLI present) gates
   `dev:up`/`dev:down`/`dev:shell`, and `docker:network`
   (which depends on `check:docker`) creates the `cherry` network and gates

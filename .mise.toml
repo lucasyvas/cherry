@@ -61,6 +61,11 @@ description = "Create the shared cherry docker network (devcontainer + datastore
 depends = ["check:docker"]
 run = "docker network create cherry >/dev/null 2>&1 || true"
 
+[tasks."docker:network:reset"]
+description = "Remove the shared cherry docker network (recreated by db:up / stack:init)"
+depends = ["check:docker"]
+run = "docker network rm cherry >/dev/null 2>&1 || true"
+
 [tasks."dev:exec"]
 description = "Run a command in the dev workspace (isomorphic wrapper)"
 usage = 'arg "<command>" help="Command line to execute"'
@@ -222,6 +227,10 @@ depends = ["check:host", "db:up"]
 interactive = true
 run = "devcontainer up --workspace-folder . >/dev/null && exec devcontainer exec --workspace-folder . -- bash -l"
 
+[tasks."stack:apps"]
+description = "Run every app's dev task in the devcontainer"
+run = "mise run dev:exec 'moon run :dev'"
+
 [tasks."stack:init"]
 description = "Initialize a fresh checkout (deps + migrate/seed), then bring the stack up"
 run = '''
@@ -230,7 +239,7 @@ set -euo pipefail
 
 mise run deps:install
 mise run db:seed
-exec mise run stack:up
+exec mise run stack:apps
 '''
 
 [tasks."stack:up"]
@@ -241,11 +250,11 @@ set -euo pipefail
 
 mise run deps:install
 mise run db:up
-exec mise run dev:exec 'moon run :dev'
+exec mise run stack:apps
 '''
 
 [tasks."stack:down"]
-description = "Tear the whole stack down: every app, the devcontainer, and the datastores"
+description = "Tear the whole stack down: stop the devcontainer and datastores"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -255,14 +264,14 @@ mise run db:down
 '''
 
 [tasks."stack:reset"]
-description = "Destroy the whole stack: stop, remove the devcontainer, destroy datastore volumes; run stack:init after"
+description = "Destroy the whole stack: devcontainer, datastore volumes, and the shared network; run stack:init after"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-mise run stack:down
 mise run dev:reset
 mise run db:reset
+mise run docker:network:reset
 '''
 
 [tasks."reset:all"]

@@ -20,7 +20,6 @@
     "CHERRY_IN_CONTAINER": "1",
     "CHERRY_HOST": "0.0.0.0",
     "CHERRY_PG_HOST": "cherry-pg",
-    "CHERRY_PG_PORT": "5432",
     "CHERRY_PLAYGROUND_DATABASE_URL": "postgres://postgres:postgres@cherry-playground-pg:5432/cherry_playground"
   }
 }
