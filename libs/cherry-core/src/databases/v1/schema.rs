@@ -15,11 +15,19 @@ use crate::utils::uuid;
 
 string::newtype! {
     /// A database's name — `databases.name` is `varchar(64)`, unique per org.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(description = "The database's name (unique per organization, at most 64 characters).")
+    )]
     Name, 64
 }
 
 string::newtype! {
     /// The schema the agent introspects — `databases.schema` is `varchar(64)`.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(description = "The database schema that queries are generated against (at most 64 characters).")
+    )]
     Schema, 64
 }
 

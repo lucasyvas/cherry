@@ -15,10 +15,16 @@ use crate::components::v1::schema::{self, ComponentsId, ComponentsVersionId, Nam
 /// separate [`ComponentsVersion`] snapshots.
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "A components catalogue: a named set of UI component definitions, versioned as snapshots."
+    )
+)]
 pub struct Components {
     /// The catalogue's stable identifier.
     pub id: ComponentsId,
-    /// Display name (unique per org).
+    /// Display name (unique per organization).
     pub name: Name,
     /// When the catalogue was created.
     #[serde(with = "crate::utils::time::serde")]
@@ -59,6 +65,12 @@ impl From<schema::Components> for Components {
 /// catalogue is rejected on the way in.
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "One version of a components catalogue: its version number and the catalogue document."
+    )
+)]
 pub struct ComponentsVersion {
     /// The version's stable identifier.
     pub id: ComponentsVersionId,
@@ -66,8 +78,8 @@ pub struct ComponentsVersion {
     pub components_id: ComponentsId,
     /// The catalogue's per-catalogue version number (1-based, monotonic).
     pub version: Version,
-    /// The parsed components definitions.
-    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    /// The components catalogue document.
+    #[cfg_attr(feature = "openapi", schema(value_type = cherry_sdui::Catalogue))]
     pub catalogue: Catalogue,
     /// When the version was created.
     #[serde(with = "crate::utils::time::serde")]

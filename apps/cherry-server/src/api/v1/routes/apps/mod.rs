@@ -31,6 +31,10 @@ use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, Resp
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A new app, bound to a components catalogue.")
+)]
 pub struct CreateApp {
     /// The app's display name.
     pub name: Name,
@@ -42,6 +46,10 @@ pub struct CreateApp {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "An app patch. Fields that are omitted are left unchanged.")
+)]
 pub struct UpdateApp {
     /// The app's new display name.
     pub name: Option<Name>,
@@ -87,6 +95,8 @@ pub fn router() -> Router<V1Services> {
         path = "/apps",
         tag = "Apps",
         operation_id = "createApp",
+        summary = "Create an app",
+        description = "Creates an app bound to a components catalogue.",
         params(OrgHeaderParam),
         request_body = CreateApp,
         responses(
@@ -124,6 +134,8 @@ pub(crate) async fn create_app(
         path = "/apps",
         tag = "Apps",
         operation_id = "listApps",
+        summary = "List apps",
+        description = "Returns the organization's apps, newest first.",
         params(OrgHeaderParam, Pagination),
         responses(
             (status = 200, description = "A page of apps, newest first", body = ListResponse<App>),
@@ -148,9 +160,11 @@ pub(crate) async fn list_apps(
         path = "/apps/{app_id}",
         tag = "Apps",
         operation_id = "getApp",
+        summary = "Get an app",
+        description = "Returns an app by id.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID).")
         ),
         responses(
             (status = 200, description = "The app", body = DataResponse<App>),
@@ -178,9 +192,11 @@ pub(crate) async fn get_app(
         path = "/apps/{app_id}",
         tag = "Apps",
         operation_id = "updateApp",
+        summary = "Update an app",
+        description = "Updates the app's name or its bound AI model.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID).")
         ),
         request_body = UpdateApp,
         responses(
@@ -223,9 +239,11 @@ pub(crate) async fn update_app(
         path = "/apps/{app_id}",
         tag = "Apps",
         operation_id = "deleteApp",
+        summary = "Delete an app",
+        description = "Deletes the app once it has no views.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID).")
         ),
         responses(
             (status = 200, description = "The app was deleted", body = DataResponse<StatusResponse>),

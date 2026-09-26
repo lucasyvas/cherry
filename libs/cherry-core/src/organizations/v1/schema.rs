@@ -11,6 +11,10 @@ use crate::utils::string;
 
 string::newtype! {
     /// An organization's display name — `organizations.name` is `varchar(64)`.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(description = "The organization's display name (at most 64 characters).")
+    )]
     Name, 64
 }
 

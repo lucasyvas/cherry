@@ -54,6 +54,8 @@ pub fn router() -> Router<V1Services> {
         path = "/organizations",
         tag = "Organizations",
         operation_id = "createOrganization",
+        summary = "Create or fetch an organization",
+        description = "Creates the organization identified by the request header, or returns it when it already exists.",
         params(OrgHeaderParam),
         request_body = OrganizationPayload,
         responses(
@@ -79,6 +81,8 @@ pub(crate) async fn create_organization(
         path = "/organizations",
         tag = "Organizations",
         operation_id = "listOrganizations",
+        summary = "List organizations",
+        description = "Returns the organizations visible to the caller, newest first.",
         params(OrgHeaderParam, Pagination),
         responses(
             (status = 200, description = "A page of organizations, newest first", body = ListResponse<Organization>),
@@ -103,9 +107,11 @@ pub(crate) async fn list_organizations(
         path = "/organizations/{organization_id}",
         tag = "Organizations",
         operation_id = "getOrganization",
+        summary = "Get an organization",
+        description = "Returns the organization identified by the path id.",
         params(
             OrgHeaderParam,
-            ("organization_id" = String, Path, description = "The organization id (uuid v7).")
+            ("organization_id" = String, Path, description = "The organization id (UUID).")
         ),
         responses(
             (status = 200, description = "The organization", body = DataResponse<Organization>),
@@ -132,9 +138,11 @@ pub(crate) async fn get_organization(
         path = "/organizations/{organization_id}",
         tag = "Organizations",
         operation_id = "updateOrganization",
+        summary = "Rename an organization",
+        description = "Renames the organization identified by the path id.",
         params(
             OrgHeaderParam,
-            ("organization_id" = String, Path, description = "The organization id (uuid v7).")
+            ("organization_id" = String, Path, description = "The organization id (UUID).")
         ),
         request_body = OrganizationPayload,
         responses(
@@ -168,9 +176,11 @@ pub(crate) async fn update_organization(
         path = "/organizations/{organization_id}",
         tag = "Organizations",
         operation_id = "deleteOrganization",
+        summary = "Delete an organization",
+        description = "Deletes the organization identified by the path id once it has no remaining resources.",
         params(
             OrgHeaderParam,
-            ("organization_id" = String, Path, description = "The organization id (uuid v7).")
+            ("organization_id" = String, Path, description = "The organization id (UUID).")
         ),
         responses(
             (status = 200, description = "The organization was deleted", body = DataResponse<StatusResponse>),

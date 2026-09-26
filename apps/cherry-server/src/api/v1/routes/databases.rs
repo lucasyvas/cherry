@@ -29,18 +29,19 @@ use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, Resp
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A database definition to register or update.")
+)]
 pub struct RegisterDatabase {
-    /// Database name (unique per org; the registration handle).
+    /// The database's name (unique per organization).
     pub name: Name,
-    /// The database connection string (parsed and scheme-checked).
+    /// The database connection string.
     #[cfg_attr(feature = "openapi", schema(value_type = String, write_only = true))]
     pub url: ConnectionUrl,
-    /// The schema the agent introspects for this database.
+    /// The database schema that queries are generated against.
     pub schema: Schema,
-    /// The SQL dialect — the canonical `POSTGRES` enum value (enforced by the
-    /// `databases.dialect` CHECK constraint); any other spelling fails
-    /// deserialization.
-    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "POSTGRES"))]
+    /// The SQL dialect.
     pub dialect: Dialect,
 }
 
@@ -49,16 +50,19 @@ pub struct RegisterDatabase {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A database patch. Fields that are omitted are left unchanged.")
+)]
 pub struct UpdateDatabase {
-    /// The definition's new name (unique per org).
+    /// The database's new name (unique per organization).
     pub name: Option<Name>,
-    /// The database's new connection string (parsed and scheme-checked).
+    /// The database's new connection string.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, write_only = true))]
     pub url: Option<ConnectionUrl>,
-    /// The schema the agent introspects for this database.
+    /// The database schema that queries are generated against.
     pub schema: Option<Schema>,
     /// The SQL dialect.
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     pub dialect: Option<Dialect>,
 }
 
@@ -88,6 +92,8 @@ pub fn router() -> Router<V1Services> {
         path = "/databases",
         tag = "Databases",
         operation_id = "registerDatabase",
+        summary = "Register a database",
+        description = "Registers a database definition, or updates the existing definition with the same name.",
         params(OrgHeaderParam),
         request_body = RegisterDatabase,
         responses(
@@ -116,6 +122,8 @@ pub(crate) async fn register_database(
         path = "/databases",
         tag = "Databases",
         operation_id = "listDatabases",
+        summary = "List databases",
+        description = "Returns the organization's database definitions, newest first.",
         params(OrgHeaderParam, Pagination),
         responses(
             (status = 200, description = "A page of database definitions, newest first", body = ListResponse<Database>),
@@ -140,9 +148,11 @@ pub(crate) async fn list_databases(
         path = "/databases/{database_id}",
         tag = "Databases",
         operation_id = "getDatabase",
+        summary = "Get a database",
+        description = "Returns a database definition by id.",
         params(
             OrgHeaderParam,
-            ("database_id" = String, Path, description = "The database definition id (uuid v7).")
+            ("database_id" = String, Path, description = "The database definition id (UUID).")
         ),
         responses(
             (status = 200, description = "The database definition", body = DataResponse<Database>),
@@ -170,9 +180,11 @@ pub(crate) async fn get_database(
         path = "/databases/{database_id}",
         tag = "Databases",
         operation_id = "updateDatabase",
+        summary = "Update a database",
+        description = "Updates the database definition's name, connection, schema, or dialect.",
         params(
             OrgHeaderParam,
-            ("database_id" = String, Path, description = "The database definition id (uuid v7).")
+            ("database_id" = String, Path, description = "The database definition id (UUID).")
         ),
         request_body = UpdateDatabase,
         responses(
@@ -223,9 +235,11 @@ pub(crate) async fn update_database(
         path = "/databases/{database_id}",
         tag = "Databases",
         operation_id = "deleteDatabase",
+        summary = "Delete a database",
+        description = "Deletes the database definition once no view uses it.",
         params(
             OrgHeaderParam,
-            ("database_id" = String, Path, description = "The database definition id (uuid v7).")
+            ("database_id" = String, Path, description = "The database definition id (UUID).")
         ),
         responses(
             (status = 200, description = "The database was deleted", body = DataResponse<StatusResponse>),

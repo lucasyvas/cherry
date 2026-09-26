@@ -11,15 +11,19 @@ use crate::organizations::v1::schema::{self, Name};
 /// An organization's public representation.
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "An organization (a tenant) in the instance.")
+)]
 pub struct Organization {
     /// The organization's stable identifier.
     pub id: OrgId,
     /// Display name.
     pub name: Name,
-    /// Row creation time.
+    /// When the organization was created.
     #[serde(with = "crate::utils::time::serde")]
     pub created_at: OffsetDateTime,
-    /// Row last-update time.
+    /// When the organization was last updated.
     #[serde(with = "crate::utils::time::serde")]
     pub updated_at: OffsetDateTime,
 }

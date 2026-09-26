@@ -14,26 +14,29 @@ use crate::secrets::{SecretId, SecretValue};
 /// A registered database definition for an org, converted from its row entity.
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A database definition registered to an organization.")
+)]
 pub struct Database {
     /// Owning organization.
     pub org_id: OrgId,
     /// The definition's stable identifier.
     pub id: DatabaseId,
-    /// The database name (unique per org; the registration handle).
+    /// The database's name (unique per organization).
     pub name: Name,
-    /// The schema the agent introspects for this database.
+    /// The database schema that queries are generated against.
     pub schema: Schema,
     /// The SQL dialect of the database.
-    #[cfg_attr(feature = "openapi", schema(value_type = String, example = "POSTGRES"))]
     pub dialect: Dialect,
     /// The id of the secret the connection URL is encrypted under. Internal —
     /// never serialized over the API.
     #[serde(skip)]
     pub secret_id: SecretId,
-    /// Row creation time.
+    /// When the database definition was created.
     #[serde(with = "crate::utils::time::serde")]
     pub created_at: OffsetDateTime,
-    /// Row last-update time.
+    /// When the database definition was last updated.
     #[serde(with = "crate::utils::time::serde")]
     pub updated_at: OffsetDateTime,
 }

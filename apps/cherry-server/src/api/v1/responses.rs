@@ -72,6 +72,10 @@ where
 /// A list's pagination metadata.
 #[derive(Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "Pagination metadata for a list response.")
+)]
 pub struct ListMeta {
     /// The cursor to pass as `after` for the next page, if any.
     pub next_cursor: Option<Cursor>,
@@ -82,6 +86,7 @@ pub struct ListMeta {
 #[cfg(feature = "openapi")]
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[schema(description = "A success response wrapping the resource in a `data` field.")]
 pub struct DataResponse<T> {
     /// The resource.
     pub data: T,
@@ -91,6 +96,9 @@ pub struct DataResponse<T> {
 #[cfg(feature = "openapi")]
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[schema(
+    description = "A success response wrapping a page of resources in `data` and pagination metadata in `meta`."
+)]
 pub struct ListResponse<T> {
     /// The page's rows.
     pub data: Vec<T>,
@@ -102,6 +110,7 @@ pub struct ListResponse<T> {
 #[cfg(feature = "openapi")]
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[schema(description = "An error response wrapping an `error` object.")]
 pub struct ErrorResponse {
     /// The error body.
     pub error: ErrorBody,
@@ -111,6 +120,7 @@ pub struct ErrorResponse {
 #[cfg(feature = "openapi")]
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[schema(description = "The error body: a static message plus optional machine-readable context.")]
 pub struct ErrorBody {
     /// The static error message.
     pub message: String,
@@ -122,6 +132,7 @@ pub struct ErrorBody {
 #[cfg(feature = "openapi")]
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[schema(description = "A status acknowledgement for operations that do not return a resource.")]
 pub struct StatusResponse {
     /// The status token (e.g. `deleted`, `accepted`).
     pub status: String,

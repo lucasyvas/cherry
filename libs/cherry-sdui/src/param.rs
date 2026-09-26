@@ -10,6 +10,11 @@ use crate::scalar::Scalar;
 
 /// A query parameter's primitive type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A query parameter's primitive type.")
+)]
 pub enum ParamType {
     /// A string.
     #[serde(rename = "string")]
@@ -26,8 +31,15 @@ pub enum ParamType {
 /// primitive type, and an optional default used when a request omits it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "A view query parameter: a description, its type, and an optional default."
+    )
+)]
 pub struct ParamDefinition {
-    /// A short description the model reads to understand the filter.
+    /// A short description of the parameter.
     #[serde(default)]
     pub description: String,
     /// The parameter's primitive type.

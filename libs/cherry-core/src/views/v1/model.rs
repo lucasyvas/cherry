@@ -17,6 +17,12 @@ use crate::views::v1::schema::{self, PromptText, ViewId, ViewLayoutId};
 /// artifact.
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "A saved view: the intent prompt and database it is generated against, within an app."
+    )
+)]
 pub struct View {
     /// The view's stable identifier.
     pub id: ViewId,
@@ -24,7 +30,7 @@ pub struct View {
     pub app_id: AppId,
     /// The components catalogue the view inherits from its app.
     pub components_id: ComponentsId,
-    /// The intent prompt the view was rendered from.
+    /// The intent prompt the view is generated from.
     pub prompt: PromptText,
     /// The database the view's query runs against.
     pub database_id: DatabaseId,

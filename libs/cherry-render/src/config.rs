@@ -22,6 +22,11 @@
 )]
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "UPPERCASE")]
+#[cfg_attr(
+    feature = "openapi",
+    derive(utoipa::ToSchema),
+    schema(rename_all = "UPPERCASE", description = "The SQL dialect.")
+)]
 pub enum Dialect {
     /// PostgreSQL.
     Postgres,

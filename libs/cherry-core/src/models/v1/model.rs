@@ -16,6 +16,12 @@ use crate::secrets::SecretId;
 /// secret id is internal and never serialized over the API.
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "An AI model binding: the provider and endpoint used to generate layouts. The API key is stored separately and is never returned."
+    )
+)]
 pub struct Model {
     /// Owning organization.
     pub org_id: OrgId,
@@ -28,10 +34,10 @@ pub struct Model {
     /// The secret holding the encrypted api key. Internal — never serialized.
     #[serde(skip)]
     pub open_ai_key: SecretId,
-    /// Row creation time.
+    /// When the AI model was created.
     #[serde(with = "crate::utils::time::serde")]
     pub created_at: OffsetDateTime,
-    /// Row last-update time.
+    /// When the AI model was last updated.
     #[serde(with = "crate::utils::time::serde")]
     pub updated_at: OffsetDateTime,
 }

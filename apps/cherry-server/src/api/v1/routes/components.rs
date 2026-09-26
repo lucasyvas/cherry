@@ -31,10 +31,18 @@ use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, Resp
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A new components catalogue: a name and its first version.")
+)]
 pub struct CreateComponents {
-    /// The catalogue's display name (unique per org).
+    /// The catalogue's display name (unique per organization).
     pub name: Name,
-    /// The components definitions: a `<slug>: <definition object>` map.
+    /// The catalogue document to store as the first version.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(value_type = cherry_core::components::Catalogue)
+    )]
     pub catalogue: Value,
 }
 
@@ -42,8 +50,16 @@ pub struct CreateComponents {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A new version to append to an existing catalogue.")
+)]
 pub struct CreateComponentsVersion {
-    /// The components definitions: a `<slug>: <definition object>` map.
+    /// The catalogue document to store as the next version.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(value_type = cherry_core::components::Catalogue)
+    )]
     pub catalogue: Value,
 }
 
@@ -51,8 +67,12 @@ pub struct CreateComponentsVersion {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A catalogue patch. Fields that are omitted are left unchanged.")
+)]
 pub struct UpdateComponents {
-    /// The catalogue's new display name (unique per org).
+    /// The catalogue's new display name (unique per organization).
     pub name: Option<Name>,
 }
 
@@ -88,6 +108,8 @@ pub fn router() -> Router<V1Services> {
         path = "/components",
         tag = "Components",
         operation_id = "createComponents",
+        summary = "Create a catalogue",
+        description = "Creates a components catalogue together with its first version.",
         params(OrgHeaderParam),
         request_body = CreateComponents,
         responses(
@@ -132,6 +154,8 @@ pub(crate) async fn create_components(
         path = "/components",
         tag = "Components",
         operation_id = "listComponents",
+        summary = "List catalogues",
+        description = "Returns the organization's components catalogues, newest first.",
         params(OrgHeaderParam, Pagination),
         responses(
             (status = 200, description = "A page of catalogues, newest first", body = ListResponse<Components>),
@@ -156,9 +180,11 @@ pub(crate) async fn list_components(
         path = "/components/{components_id}",
         tag = "Components",
         operation_id = "getComponents",
+        summary = "Get a catalogue",
+        description = "Returns a components catalogue by id.",
         params(
             OrgHeaderParam,
-            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+            ("components_id" = String, Path, description = "The catalogue id (UUID).")
         ),
         responses(
             (status = 200, description = "The catalogue", body = DataResponse<Components>),
@@ -197,9 +223,11 @@ pub(crate) async fn get_components(
         path = "/components/{components_id}",
         tag = "Components",
         operation_id = "deleteComponents",
+        summary = "Delete a catalogue",
+        description = "Deletes the catalogue once no app is bound to it.",
         params(
             OrgHeaderParam,
-            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+            ("components_id" = String, Path, description = "The catalogue id (UUID).")
         ),
         responses(
             (status = 200, description = "The catalogue was deleted", body = DataResponse<StatusResponse>),
@@ -247,9 +275,11 @@ pub(crate) async fn delete_components(
         path = "/components/{components_id}",
         tag = "Components",
         operation_id = "updateComponents",
+        summary = "Rename a catalogue",
+        description = "Renames an existing components catalogue.",
         params(
             OrgHeaderParam,
-            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+            ("components_id" = String, Path, description = "The catalogue id (UUID).")
         ),
         request_body = UpdateComponents,
         responses(
@@ -295,9 +325,11 @@ pub(crate) async fn update_components(
         path = "/components/{components_id}/versions",
         tag = "Components",
         operation_id = "createComponentsVersion",
+        summary = "Add a catalogue version",
+        description = "Appends a new version to an existing catalogue.",
         params(
             OrgHeaderParam,
-            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+            ("components_id" = String, Path, description = "The catalogue id (UUID).")
         ),
         request_body = CreateComponentsVersion,
         responses(
@@ -343,10 +375,12 @@ pub(crate) async fn create_version(
         path = "/components/{components_id}/versions",
         tag = "Components",
         operation_id = "listComponentsVersions",
+        summary = "List catalogue versions",
+        description = "Returns a catalogue's versions, newest first.",
         params(
             OrgHeaderParam,
             Pagination,
-            ("components_id" = String, Path, description = "The catalogue id (uuid v7).")
+            ("components_id" = String, Path, description = "The catalogue id (UUID).")
         ),
         responses(
             (status = 200, description = "A page of versions, newest first", body = ListResponse<ComponentsVersion>),
@@ -375,9 +409,11 @@ pub(crate) async fn list_versions(
         path = "/components/{components_id}/versions/{version}",
         tag = "Components",
         operation_id = "getComponentsVersion",
+        summary = "Get a catalogue version",
+        description = "Returns one version of a catalogue.",
         params(
             OrgHeaderParam,
-            ("components_id" = String, Path, description = "The catalogue id (uuid v7)."),
+            ("components_id" = String, Path, description = "The catalogue id (UUID)."),
             ("version" = i64, Path, description = "The per-catalogue version number (1-based).")
         ),
         responses(
@@ -416,9 +452,11 @@ pub(crate) async fn get_version(
         path = "/components/{components_id}/versions/{version}",
         tag = "Components",
         operation_id = "deleteComponentsVersion",
+        summary = "Delete a catalogue version",
+        description = "Deletes a catalogue version unless a view pins it or it is the catalogue's only version.",
         params(
             OrgHeaderParam,
-            ("components_id" = String, Path, description = "The catalogue id (uuid v7)."),
+            ("components_id" = String, Path, description = "The catalogue id (UUID)."),
             ("version" = i64, Path, description = "The per-catalogue version number (1-based).")
         ),
         responses(

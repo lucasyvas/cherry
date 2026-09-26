@@ -35,9 +35,15 @@ pub fn catalogue_schema_v1() -> &'static str {
 
 /// The catalogue schema version a document declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, IntoStaticStr)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "The catalogue schema version.")
+)]
 pub enum SchemaVersion {
     /// Version 1.
     #[strum(serialize = "1")]
+    #[cfg_attr(feature = "openapi", schema(rename = "1"))]
     V1,
 }
 
@@ -185,14 +191,21 @@ impl<'de> Deserialize<'de> for ComponentsSlug {
 /// view query parameters it supports.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "A UI component definition: a description, its properties, and the view query parameters it supports."
+    )
+)]
 pub struct ComponentsDefinition {
-    /// A short description of what the components is for.
+    /// A short description of what the component is for.
     #[serde(default)]
     pub description: String,
-    /// The components's props, keyed by prop name.
+    /// The component's properties, keyed by name.
     #[serde(default)]
     pub props: BTreeMap<String, PropDefinition>,
-    /// Query parameters the components supports, keyed by name.
+    /// The view query parameters the component supports, keyed by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, ParamDefinition>,
 }
@@ -211,9 +224,22 @@ struct CatalogueWire {
 /// A complete components catalogue: every components a tree may reference, plus
 /// the merged query parameters every components declares.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "A components catalogue: its schema version and the component definitions it provides."
+    )
+)]
 pub struct Catalogue {
+    #[cfg_attr(feature = "openapi", schema(rename = "schemaVersion"))]
     schema_version: SchemaVersion,
+    #[cfg_attr(
+        feature = "openapi",
+        schema(value_type = BTreeMap<String, ComponentsDefinition>)
+    )]
     components: BTreeMap<ComponentsSlug, ComponentsDefinition>,
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     params: BTreeMap<String, ParamDefinition>,
 }
 

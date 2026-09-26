@@ -21,6 +21,10 @@ use crate::utils::uuid;
 
 string::newtype! {
     /// A components catalogue's display name — `components.name` is `varchar(64)`.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(description = "The catalogue's display name (unique per organization, at most 64 characters).")
+    )]
     Name, 64
 }
 
@@ -82,6 +86,10 @@ pub(crate) const COMPONENTS_INSERT_COLUMNS: [ComponentsIden; 3] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(value_type = i64))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "The catalogue's version number, starting at 1.")
+)]
 pub struct Version(NonZeroU32);
 
 impl Version {

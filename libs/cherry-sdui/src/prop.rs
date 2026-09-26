@@ -166,8 +166,15 @@ enum ObjectTag {
 /// to the model, whether the model must supply it, and its type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "A property definition: a description, whether it is required, and its type."
+    )
+)]
 pub struct PropDefinition {
-    /// A short description the model reads to understand the prop.
+    /// A short description of the property.
     #[serde(default)]
     pub description: String,
     /// Whether a node must supply this prop.
@@ -175,5 +182,118 @@ pub struct PropDefinition {
     pub required: bool,
     /// The prop's type.
     #[serde(rename = "type")]
+    #[cfg_attr(feature = "openapi", schema(value_type = PropTypeDocument))]
     pub ty: PropType,
+}
+
+/// The OpenAPI shape of a [`PropType`]: the wire union of a bare primitive
+/// tag, or a tagged `enum`/`array`/`object`.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "A property's type: a primitive tag, or a tagged enum, array, or object.")]
+#[serde(untagged)]
+pub enum PropTypeDocument {
+    /// `"string" | "number" | "boolean" | "node"`.
+    Primitive(PropTypePrimitive),
+    /// `{ "type": "enum", "values": [...] }`.
+    Enum(PropTypeEnumDocument),
+    /// `{ "type": "array", "items": <PropType> }`.
+    Array(PropTypeArrayDocument),
+    /// `{ "type": "object", "fields": { ... } }`.
+    Object(PropTypeObjectDocument),
+}
+
+/// The primitive tags a [`PropType`] may be.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "A primitive property type.")]
+pub enum PropTypePrimitive {
+    /// A string.
+    #[serde(rename = "string")]
+    String,
+    /// A number.
+    #[serde(rename = "number")]
+    Number,
+    /// A boolean.
+    #[serde(rename = "boolean")]
+    Boolean,
+    /// A child node.
+    #[serde(rename = "node")]
+    Node,
+}
+
+/// The `{ "type": "enum", "values": [...] }` [`PropType`] form.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "An enum property type.")]
+pub struct PropTypeEnumDocument {
+    /// The type discriminator.
+    #[serde(rename = "type")]
+    pub ty: PropTypeEnumTag,
+    /// The permitted values.
+    pub values: Vec<Scalar>,
+}
+
+/// The `enum` [`PropType`] discriminator.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "The enum type discriminator.")]
+pub enum PropTypeEnumTag {
+    /// The only valid value.
+    #[serde(rename = "enum")]
+    Enum,
+}
+
+/// The `{ "type": "array", "items": <PropType> }` [`PropType`] form.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "An array property type.")]
+pub struct PropTypeArrayDocument {
+    /// The type discriminator.
+    #[serde(rename = "type")]
+    pub ty: PropTypeArrayTag,
+    /// The members' shared type.
+    #[schema(no_recursion)]
+    pub items: Box<PropTypeDocument>,
+}
+
+/// The `array` [`PropType`] discriminator.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "The array type discriminator.")]
+pub enum PropTypeArrayTag {
+    /// The only valid value.
+    #[serde(rename = "array")]
+    Array,
+}
+
+/// The `{ "type": "object", "fields": { ... } }` [`PropType`] form.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "An object property type.")]
+pub struct PropTypeObjectDocument {
+    /// The type discriminator.
+    #[serde(rename = "type")]
+    pub ty: PropTypeObjectTag,
+    /// The object's named fields.
+    #[schema(no_recursion)]
+    pub fields: BTreeMap<String, PropDefinition>,
+}
+
+/// The `object` [`PropType`] discriminator.
+#[cfg(feature = "openapi")]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+#[derive(utoipa::ToSchema)]
+#[schema(description = "The object type discriminator.")]
+pub enum PropTypeObjectTag {
+    /// The only valid value.
+    #[serde(rename = "object")]
+    Object,
 }

@@ -15,6 +15,10 @@ use crate::utils::uuid;
 
 string::newtype! {
     /// The provider model identifier — `models.model` is `varchar(128)`.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(description = "The provider's model identifier (at most 128 characters).")
+    )]
     ModelName, 128
 }
 
@@ -32,6 +36,10 @@ pub const OPEN_AI_URL_MAX_LEN: usize = 2048;
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "openapi", schema(value_type = String))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "The OpenAI-compatible endpoint base URL (at most 2048 characters).")
+)]
 pub struct OpenAiUrl(Url);
 
 impl OpenAiUrl {

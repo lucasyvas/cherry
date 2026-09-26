@@ -18,6 +18,10 @@ use crate::utils::uuid;
 
 string::newtype! {
     /// A view's intent prompt — `views.prompt` is `varchar(16384)`.
+    #[cfg_attr(
+        feature = "openapi",
+        schema(description = "The intent prompt the view is generated from (at most 16384 characters).")
+    )]
     PromptText, 16384
 }
 

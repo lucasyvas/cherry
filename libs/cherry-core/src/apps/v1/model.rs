@@ -14,6 +14,12 @@ use crate::models::ModelId;
 /// An app's public representation, converted from its row entity.
 #[derive(Debug, Clone, serde::Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "An app: a named consumer of a components catalogue, optionally bound to an AI model."
+    )
+)]
 pub struct App {
     /// Owning organization.
     pub org_id: OrgId,
@@ -23,12 +29,12 @@ pub struct App {
     pub name: Name,
     /// The model the app is bound to, if any.
     pub model_id: Option<ModelId>,
-    /// The components catalogue the app is bound to (required).
+    /// The components catalogue the app is bound to.
     pub components_id: ComponentsId,
-    /// Row creation time.
+    /// When the app was created.
     #[serde(with = "crate::utils::time::serde")]
     pub created_at: OffsetDateTime,
-    /// Row last-update time.
+    /// When the app was last updated.
     #[serde(with = "crate::utils::time::serde")]
     pub updated_at: OffsetDateTime,
 }

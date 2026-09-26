@@ -67,6 +67,7 @@ use cherry_core::V1Services;
         cherry_core::DatabaseId,
         cherry_core::databases::Name,
         cherry_core::databases::Schema,
+        cherry_render::Dialect,
         crate::api::v1::responses::DataResponse<cherry_core::Database>,
         crate::api::v1::responses::ListResponse<cherry_core::Database>,
         routes::databases::RegisterDatabase,
@@ -110,7 +111,7 @@ use cherry_core::V1Services;
     tags(
         (name = "Organizations", description = "The header organization (a tenant)."),
         (name = "Databases", description = "An org's database definitions."),
-        (name = "Models", description = "An org's AI provider bindings."),
+        (name = "AI Models", description = "An org's AI provider bindings."),
         (name = "Components", description = "An org's components catalogues and their append-only versions."),
         (name = "Apps", description = "An org's apps, each born bound to a components catalogue."),
         (name = "Views", description = "An app's saved views and their version-pinned layouts.")

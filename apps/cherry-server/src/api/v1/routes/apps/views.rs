@@ -53,6 +53,10 @@ pub struct CreateView {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A view patch. Fields that are omitted are left unchanged.")
+)]
 pub struct UpdateView {
     /// The new intent prompt.
     pub prompt: Option<PromptText>,
@@ -107,9 +111,11 @@ impl ViewResponse {
         path = "/apps/{app_id}/views",
         tag = "Views",
         operation_id = "createView",
+        summary = "Create a view",
+        description = "Creates a view from an intent prompt and a registered database. The view has no layout until it is rendered.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID).")
         ),
         request_body = CreateView,
         responses(
@@ -158,10 +164,12 @@ pub(crate) async fn create_view(
         path = "/apps/{app_id}/views/{view_id}",
         tag = "Views",
         operation_id = "getView",
+        summary = "Get a view",
+        description = "Returns the view with its most recent layout, or the latest catalogue version when no layout exists yet. Query parameters bind to the view's template variables.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7)."),
-            ("view_id" = String, Path, description = "The view id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID)."),
+            ("view_id" = String, Path, description = "The view id (UUID).")
         ),
         responses(
             (status = 200, description = "The view and its newest materialized layout", body = DataResponse<ViewResponse>),
@@ -207,10 +215,12 @@ pub(crate) async fn get_view(
         path = "/apps/{app_id}/views/{view_id}/{version}",
         tag = "Views",
         operation_id = "getViewVersion",
+        summary = "Get a view layout",
+        description = "Returns the view's layout for an exact catalogue version.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7)."),
-            ("view_id" = String, Path, description = "The view id (uuid v7)."),
+            ("app_id" = String, Path, description = "The app id (UUID)."),
+            ("view_id" = String, Path, description = "The view id (UUID)."),
             ("version" = i64, Path, description = "The components version number (1-based).")
         ),
         responses(
@@ -265,10 +275,12 @@ pub(crate) async fn get_view_version(
         path = "/apps/{app_id}/views/{view_id}",
         tag = "Views",
         operation_id = "updateView",
+        summary = "Update a view",
+        description = "Updates the intent prompt or database binding. Existing layouts are kept; render again to regenerate them.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7)."),
-            ("view_id" = String, Path, description = "The view id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID)."),
+            ("view_id" = String, Path, description = "The view id (UUID).")
         ),
         request_body = UpdateView,
         responses(
@@ -315,10 +327,12 @@ pub(crate) async fn update_view(
         path = "/apps/{app_id}/views/{view_id}",
         tag = "Views",
         operation_id = "deleteView",
+        summary = "Delete a view",
+        description = "Deletes the view and its layouts.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7)."),
-            ("view_id" = String, Path, description = "The view id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID)."),
+            ("view_id" = String, Path, description = "The view id (UUID).")
         ),
         responses(
             (status = 200, description = "The view was deleted", body = DataResponse<StatusResponse>),
@@ -359,10 +373,12 @@ pub(crate) async fn delete_view(
         path = "/apps/{app_id}/views/{view_id}/render",
         tag = "Views",
         operation_id = "renderView",
+        summary = "Render a view",
+        description = "Starts rendering the view against the latest catalogue version. Rendering runs in the background and the response returns immediately.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7)."),
-            ("view_id" = String, Path, description = "The view id (uuid v7).")
+            ("app_id" = String, Path, description = "The app id (UUID)."),
+            ("view_id" = String, Path, description = "The view id (UUID).")
         ),
         responses(
             (status = 202, description = "The render was accepted and runs in the background", body = DataResponse<StatusResponse>),
@@ -409,10 +425,12 @@ pub(crate) async fn render_view(
         path = "/apps/{app_id}/views/{view_id}/{version}/render",
         tag = "Views",
         operation_id = "renderViewVersion",
+        summary = "Render a view at a version",
+        description = "Starts rendering the view against an exact catalogue version. Rendering runs in the background and the response returns immediately.",
         params(
             OrgHeaderParam,
-            ("app_id" = String, Path, description = "The app id (uuid v7)."),
-            ("view_id" = String, Path, description = "The view id (uuid v7)."),
+            ("app_id" = String, Path, description = "The app id (UUID)."),
+            ("view_id" = String, Path, description = "The view id (UUID)."),
             ("version" = i64, Path, description = "The components version number (1-based).")
         ),
         responses(

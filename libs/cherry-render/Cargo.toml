@@ -11,6 +11,9 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+openapi = ["dep:utoipa"]
+
 [dependencies]
 cherry-ai.workspace = true
 cherry-sdui.workspace = true
@@ -23,3 +26,4 @@ strum.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tracing.workspace = true
+utoipa = { workspace = true, optional = true }

@@ -18,7 +18,7 @@ required-features = ["cli"]
 
 [features]
 cli = ["dep:clap", "dep:tracing-subscriber", "tokio/rt-multi-thread"]
-openapi = ["dep:utoipa"]
+openapi = ["dep:utoipa", "cherry-render/openapi", "cherry-sdui/openapi"]
 
 [dependencies]
 cherry-render.workspace = true

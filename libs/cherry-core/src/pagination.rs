@@ -107,7 +107,13 @@ impl<'de> Deserialize<'de> for Pagination {
 /// An opaque keyset position: the last id of the previous page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(value_type = String, format = "uuid"))]
+#[cfg_attr(feature = "openapi", schema(value_type = String))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(
+        description = "An opaque cursor into the list; pass it back unchanged as `after` to fetch the next page."
+    )
+)]
 pub struct Cursor(UuidV7);
 
 impl Cursor {

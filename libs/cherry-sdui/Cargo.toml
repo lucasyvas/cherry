@@ -21,6 +21,7 @@ cli = [
     "tokio/macros",
     "tokio/rt-multi-thread",
 ]
+openapi = ["dep:utoipa"]
 
 [[bin]]
 name = "cherry-sdui"
@@ -37,3 +38,4 @@ thiserror.workspace = true
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
+utoipa = { workspace = true, optional = true }

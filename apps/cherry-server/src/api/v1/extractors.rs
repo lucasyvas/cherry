@@ -27,7 +27,7 @@ const ORG_HEADER: &str = "x-organization-id";
 #[into_params(parameter_in = Header)]
 #[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
 pub struct OrgHeaderParam {
-    /// The organization id (uuid v7).
+    /// The organization id (UUID).
     #[param(rename = "x-organization-id")]
     pub organization_id: String,
 }

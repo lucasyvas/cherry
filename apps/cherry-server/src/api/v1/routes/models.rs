@@ -28,12 +28,16 @@ use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, Resp
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "An AI model binding to create.")
+)]
 pub struct ModelPayload {
-    /// The provider model identifier.
+    /// The provider's model identifier.
     pub model: ModelName,
     /// The OpenAI-compatible endpoint base URL.
     pub open_ai_url: OpenAiUrl,
-    /// The provider api key (encrypted at rest; never returned).
+    /// The provider API key (stored encrypted; never returned).
     #[serde(deserialize_with = "api_key")]
     #[cfg_attr(feature = "openapi", schema(value_type = String, write_only = true))]
     pub api_key: SecretValue,
@@ -51,12 +55,16 @@ where
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "An AI model patch. Fields that are omitted are left unchanged.")
+)]
 pub struct UpdateModel {
-    /// The provider model identifier.
+    /// The provider's new model identifier.
     pub model: Option<ModelName>,
-    /// The OpenAI-compatible endpoint base URL.
+    /// The new OpenAI-compatible endpoint base URL.
     pub open_ai_url: Option<OpenAiUrl>,
-    /// The provider api key (encrypted at rest; never returned).
+    /// The new provider API key (stored encrypted; never returned).
     #[serde(deserialize_with = "optional_api_key")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, write_only = true))]
     pub api_key: Option<SecretValue>,
@@ -90,8 +98,10 @@ pub fn router() -> Router<V1Services> {
     utoipa::path(
         post,
         path = "/models",
-        tag = "Models",
+        tag = "AI Models",
         operation_id = "createModel",
+        summary = "Create an AI model",
+        description = "Binds an OpenAI-compatible provider. The API key is stored encrypted and is never returned.",
         params(OrgHeaderParam),
         request_body = ModelPayload,
         responses(
@@ -118,8 +128,10 @@ pub(crate) async fn create_model(
     utoipa::path(
         get,
         path = "/models",
-        tag = "Models",
+        tag = "AI Models",
         operation_id = "listModels",
+        summary = "List AI models",
+        description = "Returns the organization's AI model bindings, newest first.",
         params(OrgHeaderParam, Pagination),
         responses(
             (status = 200, description = "A page of model bindings, newest first", body = ListResponse<Model>),
@@ -142,11 +154,13 @@ pub(crate) async fn list_models(
     utoipa::path(
         get,
         path = "/models/{model_id}",
-        tag = "Models",
+        tag = "AI Models",
         operation_id = "getModel",
+        summary = "Get an AI model",
+        description = "Returns an AI model binding by id.",
         params(
             OrgHeaderParam,
-            ("model_id" = String, Path, description = "The model binding id (uuid v7).")
+            ("model_id" = String, Path, description = "The model binding id (UUID).")
         ),
         responses(
             (status = 200, description = "The model binding", body = DataResponse<Model>),
@@ -172,11 +186,13 @@ pub(crate) async fn get_model(
     utoipa::path(
         patch,
         path = "/models/{model_id}",
-        tag = "Models",
+        tag = "AI Models",
         operation_id = "updateModel",
+        summary = "Update an AI model",
+        description = "Updates the model identifier, endpoint, or API key.",
         params(
             OrgHeaderParam,
-            ("model_id" = String, Path, description = "The model binding id (uuid v7).")
+            ("model_id" = String, Path, description = "The model binding id (UUID).")
         ),
         request_body = UpdateModel,
         responses(
@@ -209,11 +225,13 @@ pub(crate) async fn update_model(
     utoipa::path(
         delete,
         path = "/models/{model_id}",
-        tag = "Models",
+        tag = "AI Models",
         operation_id = "deleteModel",
+        summary = "Delete an AI model",
+        description = "Deletes the AI model binding once no app uses it.",
         params(
             OrgHeaderParam,
-            ("model_id" = String, Path, description = "The model binding id (uuid v7).")
+            ("model_id" = String, Path, description = "The model binding id (UUID).")
         ),
         responses(
             (status = 200, description = "The model was deleted", body = DataResponse<StatusResponse>),

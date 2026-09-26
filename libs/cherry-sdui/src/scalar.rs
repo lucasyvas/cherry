@@ -11,6 +11,11 @@ use crate::error::Error;
 /// values and as the members of an enum [`crate::PropType`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[cfg_attr(
+    feature = "openapi",
+    schema(description = "A primitive value: a string, number, or boolean.")
+)]
 pub enum Scalar {
     /// A UTF-8 string.
     String(String),
