@@ -1,8 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Skips files without a known comment style (eg. JSON, Markdown).
-# Mirror in .zed/settings.json
+# Skips files without a known comment style (eg. JSON, Markdown). Mirror in .zed/settings.json
 pre-commit:
   commands:
     spdx:

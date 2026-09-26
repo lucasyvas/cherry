@@ -269,7 +269,8 @@ scope; an organization is soft-deleted only when it has no live dependents.
 - Tables, in dependency (creation) order: `users`, `organizations`, `secrets`,
   `components` (a catalogue: named identity, `UNIQUE (org_id, name)`),
   `components_versions` (append-only snapshots → components, `UNIQUE (org_id,
-  components_id, version)`, `MAX(version)+1` BEFORE INSERT trigger),
+  components_id, version)`, `MAX(version)+1` BEFORE INSERT trigger; `version` is
+  `bigint`, mirrored as the non-zero `Version` newtype),
   `models` (`open_ai_key` → secrets),
   `apps` (→ models; `components_id` → components, **required** — an app is born
   bound, so both FKs are declared inline),

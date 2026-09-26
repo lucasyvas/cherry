@@ -19,7 +19,7 @@ use cherry_core::views::{PromptText, View, ViewId, ViewsService};
 
 use cherry_core::{
     AppId, ComponentsId, ComponentsVersionId, Materialized, RenderJob, RendererError,
-    RendererService, SduiNode, V1Services, ViewsError,
+    RendererService, SduiNode, V1Services, Version, ViewsError,
 };
 
 use serde::{Deserialize, Serialize};
@@ -61,7 +61,7 @@ pub(super) struct ViewResponse {
     view: View,
     /// The resolved per-org components version, when one was resolvable.
     #[serde(skip_serializing_if = "Option::is_none")]
-    version: Option<i32>,
+    version: Option<Version>,
     /// The resolved components catalogue's id, when one was resolvable.
     #[serde(skip_serializing_if = "Option::is_none")]
     components_id: Option<ComponentsId>,
@@ -157,7 +157,7 @@ pub(super) async fn get_view_version(
         views, renderer, ..
     }): State<V1Services>,
     OrgId(org_id): OrgId,
-    ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, i32)>,
+    ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, Version)>,
     ValidQuery(params): ValidQuery<BTreeMap<String, String>>,
 ) -> HandlerResult<ViewResponse> {
     let view = match views.get(None, org_id, app_id, view_id).await? {
@@ -283,7 +283,7 @@ pub(super) async fn render_view_version(
         views, renderer, ..
     }): State<V1Services>,
     OrgId(org_id): OrgId,
-    ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, i32)>,
+    ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, Version)>,
     request_id: RequestId,
 ) -> HandlerResult<Value> {
     let job = match renderer

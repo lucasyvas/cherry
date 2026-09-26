@@ -9,7 +9,7 @@ use cherry_sdui::Catalogue;
 use time::OffsetDateTime;
 
 use crate::components::v1::error::ComponentsError;
-use crate::components::v1::schema::{self, ComponentsId, ComponentsVersionId, Name};
+use crate::components::v1::schema::{self, ComponentsId, ComponentsVersionId, Name, Version};
 
 /// A components catalogue: its id, name, and timestamps. Its definitions are
 /// separate [`ComponentsVersion`] snapshots.
@@ -63,7 +63,7 @@ pub struct ComponentsVersion {
     /// The catalogue the version belongs to.
     pub components_id: ComponentsId,
     /// The catalogue's per-catalogue version number (1-based, monotonic).
-    pub version: i32,
+    pub version: Version,
     /// The parsed components definitions.
     pub catalogue: Catalogue,
     /// When the version was created.
@@ -74,22 +74,29 @@ pub struct ComponentsVersion {
     pub updated_at: OffsetDateTime,
 }
 
-impl ComponentsVersion {
-    /// Parse a catalogue into a to-be-inserted version. The version number is a
-    /// placeholder here and assigned by the base trigger.
+/// A catalogue version about to be inserted: its stable id, the catalogue it
+/// belongs to, and the parsed definitions. The per-catalogue number is assigned
+/// by the base trigger, so it is absent.
+#[derive(Debug, Clone)]
+pub struct NewComponentsVersion {
+    /// The version's stable identifier.
+    pub id: ComponentsVersionId,
+    /// The catalogue the version belongs to.
+    pub components_id: ComponentsId,
+    /// The parsed components definitions.
+    pub catalogue: Catalogue,
+}
+
+impl NewComponentsVersion {
+    /// Parse a catalogue into a to-be-inserted version.
     pub fn new(
         components_id: ComponentsId,
         catalogue: serde_json::Value,
     ) -> Result<Self, ComponentsError> {
-        let now = OffsetDateTime::now_utc();
-
         Ok(Self {
             id: ComponentsVersionId::new(),
             components_id,
-            version: 0,
             catalogue: Catalogue::parse(&catalogue)?,
-            created_at: now,
-            updated_at: now,
         })
     }
 }

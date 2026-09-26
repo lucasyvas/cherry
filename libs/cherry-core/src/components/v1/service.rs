@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use crate::OrgId;
 use crate::components::v1::error::ComponentsError;
-use crate::components::v1::model::{Components, ComponentsVersion};
+use crate::components::v1::model::{Components, ComponentsVersion, NewComponentsVersion};
 use crate::components::v1::repository::ComponentsRepository;
-use crate::components::v1::schema::{ComponentsId, ComponentsVersionId, Name};
+use crate::components::v1::schema::{ComponentsId, ComponentsVersionId, Name, Version};
 use crate::db::{OrgTx, Tx};
 use crate::pagination::{Page, Pagination};
 
@@ -38,7 +38,7 @@ impl ComponentsService {
         catalogue: serde_json::Value,
     ) -> Result<ComponentsVersion, ComponentsError> {
         let components = Components::new(components_id, name);
-        let version = ComponentsVersion::new(components.id, catalogue)?;
+        let version = NewComponentsVersion::new(components.id, catalogue)?;
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
         let raw = tx.inner().await?;
 
@@ -169,7 +169,7 @@ impl ComponentsService {
         components_id: ComponentsId,
         catalogue: serde_json::Value,
     ) -> Result<ComponentsVersion, ComponentsError> {
-        let version = ComponentsVersion::new(components_id, catalogue)?;
+        let version = NewComponentsVersion::new(components_id, catalogue)?;
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 
         let version = self
@@ -207,7 +207,7 @@ impl ComponentsService {
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
         components_id: ComponentsId,
-        version: i32,
+        version: Version,
     ) -> Result<Option<ComponentsVersion>, ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 
@@ -264,7 +264,7 @@ impl ComponentsService {
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
         components_id: ComponentsId,
-        version: i32,
+        version: Version,
     ) -> Result<(), ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
         let raw = tx.inner().await?;

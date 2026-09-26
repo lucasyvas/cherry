@@ -380,7 +380,7 @@ CREATE TABLE cherry.components_versions (
     org_id        uuid NOT NULL REFERENCES cherry.organizations (id) ON DELETE RESTRICT,
     id            uuid PRIMARY KEY,
     components_id uuid NOT NULL,
-    version       integer NOT NULL,
+    version       bigint NOT NULL,
     catalogue     jsonb NOT NULL,
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now(),

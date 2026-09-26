@@ -11,13 +11,13 @@ use sqlx::{AssertSqlSafe, PgPool, postgres::PgTransaction};
 
 use crate::OrgId;
 use crate::components::v1::error::ComponentsError;
-use crate::components::v1::model::{Components, ComponentsVersion};
+use crate::components::v1::model::{Components, ComponentsVersion, NewComponentsVersion};
 use crate::pagination::{Cursor, Page, Pagination};
 
 use crate::components::v1::schema::{
     self, COMPONENTS_COLUMNS, COMPONENTS_INSERT_COLUMNS, COMPONENTS_VERSIONS_COLUMNS,
     COMPONENTS_VERSIONS_INSERT_COLUMNS, ComponentsId, ComponentsIden, ComponentsVersionId,
-    ComponentsVersions, Name,
+    ComponentsVersions, Name, Version,
 };
 
 /// The repository's result channel: the components domain's error.
@@ -225,7 +225,7 @@ impl ComponentsRepository {
         &self,
         tx: &mut PgTransaction<'_>,
         org_id: OrgId,
-        version: &ComponentsVersion,
+        version: &NewComponentsVersion,
     ) -> Result<ComponentsVersion> {
         let catalogue = serde_json::to_value(&version.catalogue)?;
 
@@ -305,7 +305,7 @@ impl ComponentsRepository {
         &self,
         tx: &mut PgTransaction<'_>,
         components_id: ComponentsId,
-        version: i32,
+        version: Version,
     ) -> Result<Option<ComponentsVersion>> {
         let (sql, values) = Query::select()
             .columns(COMPONENTS_VERSIONS_COLUMNS)
@@ -315,7 +315,8 @@ impl ComponentsRepository {
                     .binary(BinOper::Equal, Expr::val(components_id.as_uuid())),
             )
             .and_where(
-                Expr::col(ComponentsVersions::Version).binary(BinOper::Equal, Expr::val(version)),
+                Expr::col(ComponentsVersions::Version)
+                    .binary(BinOper::Equal, Expr::val(version.get())),
             )
             .build_sqlx(PostgresQueryBuilder);
 
@@ -422,7 +423,7 @@ impl ComponentsRepository {
         &self,
         tx: &mut PgTransaction<'_>,
         components_id: ComponentsId,
-        version: i32,
+        version: Version,
     ) -> Result<()> {
         if self
             .find_version(tx, components_id, version)
@@ -439,7 +440,8 @@ impl ComponentsRepository {
                     .binary(BinOper::Equal, Expr::val(components_id.as_uuid())),
             )
             .and_where(
-                Expr::col(ComponentsVersions::Version).binary(BinOper::Equal, Expr::val(version)),
+                Expr::col(ComponentsVersions::Version)
+                    .binary(BinOper::Equal, Expr::val(version.get())),
             )
             .build_sqlx(PostgresQueryBuilder);
 

@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use crate::OrgId;
 use crate::apps::{App, AppId, AppsService};
-use crate::components::{ComponentsId, ComponentsService, ComponentsVersion, ComponentsVersionId};
+use crate::components::{
+    ComponentsId, ComponentsService, ComponentsVersion, ComponentsVersionId, Version,
+};
 use crate::databases::{Connection, DatabasesService};
 use crate::db::ScopedTx;
 use crate::models::ModelsService;
@@ -31,7 +33,7 @@ pub struct Materialized {
     /// The resolved catalogue version id, when one was resolvable.
     pub components_version_id: Option<ComponentsVersionId>,
     /// The resolved per-org version number, when one was resolvable.
-    pub version: Option<i32>,
+    pub version: Option<Version>,
     /// The materialized layout, absent when the view has no artifact.
     pub layout: Option<SduiNode>,
 }
@@ -94,7 +96,7 @@ impl RendererService {
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
-        version: Option<i32>,
+        version: Option<Version>,
     ) -> Result<RenderJob, RendererError> {
         let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
 
@@ -126,7 +128,7 @@ impl RendererService {
             %org_id,
             %app_id,
             %view_id,
-            version = version.version,
+            version = version.version.get(),
             "render resolved"
         );
 
@@ -174,7 +176,7 @@ impl RendererService {
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
-        version: Option<i32>,
+        version: Option<Version>,
         params: &cherry_render::Params,
     ) -> Result<Materialized, RendererError> {
         let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
@@ -309,7 +311,7 @@ impl RendererService {
         scoped: &mut ScopedTx<'_>,
         org_id: OrgId,
         components_id: ComponentsId,
-        version: Option<i32>,
+        version: Option<Version>,
     ) -> Result<Option<ComponentsVersion>, RendererError> {
         match version {
             Some(version) => Ok(self

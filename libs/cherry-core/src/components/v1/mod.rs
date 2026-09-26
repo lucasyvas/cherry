@@ -11,5 +11,5 @@ pub mod service;
 
 pub use error::ComponentsError;
 pub use model::{Components, ComponentsVersion};
-pub use schema::{ComponentsId, ComponentsVersionId, Name};
+pub use schema::{ComponentsId, ComponentsVersionId, InvalidVersion, Name, Version};
 pub use service::ComponentsService;

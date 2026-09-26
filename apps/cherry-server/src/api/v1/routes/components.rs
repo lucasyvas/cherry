@@ -11,7 +11,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use cherry_core::Pagination;
 use cherry_core::components::Name;
-use cherry_core::{Components, ComponentsError, ComponentsId, ComponentsVersion, V1Services};
+use cherry_core::{
+    Components, ComponentsError, ComponentsId, ComponentsVersion, V1Services, Version,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -239,7 +241,7 @@ async fn list_versions(
 async fn get_version(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
-    ValidPath((components_id, version)): ValidPath<(ComponentsId, i32)>,
+    ValidPath((components_id, version)): ValidPath<(ComponentsId, Version)>,
 ) -> HandlerResult<ComponentsVersion> {
     match components
         .get_version(None, org_id, components_id, version)
@@ -262,7 +264,7 @@ async fn get_version(
 async fn delete_version(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
-    ValidPath((components_id, version)): ValidPath<(ComponentsId, i32)>,
+    ValidPath((components_id, version)): ValidPath<(ComponentsId, Version)>,
 ) -> HandlerResult<Value> {
     match components
         .delete_version(None, org_id, components_id, version)

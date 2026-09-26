@@ -6,10 +6,16 @@
 //! stable, named identity; its definitions are append-only versions.
 
 use sea_query::Iden;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
+use sqlx::postgres::{PgTypeInfo, PgValueRef};
+use sqlx::{Decode, Postgres, Type};
+use std::fmt;
+use std::num::NonZeroU32;
 use time::OffsetDateTime;
 
 use crate::OrgId;
+use crate::error::Error;
 use crate::utils::string;
 use crate::utils::uuid;
 
@@ -71,6 +77,86 @@ pub(crate) const COMPONENTS_INSERT_COLUMNS: [ComponentsIden; 3] = [
     ComponentsIden::Name,
 ];
 
+/// A catalogue's per-catalogue version number: a positive `u32`. The base
+/// trigger numbers versions from 1, so zero is unrepresentable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Version(NonZeroU32);
+
+impl Version {
+    /// Wrap a `u32`, rejecting zero.
+    pub fn new(value: u32) -> Result<Self, InvalidVersion> {
+        NonZeroU32::new(value)
+            .map(Self)
+            .ok_or(InvalidVersion(i64::from(value)))
+    }
+
+    /// The wrapped `u32` (always at least 1).
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+}
+
+impl TryFrom<u32> for Version {
+    type Error = InvalidVersion;
+
+    fn try_from(value: u32) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl TryFrom<i64> for Version {
+    type Error = InvalidVersion;
+
+    fn try_from(value: i64) -> Result<Self, Self::Error> {
+        u32::try_from(value)
+            .map_err(|_| InvalidVersion(value))
+            .and_then(Self::new)
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", self.0)
+    }
+}
+
+impl Serialize for Version {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_u32(self.get())
+    }
+}
+
+impl<'de> Deserialize<'de> for Version {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = u32::deserialize(deserializer)?;
+        Self::new(value).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Type<Postgres> for Version {
+    fn type_info() -> PgTypeInfo {
+        <i64 as Type<Postgres>>::type_info()
+    }
+}
+
+impl<'r> Decode<'r, Postgres> for Version {
+    fn decode(value: PgValueRef<'r>) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let value = <i64 as Decode<'r, Postgres>>::decode(value)?;
+        Self::try_from(value).map_err(Into::into)
+    }
+}
+
+/// A value was not a valid catalogue version (must be a positive `u32`).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("`{0}` is not a valid version")]
+pub struct InvalidVersion(i64);
+
 /// A components catalogue version row: an immutable snapshot of the catalogue's
 /// definitions, numbered per catalogue.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -82,7 +168,7 @@ pub struct ComponentsVersion {
     /// The catalogue the version belongs to.
     pub components_id: ComponentsId,
     /// The catalogue's per-catalogue version number (1-based, monotonic).
-    pub version: i32,
+    pub version: Version,
     /// The components definitions: a `<slug>: <definition object>` map.
     pub catalogue: Value,
     /// Row creation time.

@@ -8,5 +8,5 @@ pub mod v1;
 
 pub use v1::{
     Components, ComponentsError, ComponentsId, ComponentsService, ComponentsVersion,
-    ComponentsVersionId, Name,
+    ComponentsVersionId, InvalidVersion, Name, Version,
 };

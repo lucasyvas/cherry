@@ -38,6 +38,7 @@ pub use cherry_render::SduiNode;
 
 pub use components::{
     Components, ComponentsError, ComponentsId, ComponentsVersion, ComponentsVersionId,
+    InvalidVersion, Version,
 };
 
 pub use config::{AdminSettings, Settings};

@@ -6,7 +6,7 @@
 use std::error::Error as StdError;
 
 use crate::apps::AppId;
-use crate::components::ComponentsId;
+use crate::components::{ComponentsId, Version};
 use crate::error::Error;
 
 /// Errors produced by the renderer domain.
@@ -23,7 +23,7 @@ pub enum RendererError {
 
     /// A requested components version does not exist for the view's catalogue.
     #[error("components version not found")]
-    VersionNotFound(i32),
+    VersionNotFound(Version),
 
     /// A request supplied a query parameter the stored query does not bind.
     #[error("unknown query parameter")]
