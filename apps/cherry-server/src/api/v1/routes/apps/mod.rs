@@ -67,7 +67,10 @@ pub fn router() -> Router<V1Services> {
                 "/{app_id}",
                 get(get_app).patch(update_app).delete(delete_app),
             )
-            .route("/{app_id}/views", post(views::create_view))
+            .route(
+                "/{app_id}/views",
+                post(views::create_view).get(views::list_views),
+            )
             .route(
                 "/{app_id}/views/{view_id}",
                 get(views::get_view)

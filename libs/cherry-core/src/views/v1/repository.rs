@@ -12,6 +12,7 @@ use crate::OrgId;
 use crate::apps::AppId;
 use crate::components::ComponentsVersionId;
 use crate::components::v1::schema::ComponentsVersions;
+use crate::pagination::{Cursor, Page, Pagination};
 use crate::views::v1::error::ViewsError;
 use crate::views::v1::model::{View, ViewLayout};
 
@@ -93,6 +94,44 @@ impl ViewsRepository {
                 .await?
                 .map(Into::into),
         )
+    }
+
+    /// List an app's views, newest first, keyset-paginated.
+    pub async fn list(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        app_id: AppId,
+        pagination: &Pagination,
+    ) -> Result<Page<View>> {
+        let mut query = Query::select();
+
+        query
+            .columns(VIEWS_COLUMNS)
+            .from(Views::Table)
+            .and_where(Expr::col(Views::AppId).binary(BinOper::Equal, Expr::val(app_id.as_uuid())));
+
+        if let Some(after) = pagination.after() {
+            query.and_where(
+                Expr::col(Views::Id).binary(BinOper::SmallerThan, Expr::val(after.as_uuid())),
+            );
+        }
+
+        let (sql, values) = query
+            .order_by(Views::Id, Order::Desc)
+            .limit(pagination.fetch_limit())
+            .build_sqlx(PostgresQueryBuilder);
+
+        let views: Vec<View> =
+            sqlx::query_as_with::<_, schema::View, _>(AssertSqlSafe(sql.as_str()), values)
+                .fetch_all(&mut **tx)
+                .await?
+                .into_iter()
+                .map(Into::into)
+                .collect();
+
+        Ok(Page::from_overfetch(views, pagination.limit(), |view| {
+            Cursor::from(view.id.into_inner())
+        }))
     }
 
     /// Upsert a view's layout for its pinned components version — one row per

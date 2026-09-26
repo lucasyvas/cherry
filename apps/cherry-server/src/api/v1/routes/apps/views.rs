@@ -18,7 +18,7 @@ use cherry_core::databases::Name;
 use cherry_core::views::{PromptText, View, ViewId, ViewsService};
 
 use cherry_core::{
-    AppId, ComponentsId, ComponentsVersionId, Materialized, RenderJob, RendererError,
+    AppId, ComponentsId, ComponentsVersionId, Materialized, Pagination, RenderJob, RendererError,
     RendererService, SduiNode, V1Services, Version, ViewsError,
 };
 
@@ -34,8 +34,8 @@ use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 use crate::api::v1::extractors::OrgHeaderParam;
 
 #[cfg(feature = "openapi")]
-use crate::api::v1::responses::{DataResponse, ErrorResponse, StatusResponse};
-use crate::api::v1::responses::{HandlerResult, Response};
+use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
+use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 use crate::extractors::RequestId;
 
 /// A view to create: the intent prompt and the database it runs against.
@@ -99,6 +99,37 @@ impl ViewResponse {
             layout: materialized.layout,
         }
     }
+}
+
+/// List an app's views, newest first.
+#[cfg_attr(
+    feature = "openapi",
+    utoipa::path(
+        get,
+        path = "/apps/{app_id}/views",
+        tag = "Views",
+        operation_id = "listViews",
+        summary = "List views",
+        description = "Returns the app's views, newest first.",
+        params(
+            OrgHeaderParam,
+            Pagination,
+            ("app_id" = String, Path, description = "The app id (UUID).")
+        ),
+        responses(
+            (status = 200, description = "A page of views, newest first", body = ListResponse<View>),
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+        )
+    )
+)]
+pub(crate) async fn list_views(
+    State(V1Services { views, .. }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath(app_id): ValidPath<AppId>,
+    ValidQuery(pagination): ValidQuery<Pagination>,
+) -> HandlerListResult<View> {
+    let found = views.list(None, org_id, app_id, pagination).await?;
+    Ok(ResponseList::page(found))
 }
 
 /// Create a view for the path's app (`201`). The app must exist (404

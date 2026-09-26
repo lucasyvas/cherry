@@ -43,6 +43,7 @@ use cherry_core::V1Services;
         routes::apps::get_app,
         routes::apps::update_app,
         routes::apps::delete_app,
+        routes::apps::views::list_views,
         routes::apps::views::create_view,
         routes::apps::views::get_view,
         routes::apps::views::get_view_version,

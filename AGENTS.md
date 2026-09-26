@@ -219,7 +219,8 @@ org id; an organization is soft-deleted only when it has no live dependents.
   `PATCH` fields are `{name?, model_id?}`, so binding a model is a field update, not a
   sub-resource route). An app is born bound to a catalogue (`apps.components_id`), so a
   view inherits its catalogue and there are no binding routes. **Views** are folded into
-  the apps router: `POST /apps/{app_id}/views` (`{prompt, database}`),
+  the apps router: `GET|POST /apps/{app_id}/views` (`{prompt, database}` creates; the
+  list is newest-first and keyset-paginated),
   `GET|PATCH|DELETE /apps/{app_id}/views/{view_id}`, plus a view's layout addressed by
   catalogue version — `GET .../views/{view_id}` (newest already-rendered) and
   `GET .../views/{view_id}/{version}` — and renders taking the same optional version

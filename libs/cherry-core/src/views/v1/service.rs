@@ -13,6 +13,7 @@ use crate::apps::{AppId, AppsService};
 use crate::components::{ComponentsId, ComponentsVersionId};
 use crate::databases::{DatabasesService, Name};
 use crate::db::{OrgTx, Tx};
+use crate::pagination::{Page, Pagination};
 use crate::views::v1::error::ViewsError;
 use crate::views::v1::model::{View, ViewLayout};
 use crate::views::v1::repository::ViewsRepository;
@@ -76,6 +77,26 @@ impl ViewsService {
         tx.commit().await?;
 
         Ok(view)
+    }
+
+    /// List an app's views, newest first.
+    pub async fn list(
+        &self,
+        tx: Option<&mut OrgTx<'_, '_>>,
+        org_id: OrgId,
+        app_id: AppId,
+        pagination: Pagination,
+    ) -> Result<Page<View>, ViewsError> {
+        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+
+        let views = self
+            .repository
+            .list(tx.inner().await?, app_id, &pagination)
+            .await?;
+
+        tx.commit().await?;
+
+        Ok(views)
     }
 
     /// Load an app's view by id; `None` when the org or app does not own it.
