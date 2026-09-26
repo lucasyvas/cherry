@@ -79,7 +79,7 @@ impl ViewsService {
         Ok(view)
     }
 
-    /// List an app's views, newest first.
+    /// List an app's views, newest first. A missing app is `AppNotFound`.
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
@@ -88,6 +88,12 @@ impl ViewsService {
         pagination: Pagination,
     ) -> Result<Page<View>, ViewsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+
+        // A list under an app that does not exist is a 404, not an empty page.
+        self.apps
+            .get(Some(&mut tx.as_org()), org_id, app_id)
+            .await?
+            .ok_or(ViewsError::AppNotFound(app_id))?;
 
         let views = self
             .repository

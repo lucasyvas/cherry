@@ -14,6 +14,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use cherry_core::databases::Name;
 use cherry_core::views::{PromptText, View, ViewId, ViewsService};
 
@@ -35,7 +36,7 @@ use crate::api::v1::extractors::OrgHeaderParam;
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
-use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
+use crate::api::v1::responses::{HandlerError, HandlerResult, Response, ResponseList};
 use crate::extractors::RequestId;
 
 /// A view to create: the intent prompt and the database it runs against.
@@ -101,7 +102,7 @@ impl ViewResponse {
     }
 }
 
-/// List an app's views, newest first.
+/// List an app's views, newest first. `404` when the app does not exist.
 #[cfg_attr(
     feature = "openapi",
     utoipa::path(
@@ -118,7 +119,8 @@ impl ViewResponse {
         ),
         responses(
             (status = 200, description = "A page of views, newest first", body = ListResponse<View>),
-            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
+            (status = 404, description = "App not found", body = ErrorResponse)
         )
     )
 )]
@@ -127,9 +129,19 @@ pub(crate) async fn list_views(
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidQuery(pagination): ValidQuery<Pagination>,
-) -> HandlerListResult<View> {
-    let found = views.list(None, org_id, app_id, pagination).await?;
-    Ok(ResponseList::page(found))
+) -> axum::response::Response {
+    match views.list(None, org_id, app_id, pagination).await {
+        Ok(found) => ResponseList::page(found).into_response(),
+
+        Err(ViewsError::AppNotFound(app_id)) => Response::<View>::error(
+            StatusCode::NOT_FOUND,
+            "app not found",
+            Some(json!({ "app_id": app_id })),
+        )
+        .into_response(),
+
+        Err(err) => HandlerError::from(err).into_response(),
+    }
 }
 
 /// Create a view for the path's app (`201`). The app must exist (404
