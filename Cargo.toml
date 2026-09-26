@@ -28,7 +28,7 @@ clap = { version = "4", features = ["derive"] }
 config = "0.15"
 jsonschema = { version = "0.58", default-features = false }
 regex = "1"
-reqwest = "0.13"
+reqwest = { version = "0.13", default-features = false }
 schemars = { version = "1", features = ["derive"] }
 sea-query = "1"
 sea-query-sqlx = "0.9"

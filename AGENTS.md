@@ -382,6 +382,9 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
 - **Testing:** nextest (`mise exec --`), doctests via `cargo test --doc` for lib crates.
 - **Rust deps:** crate versions are declared once in `[workspace.dependencies]`; members
   inherit with `.workspace = true` and add per-crate features (e.g. `sqlx`, `tokio`).
+  TLS is **native-tls** everywhere: `reqwest`'s default (rustls) is disabled at the
+  workspace root in favor of its `native-tls` feature, and `sqlx` uses `tls-native-tls`.
+  rustls is not built by any task.
 - **JS workspace:** pnpm workspace (`pnpm-workspace.yaml`: `apps/cherry-playground`,
   `libs/cherry-ui`, `libs/cherry-sdk`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react`) with one root
   `pnpm-lock.yaml`; inter-package deps use `workspace:*`. pnpm 12 blocks dependency build
