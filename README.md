@@ -27,6 +27,20 @@ See [`AGENTS.md`](AGENTS.md) for the architecture and the invariants the code is
 
 Prerequisites: Docker and [mise](https://mise.jdx.dev/).
 
+Create the local environment files from their examples (both are gitignored):
+
+```sh
+cp .env.example .env
+cp apps/cherry-playground/.env.example apps/cherry-playground/.env
+```
+
+The root `.env` configures the server — Postgres, the encryption key, and the AI provider.
+Set `CHERRY_AI_API_KEY` to render layouts; the rest works as-is in the devcontainer, which
+overrides the datastore hosts. `apps/cherry-playground/.env` points the playground at tenant
+zero's seeded app.
+
+Then bring everything up:
+
 ```sh
 mise run stack:init   # one-time: install deps, migrate, seed, run every app
 mise run stack:up     # frequent: devcontainer + datastores + every app
