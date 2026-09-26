@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 
 [package]
 name = "cherry-sdk"
 description = "The Cherry client SDK core: parse a catalogue and type-check a layout tree into a render plan. Compiled to WASM for JS hosts (and, later, bound natively for Swift/Kotlin)."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

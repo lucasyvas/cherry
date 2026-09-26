@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The components catalogue: the strong half of the schema, and the type
 //! checker [`crate::SduiNode`] trees are parsed against.

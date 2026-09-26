@@ -1,0 +1,7 @@
+# Packages licensed permissively (MIT OR Apache-2.0); everything else is AGPL-3.0-or-later.
+# Prefixes are repo-relative and must end in a slash. The permissive client SDK
+# depends only on permissive code, so keep this list in sync with README.md.
+libs/cherry-sdk/
+libs/cherry-sdui/
+libs/cherry-sdk-js/
+libs/cherry-sdk-react/

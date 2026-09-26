@@ -162,15 +162,30 @@ run = "git clean -Xdf -e '!.env' -e '!.tmp'"
 [tasks."license:stamp"]
 description = "Write the SPDX header into the given files (used by the pre-commit hook)"
 usage = 'arg "[files]" var=#true'
-run = "test -z \"${usage_files:-}\" || addlicense -f .spdx/header.tmpl -c \"$SPDX_HOLDER\" -y \"$SPDX_YEAR\" -ignore '**/pnpm-lock.yaml' ${usage_files:-}"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+[ -n "${usage_files:-}" ] || exit 0
+LICENSE_MODE=stamp bash .spdx/apply.sh ${usage_files:-}
+'''
 
 [tasks."license:annotate"]
 description = "Write the SPDX header into every tracked source file"
-run = "git ls-files -z | xargs -0 addlicense -f .spdx/header.tmpl -c \"$SPDX_HOLDER\" -y \"$SPDX_YEAR\" -ignore '**/pnpm-lock.yaml'"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export LICENSE_MODE=stamp
+git ls-files -z | xargs -0 bash .spdx/apply.sh
+'''
 
 [tasks."license:check"]
-description = "Verify every tracked source file carries the SPDX header"
-run = "git ls-files -z | xargs -0 addlicense -check -f .spdx/header.tmpl -c \"$SPDX_HOLDER\" -y \"$SPDX_YEAR\" -ignore '**/pnpm-lock.yaml'"
+description = "Verify every tracked source file carries the expected SPDX header"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+export LICENSE_MODE=check
+git ls-files -z | xargs -0 bash .spdx/apply.sh
+'''
 
 [tasks."check:gate"]
 description = "Run the full moon gate"

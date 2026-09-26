@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The `wasm-bindgen` surface: thin string-in/string-out wrappers over the
 //! core, so the JS host pays no type-marshalling complexity.

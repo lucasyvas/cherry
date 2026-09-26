@@ -1,12 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR Apache-2.0
 
 [package]
 name = "cherry-sdui"
 description = "The open server-driven UI schema: a typed component catalogue, loosely typed node trees, and parse-don't-validate conversion between them."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT OR Apache-2.0"
 
 [lints]
 workspace = true

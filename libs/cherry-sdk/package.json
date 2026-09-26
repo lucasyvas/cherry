@@ -2,7 +2,7 @@
   "name": "cherry-sdk",
   "private": true,
   "version": "0.1.0",
-  "license": "AGPL-3.0-or-later",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "description": "The Cherry client SDK core (WASM build of the Rust crate in this directory).",
   "exports": {

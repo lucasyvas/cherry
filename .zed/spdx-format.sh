@@ -7,7 +7,8 @@
 # Zed pipes the buffer on stdin and reads the result from stdout. We copy it
 # to a temp file (whose extension drives addlicense's comment style), stamp it
 # through the shared `license:stamp` task, then print it back. `{buffer_path}`
-# is used only for that extension - never to read or write the buffer itself.
+# is used to pick the per-package license (via `SPDX_FILE`) and the extension -
+# never to read or write the buffer itself.
 set -euo pipefail
 
 buffer_path="${1:-file}"
@@ -25,6 +26,6 @@ mise_bin="$(command -v mise 2>/dev/null || true)"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$script_dir/.." && pwd)"
 
-(cd "$repo" && "$mise_bin" run license:stamp -- "$tmp" >/dev/null 2>&1) || true
+(cd "$repo" && SPDX_FILE="$buffer_path" "$mise_bin" run license:stamp -- "$tmp" >/dev/null 2>&1) || true
 
 cat "$tmp"

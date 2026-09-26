@@ -380,13 +380,22 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
 - **Lints:** `unsafe_code = forbid`, `missing_docs = warn`; clippy denies `unwrap_used`,
   `expect_used`, `await_holding_lock`, `await_holding_refcell_ref`. Edition 2024,
   resolver 3, no `rust-version` (the compiler tracks mise `stable`).
-- **License:** AGPL-3.0-or-later (`LICENSE`). Every tracked source file carries an SPDX
-  header (`2026 Lucas Vasilakopoulos`); `.spdx/header.tmpl` is the addlicense template, the
-  `lefthook` `spdx` pre-commit stamps changed files and re-stages them, `license:annotate`
-  rewrites all tracked files, and `license:check` verifies (wired into `check:gate`). Crates
-  inherit `license.workspace`; packages set it in `package.json`. Files with no comment
-  syntax (JSON, Markdown) are skipped and `pnpm-lock.yaml` is ignored. Zed runs the same
-  task on save via `.zed/settings.json` + `.zed/spdx-format.sh`.
+- **License:** split (see `README.md`). The server/engine (`cherry-server`, `cherry-core`,
+  `cherry-render`, `cherry-ai`), `cherry-ui`, `cherry-playground`, and repo tooling are
+  **AGPL-3.0-or-later** (`LICENSE`); the client SDK and open schema (`cherry-sdk`,
+  `cherry-sdui`, `cherry-sdk-js`, `cherry-sdk-react`) are **MIT OR Apache-2.0**
+  (`LICENSE-MIT` / `LICENSE-APACHE`, symlinked into each package). The permissive crates set
+  `license` inline instead of `license.workspace = true`; permissive packages set it in
+  `package.json`. There is no CLA: a contributor keeps copyright and contributes under the
+  license already covering the files they change.
+- **SPDX headers:** every tracked source file carries a header (`2026 Lucas Vasilakopoulos`).
+  `.spdx/apply.sh` picks the template from `.spdx/permissive-paths`
+  (`.spdx/header.tmpl` vs `.spdx/header.permissive.tmpl`); the `lefthook` `spdx` pre-commit
+  stamps changed files and re-stages them, `license:annotate` rewrites all tracked files,
+  and `license:check` verifies the expected license per path (wired into `check:gate`).
+  Files with no comment syntax (JSON, Markdown) are skipped and `pnpm-lock.yaml` is ignored.
+  Zed runs the same task on save via `.zed/settings.json` + `.zed/spdx-format.sh`, passing
+  the real buffer path so a permissive file keeps its license.
 - **Testing:** nextest (`mise exec --`), doctests via `cargo test --doc` for lib crates.
 - **Rust deps:** crate versions are declared once in `[workspace.dependencies]`; members
   inherit with `.workspace = true` and add per-crate features (e.g. `sqlx`, `tokio`).

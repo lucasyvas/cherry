@@ -2,7 +2,7 @@
   "name": "cherry-sdk-react",
   "private": true,
   "version": "0.1.0",
-  "license": "AGPL-3.0-or-later",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "description": "React binder for cherry-sdk-js: register components and render a Cherry render plan.",
   "exports": {
