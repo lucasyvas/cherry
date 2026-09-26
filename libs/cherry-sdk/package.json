@@ -1,0 +1,20 @@
+{
+  "name": "cherry-sdk",
+  "private": true,
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "description": "The Cherry client SDK core (WASM build of the Rust crate in this directory).",
+  "exports": {
+    ".": {
+      "types": "./pkg/cherry_sdk.d.ts",
+      "import": "./pkg/cherry_sdk.js"
+    }
+  },
+  "files": [
+    "pkg"
+  ],
+  "scripts": {
+    "build": "mise exec -- wasm-pack build --target web --out-dir pkg"
+  }
+}

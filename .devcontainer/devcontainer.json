@@ -1,0 +1,26 @@
+{
+  "name": "cherry",
+  "dockerFile": "Dockerfile",
+  "initializeCommand": "docker network create cherry >/dev/null 2>&1 || true",
+  "runArgs": [
+    "--init",
+    "--name=cherry_devcontainer",
+    "--network=cherry",
+    "--publish=3000:3000",
+    "--publish=5173:5173"
+  ],
+  "mounts": [
+    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
+  ],
+  "workspaceMount": "source=${localWorkspaceFolder},target=/cherry,type=bind",
+  "workspaceFolder": "/cherry",
+  "forwardPorts": [3000, 5173],
+  "postStartCommand": "mise trust && mise run deps:install",
+  "containerEnv": {
+    "CHERRY_IN_CONTAINER": "1",
+    "CHERRY_HOST": "0.0.0.0",
+    "CHERRY_PG_HOST": "cherry-pg",
+    "CHERRY_PG_PORT": "5432",
+    "CHERRY_PLAYGROUND_DATABASE_URL": "postgres://postgres:postgres@cherry-playground-pg:5432/cherry_playground"
+  }
+}

@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Semantic string newtypes: one named type per `varchar(n)` column, so a
+//! value cannot be constructed at the wrong size.
+
+use crate::error::Error;
+
+/// A string exceeded its declared length bound.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("`{property}` of {len} characters exceeds the {max}-character bound")]
+pub struct LengthExceeded {
+    /// The maximum allowed length.
+    pub(crate) max: usize,
+    /// The offending length.
+    pub(crate) len: usize,
+    /// The property's name (for diagnostics).
+    pub(crate) property: &'static str,
+}
+
+/// A named string newtype mirroring a `varchar($max)` column.
+macro_rules! newtype {
+    ($(#[$attr:meta])* $name:ident, $max:expr) => {
+        $(#[$attr])*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub struct $name(String);
+
+        impl $name {
+            /// The wrapped string.
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+
+            /// Unwrap into the inner `String`.
+            pub fn into_inner(self) -> String {
+                self.0
+            }
+        }
+
+        impl std::convert::TryFrom<&str> for $name {
+            type Error = crate::utils::string::LengthExceeded;
+
+            /// Validate the character count and copy into the newtype.
+            fn try_from(value: &str) -> std::result::Result<Self, Self::Error> {
+                let len = value.chars().count();
+
+                if len <= $max {
+                    Ok(Self(value.to_owned()))
+                } else {
+                    Err(crate::utils::string::LengthExceeded {
+                        max: $max,
+                        len,
+                        property: stringify!($name),
+                    })
+                }
+            }
+        }
+
+        impl std::convert::TryFrom<String> for $name {
+            type Error = crate::utils::string::LengthExceeded;
+
+            fn try_from(value: String) -> std::result::Result<Self, Self::Error> {
+                Self::try_from(value.as_str())
+            }
+        }
+
+        impl std::ops::Deref for $name {
+            type Target = str;
+
+            fn deref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str(&self.0)
+            }
+        }
+
+        impl std::cmp::PartialEq<str> for $name {
+            fn eq(&self, other: &str) -> bool {
+                self.0 == other
+            }
+        }
+
+        impl std::cmp::PartialEq<&str> for $name {
+            fn eq(&self, other: &&str) -> bool {
+                self.0 == *other
+            }
+        }
+
+        impl serde::Serialize for $name {
+            fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+            where
+                S: serde::Serializer,
+            {
+                serializer.serialize_str(&self.0)
+            }
+        }
+
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                let value = String::deserialize(deserializer)?;
+                <$name as std::convert::TryFrom<&str>>::try_from(&value)
+                    .map_err(serde::de::Error::custom)
+            }
+        }
+
+        impl sqlx::Type<sqlx::Postgres> for $name {
+            fn type_info() -> sqlx::postgres::PgTypeInfo {
+                <String as sqlx::Type<sqlx::Postgres>>::type_info()
+            }
+
+            fn compatible(ty: &sqlx::postgres::PgTypeInfo) -> bool {
+                <String as sqlx::Type<sqlx::Postgres>>::compatible(ty)
+            }
+        }
+
+        impl<'r> sqlx::Decode<'r, sqlx::Postgres> for $name {
+            fn decode(
+                value: sqlx::postgres::PgValueRef<'r>,
+            ) -> std::result::Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+                let value = <String as sqlx::Decode<'r, sqlx::Postgres>>::decode(value)?;
+                Ok(<$name as std::convert::TryFrom<&str>>::try_from(&value)?)
+            }
+        }
+    };
+}
+
+pub(crate) use newtype;

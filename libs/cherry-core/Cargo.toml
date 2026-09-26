@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "cherry-core"
+description = "Shared application layer: services, repositories, migrations, models, scoped transactions, secrets, and an optional migrate/seed CLI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "cherry-core"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["dep:clap", "dep:tracing-subscriber", "tokio/rt-multi-thread"]
+
+[dependencies]
+cherry-render.workspace = true
+cherry-sdui.workspace = true
+clap = { workspace = true, optional = true }
+config.workspace = true
+sea-query = { workspace = true, features = ["backend-postgres", "with-json", "with-time", "with-uuid"] }
+sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "with-json", "with-time", "with-uuid"] }
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, features = ["json", "macros", "migrate", "postgres", "runtime-tokio", "time", "uuid"] }
+thiserror.workspace = true
+time = { workspace = true, features = ["formatting", "macros", "parsing", "serde"] }
+tokio = { workspace = true, features = ["fs", "macros"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, optional = true }
+url.workspace = true
+uuid = { workspace = true, features = ["serde", "v4", "v7"] }
+zeroize.workspace = true

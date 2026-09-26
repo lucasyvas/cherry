@@ -1,0 +1,47 @@
+{
+  "languages": {
+    "Rust": {
+      "formatter": [
+        { "language_server": { "name": "rust-analyzer" } },
+        { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } }
+      ],
+      "format_on_save": "on"
+    },
+    "TypeScript": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "TSX": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "JavaScript": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "CSS": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "HTML": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "SQL": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "TOML": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "YAML": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    },
+    "Shell Script": {
+      "formatter": { "external": { "command": "./.zed/spdx-format.sh", "arguments": ["{buffer_path}"] } },
+      "format_on_save": "on"
+    }
+  }
+}

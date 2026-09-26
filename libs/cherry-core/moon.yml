@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+$schema: https://moonrepo.dev/schemas/project.json
+
+tasks:
+  check:
+    command: cargo check --all-targets --all-features
+    inputs:
+      - src/**
+      - Cargo.toml
+
+  clippy:
+    command: cargo clippy --all-targets --all-features -- -D warnings
+    inputs:
+      - src/**
+      - Cargo.toml
+
+  test:
+    script: mise exec -- cargo nextest run --all-features && mise exec -- cargo test --doc --all-features
+    inputs:
+      - src/**
+      - Cargo.toml
+
+  migrate:
+    env:
+      CHERRY_PG_ADMIN_USERNAME: postgres
+      CHERRY_PG_ADMIN_PASSWORD: postgres
+    command: cargo run --quiet -p cherry-core --features cli -- migrate up
+    options:
+      cache: false
+      envFile: true
+
+  seed:
+    deps:
+      - migrate
+    command: cargo run --quiet -p cherry-core --features cli -- seed --catalogue libs/cherry-ui/catalogue.json --components-id 00000000-0000-7000-8000-000000000003 --components-name cherry-ui --app-id 00000000-0000-7000-8000-000000000004 --app-name cherry --secret-id 00000000-0000-7000-8000-000000000005 --model-id 00000000-0000-7000-8000-000000000006
+    options:
+      cache: false
+      envFile: true
+      runFromWorkspaceRoot: true
+
+  clean:
+    script: cargo clean -p cherry-core
+    options:
+      cache: false

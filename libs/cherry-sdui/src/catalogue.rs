@@ -1,0 +1,409 @@
+// SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The components catalogue: the strong half of the schema, and the type
+//! checker [`crate::SduiNode`] trees are parsed against.
+//!
+//! The authoritative contract is the JSON Schema in
+//! `schema/catalogue.schema.v1.json` (draft 2020-12). [`Catalogue::parse`]
+//! reads the document's `schemaVersion` to pick the schema, validates the raw
+//! JSON against it, then deserializes into these types and applies the one
+//! semantic rule JSON Schema cannot express (query-parameter names are unique
+//! across the whole catalogue).
+
+use jsonschema::Validator;
+use serde::ser::SerializeMap;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::ops::Deref;
+use std::str::FromStr;
+use std::sync::OnceLock;
+use strum::{EnumString, IntoStaticStr};
+
+use crate::error::Error;
+use crate::param::ParamDefinition;
+use crate::prop::PropDefinition;
+
+/// The embedded catalogue JSON Schema (version 1).
+const CATALOGUE_SCHEMA_V1: &str = include_str!("../schema/catalogue.schema.v1.json");
+
+/// The catalogue JSON Schema (draft 2020-12) as a JSON string.
+pub fn catalogue_schema_v1() -> &'static str {
+    CATALOGUE_SCHEMA_V1
+}
+
+/// The catalogue schema version a document declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString, IntoStaticStr)]
+pub enum SchemaVersion {
+    /// Version 1.
+    #[strum(serialize = "1")]
+    V1,
+}
+
+impl SchemaVersion {
+    /// The version's string form, exactly as written in the catalogue.
+    pub fn as_str(self) -> &'static str {
+        self.into()
+    }
+}
+
+impl Serialize for SchemaVersion {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for SchemaVersion {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+
+        Self::from_str(&value).map_err(|_| {
+            serde::de::Error::custom(format!("unsupported catalogue schema version `{value}`"))
+        })
+    }
+}
+
+/// The compiled (and cached) validator for the embedded version-1 schema.
+fn catalogue_validator() -> Result<&'static Validator, Error> {
+    static VALIDATOR: OnceLock<Result<Validator, String>> = OnceLock::new();
+
+    VALIDATOR
+        .get_or_init(|| {
+            let schema: Value = serde_json::from_str(CATALOGUE_SCHEMA_V1)
+                .map_err(|error| format!("embedded catalogue schema is not valid JSON: {error}"))?;
+
+            jsonschema::validator_for(&schema)
+                .map_err(|error| format!("embedded catalogue schema does not compile: {error}"))
+        })
+        .as_ref()
+        .map_err(|detail| Error::InvalidCatalogue {
+            detail: detail.clone(),
+        })
+}
+
+/// Validate a raw catalogue against the embedded version-1 schema.
+fn validate_schema(value: &Value) -> Result<(), Error> {
+    catalogue_validator()?
+        .validate(value)
+        .map_err(|error| Error::InvalidCatalogue {
+            detail: error.to_string(),
+        })
+}
+
+/// A components name (a catalogue key). Validated at construction: non-empty,
+/// at most 64 characters, and restricted to `A-Z`, `a-z`, `0-9`, `_`, `-`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ComponentsSlug(String);
+
+impl ComponentsSlug {
+    /// Validate and build a slug.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidSlug`] when the slug is empty, exceeds 64
+    /// characters, or contains a character outside `A-Z a-z 0-9 _ -`.
+    pub fn new(value: impl Into<String>) -> Result<Self, Error> {
+        let value = value.into();
+
+        let valid = !value.is_empty()
+            && value.chars().count() <= 64
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+
+        if valid {
+            Ok(Self(value))
+        } else {
+            Err(Error::InvalidSlug { slug: value })
+        }
+    }
+
+    /// The slug as a string slice.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<&str> for ComponentsSlug {
+    type Error = Error;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl TryFrom<String> for ComponentsSlug {
+    type Error = Error;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl Deref for ComponentsSlug {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for ComponentsSlug {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl Serialize for ComponentsSlug {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ComponentsSlug {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+
+        Self::new(value).map_err(serde::de::Error::custom)
+    }
+}
+
+/// One components in the catalogue: a description, its named props, and the
+/// view query parameters it supports.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentsDefinition {
+    /// A short description of what the components is for.
+    #[serde(default)]
+    pub description: String,
+    /// The components's props, keyed by prop name.
+    #[serde(default)]
+    pub props: BTreeMap<String, PropDefinition>,
+    /// Query parameters the components supports, keyed by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, ParamDefinition>,
+}
+
+/// The wire shape of a version-1 catalogue document.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CatalogueWire {
+    /// The declared schema version.
+    #[serde(rename = "schemaVersion")]
+    schema_version: SchemaVersion,
+    /// Every components definition, keyed by slug.
+    components: BTreeMap<ComponentsSlug, ComponentsDefinition>,
+}
+
+/// A complete components catalogue: every components a tree may reference, plus
+/// the merged query parameters every components declares.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Catalogue {
+    schema_version: SchemaVersion,
+    components: BTreeMap<ComponentsSlug, ComponentsDefinition>,
+    params: BTreeMap<String, ParamDefinition>,
+}
+
+impl Catalogue {
+    /// Parse a catalogue from the JSON contract, validating the raw document
+    /// against the version-1 JSON Schema and then deserializing it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::UnsupportedSchemaVersion`] when the document declares a
+    /// version this crate does not know, and [`Error::InvalidCatalogue`] when
+    /// it fails schema validation, fails to deserialize, or declares a query
+    /// parameter name more than once.
+    pub fn parse(value: &Value) -> Result<Self, Error> {
+        match value.get("schemaVersion").and_then(Value::as_str) {
+            Some("1") => {}
+
+            Some(found) => {
+                return Err(Error::UnsupportedSchemaVersion {
+                    found: found.to_owned(),
+                });
+            }
+
+            // Not a document we recognize; let the schema emit the precise
+            // error (a non-object, or a missing `schemaVersion`).
+            None => {
+                validate_schema(value)?;
+
+                return Err(Error::InvalidCatalogue {
+                    detail: "the catalogue is missing a string `schemaVersion`".into(),
+                });
+            }
+        }
+
+        validate_schema(value)?;
+
+        let wire = CatalogueWire::deserialize(value).map_err(|error| Error::InvalidCatalogue {
+            detail: error.to_string(),
+        })?;
+
+        let mut params: BTreeMap<String, ParamDefinition> = BTreeMap::new();
+
+        for (name, param) in wire
+            .components
+            .values()
+            .flat_map(|definition| &definition.params)
+        {
+            if params.insert(name.clone(), param.clone()).is_some() {
+                return Err(Error::InvalidCatalogue {
+                    detail: format!("duplicate query parameter `{name}`"),
+                });
+            }
+        }
+
+        Ok(Self {
+            schema_version: wire.schema_version,
+            components: wire.components,
+            params,
+        })
+    }
+
+    /// The schema version the catalogue declares.
+    pub fn schema_version(&self) -> SchemaVersion {
+        self.schema_version
+    }
+
+    /// Look up a components by slug.
+    pub fn get(&self, slug: &ComponentsSlug) -> Option<&ComponentsDefinition> {
+        self.components.get(slug)
+    }
+
+    /// Iterate over `(slug, definition)` pairs in slug order.
+    pub fn iter(&self) -> impl Iterator<Item = (&ComponentsSlug, &ComponentsDefinition)> {
+        self.components.iter()
+    }
+
+    /// The number of components.
+    pub fn len(&self) -> usize {
+        self.components.len()
+    }
+
+    /// Whether the catalogue has no components (never true for a parsed one).
+    pub fn is_empty(&self) -> bool {
+        self.components.is_empty()
+    }
+
+    /// The merged query parameters every components declares, keyed by name.
+    pub fn params(&self) -> &BTreeMap<String, ParamDefinition> {
+        &self.params
+    }
+}
+
+impl Deref for Catalogue {
+    type Target = BTreeMap<ComponentsSlug, ComponentsDefinition>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.components
+    }
+}
+
+impl Serialize for Catalogue {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let mut map = serializer.serialize_map(Some(2))?;
+
+        map.serialize_entry("schemaVersion", &self.schema_version)?;
+        map.serialize_entry("components", &self.components)?;
+
+        map.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn embedded_schema_identifies_v1() {
+        let schema: Value = serde_json::from_str(catalogue_schema_v1()).unwrap();
+
+        assert_eq!(
+            schema["$id"],
+            "https://cherrytop.ai/schema/catalogue.v1.json"
+        );
+        assert_eq!(schema["properties"]["schemaVersion"]["const"], "1");
+    }
+
+    #[test]
+    fn unsupported_schema_version_is_rejected() {
+        let error = Catalogue::parse(&json!({
+            "schemaVersion": "2",
+            "components": { "screen": { "description": "root", "props": {} } }
+        }))
+        .unwrap_err();
+
+        assert!(matches!(error, Error::UnsupportedSchemaVersion { found } if found == "2"));
+    }
+
+    #[test]
+    fn missing_schema_version_is_rejected() {
+        assert!(matches!(
+            Catalogue::parse(&json!({ "components": {} })).unwrap_err(),
+            Error::InvalidCatalogue { .. }
+        ));
+    }
+
+    #[test]
+    fn schema_and_serde_agree_across_shapes() {
+        let value = json!({
+            "schemaVersion": "1",
+            "components": {
+                "screen": { "description": "root", "props": {} },
+                "card": { "props": { "title": { "type": "string", "required": true } } },
+                "list": {
+                    "props": {
+                        "rows": { "type": { "type": "array", "items": "string" } },
+                        "meta": {
+                            "type": {
+                                "type": "object",
+                                "fields": { "id": { "type": "number" } }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let catalogue = Catalogue::parse(&value).unwrap();
+        assert_eq!(catalogue.len(), 3);
+        assert_eq!(catalogue.schema_version(), SchemaVersion::V1);
+
+        // The canonical form round-trips through both validators.
+        let canonical = serde_json::to_value(&catalogue).unwrap();
+        assert_eq!(Catalogue::parse(&canonical).unwrap(), catalogue);
+    }
+
+    #[test]
+    fn unknown_definition_fields_are_rejected() {
+        let error = Catalogue::parse(&json!({
+            "schemaVersion": "1",
+            "components": { "screen": { "description": "root", "props": {}, "nope": 1 } }
+        }))
+        .unwrap_err();
+
+        assert!(matches!(error, Error::InvalidCatalogue { .. }));
+    }
+}

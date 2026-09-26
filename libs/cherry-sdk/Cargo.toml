@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "cherry-sdk"
+description = "The Cherry client SDK core: parse a catalogue and type-check a layout tree into a render plan. Compiled to WASM for JS hosts (and, later, bound natively for Swift/Kotlin)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+cherry-sdui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz"]

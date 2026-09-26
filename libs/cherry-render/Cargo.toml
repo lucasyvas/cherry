@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "cherry-render"
+description = "Single-purpose wrapper around cherry-ai: a dynamic AI provider plus a caller-implemented toolset, driving intent -> server-driven UI layouts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+cherry-ai.workspace = true
+cherry-sdui.workspace = true
+regex.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, features = ["any", "postgres", "runtime-tokio"] }
+strum.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tracing.workspace = true

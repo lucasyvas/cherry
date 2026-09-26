@@ -1,0 +1,22 @@
+# Build output
+/target
+dist/
+.build/
+*.tsbuildinfo
+libs/cherry-sdk/pkg/
+
+# Dependencies
+node_modules/
+
+# moon
+/.moon/cache
+/.moon/docker
+
+# Environment
+.env
+
+# Scratch
+/.tmp
+
+# OS
+.DS_Store

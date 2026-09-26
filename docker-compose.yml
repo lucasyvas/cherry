@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+services:
+  cherry-pg:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cherry
+    ports:
+      - "5432:5432"
+    volumes:
+      - cherry-pg-data:/var/lib/postgresql
+    networks:
+      - cherry
+
+  cherry-playground-pg:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cherry_playground
+    ports:
+      - "5433:5432"
+    volumes:
+      - cherry-playground-pg-data:/var/lib/postgresql
+    networks:
+      - cherry
+
+networks:
+  cherry:
+    external: true
+
+volumes:
+  cherry-pg-data:
+  cherry-playground-pg-data:

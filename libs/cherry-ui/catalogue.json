@@ -1,0 +1,143 @@
+{
+  "schemaVersion": "1",
+  "components": {
+    "screen": {
+      "description": "The page root. Renders an optional title and its children.",
+      "props": {
+        "title": { "description": "Heading text.", "type": "string" }
+      }
+    },
+    "text": {
+      "description": "A paragraph of text.",
+      "props": {
+        "text": { "description": "The text to render.", "required": true, "type": "string" }
+      }
+    },
+    "grid": {
+      "description": "A responsive grid layout for its children.",
+      "props": {
+        "columns": { "description": "Number of columns, 1-4.", "type": "number" }
+      }
+    },
+    "filter": {
+      "description": "A filter bar: an input plus a button that reloads the view with the named query parameter set to the input's value.",
+      "props": {
+        "param": { "description": "Query parameter name, e.g. `search`.", "required": true, "type": "string" },
+        "placeholder": { "description": "Input placeholder.", "type": "string" }
+      },
+      "params": {
+        "search": {
+          "description": "The value to filter the view by.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "button": {
+      "description": "A button.",
+      "props": {
+        "label": { "description": "Button text.", "required": true, "type": "string" },
+        "variant": {
+          "description": "Visual style.",
+          "type": {
+            "type": "enum",
+            "values": ["default", "outline", "ghost", "destructive", "secondary", "link"]
+          }
+        },
+        "size": {
+          "description": "Button size.",
+          "type": {
+            "type": "enum",
+            "values": ["default", "xs", "sm", "lg", "icon", "icon-xs", "icon-sm", "icon-lg"]
+          }
+        }
+      }
+    },
+    "input": {
+      "description": "A text input. Bind `value` to a store key to control it.",
+      "props": {
+        "placeholder": { "description": "Placeholder text.", "type": "string" },
+        "value": { "description": "Current value.", "type": "string" }
+      }
+    },
+    "label": {
+      "description": "A form label.",
+      "props": {
+        "text": { "description": "Label text.", "required": true, "type": "string" }
+      }
+    },
+    "card": {
+      "description": "A card container. Compose its interior with `card_header`, `card_content`, and `card_footer`.",
+      "props": {
+        "size": {
+          "description": "Card spacing.",
+          "type": { "type": "enum", "values": ["default", "sm"] }
+        }
+      }
+    },
+    "card_header": {
+      "description": "A card's header region, holding the title, description, and action.",
+      "props": {}
+    },
+    "card_title": {
+      "description": "A card's title.",
+      "props": {
+        "text": { "description": "Title text.", "type": "string" }
+      }
+    },
+    "card_description": {
+      "description": "A card's muted description.",
+      "props": {
+        "text": { "description": "Description text.", "type": "string" }
+      }
+    },
+    "card_action": {
+      "description": "A card's top-right action slot.",
+      "props": {}
+    },
+    "card_content": {
+      "description": "A card's main content region.",
+      "props": {}
+    },
+    "card_footer": {
+      "description": "A card's footer region.",
+      "props": {}
+    },
+    "table": {
+      "description": "A table. Children are header, body, and footer sections.",
+      "props": {}
+    },
+    "table_header": {
+      "description": "A table's header section.",
+      "props": {}
+    },
+    "table_body": {
+      "description": "A table's body section.",
+      "props": {}
+    },
+    "table_footer": {
+      "description": "A table's footer section.",
+      "props": {}
+    },
+    "table_row": {
+      "description": "A table row.",
+      "props": {}
+    },
+    "table_head": {
+      "description": "A header cell.",
+      "props": {
+        "text": { "description": "Cell text.", "required": true, "type": "string" }
+      }
+    },
+    "table_cell": {
+      "description": "A body cell.",
+      "props": {
+        "text": { "description": "Cell text.", "required": true, "type": "string" }
+      }
+    },
+    "table_caption": {
+      "description": "A table caption.",
+      "props": {}
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+$schema: https://moonrepo.dev/schemas/workspace.json
+
+projects:
+  - apps/*
+  - libs/*
+
+vcs:
+  defaultBranch: main

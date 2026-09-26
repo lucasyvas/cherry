@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[workspace]
+resolver = "3"
+members = [
+    "apps/cherry-server",
+    "libs/cherry-ai",
+    "libs/cherry-core",
+    "libs/cherry-render",
+    "libs/cherry-sdk",
+    "libs/cherry-sdui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+cherry-ai = { path = "libs/cherry-ai" }
+cherry-core = { path = "libs/cherry-core" }
+cherry-render = { path = "libs/cherry-render" }
+cherry-sdui = { path = "libs/cherry-sdui" }
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+config = "0.15"
+jsonschema = { version = "0.58", default-features = false }
+regex = "1"
+reqwest = "0.13"
+schemars = { version = "1", features = ["derive"] }
+sea-query = "1"
+sea-query-sqlx = "0.9"
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = "0.9"
+strum = { version = "0.28", features = ["derive"] }
+thiserror = "2"
+time = "0.3"
+tokio = "1"
+tower = "0.5"
+tower-http = { version = "0.7", features = ["cors", "normalize-path", "request-id", "trace"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+uuid = "1"
+wasm-bindgen = "0.2"
+zeroize = { version = "1", features = ["alloc"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+allow_attributes_without_reason = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

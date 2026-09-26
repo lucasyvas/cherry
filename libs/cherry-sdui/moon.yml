@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+$schema: https://moonrepo.dev/schemas/project.json
+
+tasks:
+  check:
+    command: cargo check --all-targets
+    inputs:
+      - src/**
+      - Cargo.toml
+
+  clippy:
+    command: cargo clippy --all-targets --all-features -- -D warnings
+    inputs:
+      - src/**
+      - Cargo.toml
+
+  test:
+    script: mise exec -- cargo nextest run && mise exec -- cargo test --doc
+    inputs:
+      - src/**
+      - Cargo.toml
+
+  catalogue-check:
+    command: cargo run --quiet --features cli --bin cherry-sdui -- catalogue validate ../cherry-ui/catalogue.json
+    options:
+      cache: false
+
+  clean:
+    script: cargo clean -p cherry-sdui
+    options:
+      cache: false

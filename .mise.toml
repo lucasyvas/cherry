@@ -1,0 +1,276 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[tools]
+"aqua:google/addlicense" = "latest"
+"aqua:moonrepo/moon" = "latest"
+rust = "stable"
+"cargo:cargo-update" = "latest"
+"cargo:cargo-nextest" = "latest"
+"cargo:wasm-pack" = "latest"
+node = "latest"
+pnpm = "latest"
+lefthook = "latest"
+"npm:@devcontainers/cli" = "latest"
+
+[settings.npm]
+package_manager = "pnpm"
+
+[env]
+CHERRY_ENV = "development"
+SPDX_HOLDER = "Lucas Vasilakopoulos"
+SPDX_YEAR = "2026"
+
+[tasks."check:host"]
+description = "Assert this runs on the host, with the devcontainer CLI available"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${CHERRY_IN_CONTAINER:-}" = "1" ]; then
+  echo "check:host: this task runs on the host, not inside the devcontainer" >&2
+  exit 1
+fi
+
+if ! command -v devcontainer >/dev/null 2>&1; then
+  echo "check:host: 'devcontainer' CLI not found; run 'mise install' first" >&2
+  exit 1
+fi
+'''
+
+[tasks."check:docker"]
+description = "Assert the Docker CLI and daemon are reachable"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "check:docker: 'docker' CLI not found" >&2
+  exit 1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "check:docker: cannot reach the Docker daemon" >&2
+  echo "  on the host, start Docker; inside the devcontainer, mount /var/run/docker.sock" >&2
+  exit 1
+fi
+'''
+
+[tasks."docker:network"]
+description = "Create the shared cherry docker network (devcontainer + datastores)"
+depends = ["check:docker"]
+run = "docker network create cherry >/dev/null 2>&1 || true"
+
+[tasks."dev:exec"]
+description = "Run a command in the dev workspace (isomorphic wrapper)"
+usage = 'arg "<command>" help="Command line to execute"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "${CHERRY_IN_CONTAINER:-}" = "1" ]; then
+  exec mise exec -- bash -lc "${usage_command?}"
+fi
+
+command -v devcontainer >/dev/null 2>&1 || {
+  echo "devcontainer CLI not found; run 'mise install' first." >&2
+  exit 1
+}
+
+devcontainer up --workspace-folder . >/dev/null
+exec devcontainer exec --workspace-folder . -- mise exec -- bash -lc "${usage_command?}"
+'''
+
+[tasks."check:preflight"]
+description = "Ensure psql is installed (mise cannot provide the Postgres client)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v psql >/dev/null 2>&1; then
+  echo "check:preflight: 'psql' not found." >&2
+  echo "  mise cannot install the Postgres client; install it and re-run:" >&2
+  echo "    macOS:  brew install libpq && brew link --force libpq" >&2
+  echo "    Debian: apt-get install -y postgresql-client" >&2
+  exit 1
+fi
+
+echo "check:preflight: $(psql --version)"
+'''
+
+[tasks."deps:install"]
+description = "Install workspace dependencies"
+run = "mise run dev:exec 'mise install && lefthook install && pnpm install --frozen-lockfile && cargo fetch'"
+
+[tasks."deps:update"]
+description = "Update all workspace dependencies"
+run = "mise run dev:exec 'cargo update && pnpm update'"
+
+[tasks."cherry-sdui:clean"]
+description = "Clean cherry-sdui build artifacts"
+run = "moon run cherry-sdui:clean"
+
+[tasks."cherry-ui:clean"]
+description = "Clean cherry-ui build artifacts"
+run = "moon run cherry-ui:clean"
+
+[tasks."cherry-sdk-js:clean"]
+description = "Clean cherry-sdk-js build artifacts"
+run = "moon run cherry-sdk-js:clean"
+
+[tasks."cherry-render:clean"]
+description = "Clean cherry-render build artifacts"
+run = "moon run cherry-render:clean"
+
+[tasks."cherry-core:clean"]
+description = "Clean cherry-core build artifacts"
+run = "moon run cherry-core:clean"
+
+[tasks."cherry-ai:clean"]
+description = "Clean cherry-ai build artifacts"
+run = "moon run cherry-ai:clean"
+
+[tasks."cherry-sdk:clean"]
+description = "Clean cherry-sdk build artifacts"
+run = "moon run cherry-sdk:clean"
+
+[tasks."cherry-sdk-react:clean"]
+description = "Clean cherry-sdk-react build artifacts"
+run = "moon run cherry-sdk-react:clean"
+
+[tasks."cherry-server:clean"]
+description = "Clean cherry-server build artifacts"
+run = "moon run cherry-server:clean"
+
+[tasks."cherry-playground:clean"]
+description = "Clean cherry-playground build artifacts"
+run = "moon run cherry-playground:clean"
+
+[tasks."clean:projects"]
+description = "Clean every project's build artifacts"
+run = "moon run :clean"
+
+[tasks."clean:all"]
+description = "Remove all gitignored build output (keeps .env and .tmp)"
+run = "git clean -Xdf -e '!.env' -e '!.tmp'"
+
+[tasks."license:stamp"]
+description = "Write the SPDX header into the given files (used by the pre-commit hook)"
+usage = 'arg "[files]" var=#true'
+run = "test -z \"${usage_files:-}\" || addlicense -f .spdx/header.tmpl -c \"$SPDX_HOLDER\" -y \"$SPDX_YEAR\" -ignore '**/pnpm-lock.yaml' ${usage_files:-}"
+
+[tasks."license:annotate"]
+description = "Write the SPDX header into every tracked source file"
+run = "git ls-files -z | xargs -0 addlicense -f .spdx/header.tmpl -c \"$SPDX_HOLDER\" -y \"$SPDX_YEAR\" -ignore '**/pnpm-lock.yaml'"
+
+[tasks."license:check"]
+description = "Verify every tracked source file carries the SPDX header"
+run = "git ls-files -z | xargs -0 addlicense -check -f .spdx/header.tmpl -c \"$SPDX_HOLDER\" -y \"$SPDX_YEAR\" -ignore '**/pnpm-lock.yaml'"
+
+[tasks."check:gate"]
+description = "Run the full moon gate"
+run = "mise run dev:exec 'mise run license:check && moon run :check :clippy :test :build'"
+
+[tasks."cherry-server:dev"]
+description = "Run the API server"
+depends = ["db:up"]
+run = "mise run dev:exec 'moon run cherry-server:dev'"
+
+[tasks."cherry-playground:dev"]
+description = "Run the playground UI"
+depends = ["db:up"]
+run = "mise run dev:exec 'moon run cherry-playground:dev'"
+
+[tasks."db:up"]
+description = "Start the compose datastores"
+depends = ["docker:network"]
+run = "docker compose up -d --wait"
+
+[tasks."db:seed"]
+description = "Migrate and seed every datastore (tenant zero + playground)"
+depends = ["db:up"]
+run = "mise run dev:exec 'moon run cherry-core:seed cherry-playground:register-datasource cherry-playground:load-data'"
+
+[tasks."db:down"]
+description = "Stop the compose datastores"
+depends = ["check:docker"]
+run = "docker compose stop"
+
+[tasks."db:reset"]
+description = "Destroy the compose datastores and their volumes (run db:up or stack:init to recreate)"
+depends = ["check:docker"]
+run = "docker compose down --volumes"
+
+[tasks."dev:up"]
+description = "Build and start the devcontainer and datastores (host only)"
+depends = ["check:host", "db:up"]
+run = "devcontainer up --workspace-folder ."
+
+[tasks."dev:down"]
+description = "Stop the devcontainer (host only)"
+depends = ["check:host", "check:docker"]
+run = "docker stop cherry_devcontainer >/dev/null 2>&1 || true"
+
+[tasks."dev:reset"]
+description = "Remove the devcontainer (host only)"
+depends = ["check:host", "check:docker"]
+run = "docker rm -f cherry_devcontainer >/dev/null 2>&1 || true"
+
+[tasks."dev:shell"]
+description = "Open an interactive shell in the dev workspace (host only)"
+depends = ["check:host", "db:up"]
+interactive = true
+run = "devcontainer up --workspace-folder . >/dev/null && exec devcontainer exec --workspace-folder . -- bash -l"
+
+[tasks."stack:init"]
+description = "Initialize a fresh checkout (deps + migrate/seed), then bring the stack up"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run deps:install
+mise run db:seed
+exec mise run stack:up
+'''
+
+[tasks."stack:up"]
+description = "Bring the whole stack up: devcontainer, datastores, every app"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run deps:install
+mise run db:up
+exec mise run dev:exec 'moon run :dev'
+'''
+
+[tasks."stack:down"]
+description = "Tear the whole stack down: every app, the devcontainer, and the datastores"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run dev:down
+mise run db:down
+'''
+
+[tasks."stack:reset"]
+description = "Destroy the whole stack: stop, remove the devcontainer, destroy datastore volumes; run stack:init after"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run stack:down
+mise run dev:reset
+mise run db:reset
+'''
+
+[tasks."reset:all"]
+description = "Master reset: destroy the whole stack, then remove all gitignored build output"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run stack:reset
+mise run clean:all
+'''

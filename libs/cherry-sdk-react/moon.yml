@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+$schema: https://moonrepo.dev/schemas/project.json
+
+tasks:
+  check:
+    command: pnpm run check
+    inputs:
+      - src/**
+      - package.json
+      - tsconfig.json
+    deps:
+      - cherry-sdk-js:check
+
+  clean:
+    script: rm -rf dist *.tsbuildinfo
+    options:
+      cache: false

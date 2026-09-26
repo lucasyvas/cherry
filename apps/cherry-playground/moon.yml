@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+$schema: https://moonrepo.dev/schemas/project.json
+
+tasks:
+  install:
+    command: pnpm install
+    options:
+      cache: false
+
+  check:
+    command: pnpm run check
+    inputs:
+      - src/**
+      - package.json
+      - tsconfig*.json
+    deps:
+      - cherry-sdk-react:check
+      - cherry-ui:check
+
+  build:
+    command: pnpm run build
+    inputs:
+      - src/**
+      - package.json
+      - tsconfig*.json
+      - vite.config.ts
+    deps:
+      - cherry-sdk-react:check
+      - cherry-ui:check
+
+  register-datasource:
+    deps:
+      - cherry-core:migrate
+    script: >-
+      docker compose exec -T cherry-pg
+      psql -U postgres -d cherry
+      -v url="$CHERRY_PLAYGROUND_DATABASE_URL"
+      -v key="$CHERRY_ENCRYPTION_KEY"
+      < apps/cherry-playground/fixtures/datasource.sql
+    options:
+      cache: false
+      envFile: true
+      runFromWorkspaceRoot: true
+
+  load-data:
+    script: >-
+      docker compose exec -T cherry-playground-pg
+      psql -U postgres -d cherry_playground
+      < apps/cherry-playground/fixtures/data.sql
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+
+  dev:
+    command: pnpm run dev
+    options:
+      cache: false
+      persistent: true
+      runInCI: false
+    deps:
+      - cherry-sdk-react:check
+      - cherry-ui:check
+
+  clean:
+    script: rm -rf dist *.tsbuildinfo
+    options:
+      cache: false

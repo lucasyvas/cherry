@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The common v1 response envelope: `{"data": ...}` on success and
+//! `{"error": {"message", "context"}}` on failure.
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{self, IntoResponse};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::error::Error;
+
+/// An error's optional machine-readable context.
+pub type ErrorContext = Value;
+
+/// A versioned API response.
+pub enum Response<T>
+where
+    T: Serialize,
+{
+    /// `{"data": <T>}` with the given status.
+    Success(StatusCode, T),
+    /// `{"error": {"message", "context"}}` with the given status.
+    Error(StatusCode, ResponseError),
+}
+
+impl<T> Response<T>
+where
+    T: Serialize,
+{
+    /// An error envelope: a static message plus optional machine-readable
+    /// context, rendered with the given status.
+    pub fn error(status: StatusCode, message: &str, context: Option<ErrorContext>) -> Self {
+        Response::Error(
+            status,
+            ResponseError {
+                message: message.to_string(),
+                context,
+            },
+        )
+    }
+}
+
+impl<T> IntoResponse for Response<T>
+where
+    T: Serialize,
+{
+    fn into_response(self) -> response::Response {
+        match self {
+            Response::Success(status, data) => {
+                (status, Json(json!({ "data": data }))).into_response()
+            }
+            Response::Error(status, error) => {
+                (status, Json(json!({ "error": error }))).into_response()
+            }
+        }
+    }
+}
+
+/// A list response: `{"data": [...], "meta": {"count", "total"}}` on success.
+pub enum ResponseList<T>
+where
+    T: Serialize,
+{
+    /// `{"data": [...], "meta": {"count": <len>, "total": <total>}}`.
+    Success(StatusCode, Vec<T>, ListMeta),
+}
+
+/// A list's pagination metadata.
+#[derive(Serialize)]
+pub struct ListMeta {
+    /// The number of returned rows (the in-page count until pagination lands).
+    pub total: u64,
+}
+
+impl<T> IntoResponse for ResponseList<T>
+where
+    T: Serialize,
+{
+    fn into_response(self) -> response::Response {
+        match self {
+            ResponseList::Success(status, data, meta) => (
+                status,
+                Json(json!({ "data": data, "meta": { "count": data.len(), "total": meta.total } })),
+            )
+                .into_response(),
+        }
+    }
+}
+
+/// The error body: a message plus optional machine-readable context.
+#[derive(Serialize)]
+pub struct ResponseError {
+    pub message: String,
+    pub context: Option<ErrorContext>,
+}
+
+/// Render an error envelope with the given status.
+pub fn error_response(status: StatusCode, error: ResponseError) -> response::Response {
+    (status, Json(json!({ "error": error }))).into_response()
+}
+
+/// A handler's error channel: any unexpected error (see [`crate::error`]),
+/// logged and rendered as a generic 500 envelope. Expected failures never
+/// reach here — each route maps them to its own status and envelope.
+pub struct HandlerError(pub(crate) Error);
+
+impl IntoResponse for HandlerError {
+    fn into_response(self) -> response::Response {
+        tracing::error!("{:#}", self.0);
+        error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ResponseError {
+                message: "An unexpected error occurred.".to_string(),
+                context: None,
+            },
+        )
+    }
+}
+
+impl<E> From<E> for HandlerError
+where
+    E: Into<Error>,
+{
+    fn from(err: E) -> Self {
+        Self(err.into())
+    }
+}
+
+/// A handler result: a versioned response, or an unexpected error (→ 500).
+pub type HandlerResult<T> = Result<Response<T>, HandlerError>;
+
+/// A list handler result: a versioned list response, or an unexpected error
+/// (→ 500).
+pub type HandlerListResult<T> = Result<ResponseList<T>, HandlerError>;

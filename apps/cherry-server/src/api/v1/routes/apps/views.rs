@@ -1,0 +1,418 @@
+// SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Views handlers, folded under the apps router: create a view under an app
+//! (`POST /apps/{app_id}/views`), update or delete it, render it
+//! (`POST .../{view_id}/render` or the versioned `.../{view_id}/{version}/render`),
+//! and fetch it together with its layout (`GET .../{view_id}` or
+//! `.../{view_id}/{version}`).
+//!
+//! A view is pure intent and inherits its app's components catalogue. Its
+//! compiled layouts are pinned to catalogue versions: a render targets the
+//! catalogue's latest (or an explicit version), while a fetch without a version
+//! serves the newest already-rendered version.
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use cherry_core::databases::Name;
+use cherry_core::views::{PromptText, View, ViewId, ViewsService};
+
+use cherry_core::{
+    AppId, ComponentsId, ComponentsVersionId, Materialized, RenderJob, RendererError,
+    RendererService, SduiNode, V1Services, ViewsError,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use tracing::Instrument;
+
+use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+use crate::api::v1::responses::{HandlerResult, Response};
+use crate::extractors::RequestId;
+
+/// A view to create: the intent prompt and the database it runs against.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateView {
+    /// The intent prompt.
+    pub prompt: PromptText,
+    /// The database definition (by name) the view's query runs against.
+    pub database: Name,
+}
+
+/// A view patch; `None` leaves a field unchanged.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UpdateView {
+    /// The new intent prompt.
+    pub prompt: Option<PromptText>,
+    /// The database definition (by name) the view's query runs against.
+    pub database: Option<Name>,
+}
+
+/// A saved view plus its resolved layout: the components version the layout is
+/// pinned to and the materialized tree, when the view has one for the resolved
+/// version.
+#[derive(Debug, Serialize)]
+pub(super) struct ViewResponse {
+    #[serde(flatten)]
+    view: View,
+    /// The resolved per-org components version, when one was resolvable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<i32>,
+    /// The resolved components catalogue's id, when one was resolvable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    components_id: Option<ComponentsId>,
+    /// The resolved components version's id, when one was resolvable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    components_version_id: Option<ComponentsVersionId>,
+    /// The materialized layout, absent until the view has an artifact for the
+    /// resolved version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layout: Option<SduiNode>,
+}
+
+impl ViewResponse {
+    /// Pair a view with its materialization result.
+    fn new(view: View, materialized: Materialized) -> Self {
+        Self {
+            view,
+            version: materialized.version,
+            components_id: materialized.components_id,
+            components_version_id: materialized.components_version_id,
+            layout: materialized.layout,
+        }
+    }
+}
+
+/// Create a view for the path's app (`201`). The app must exist (404
+/// otherwise) and the database must be registered for the org (400 otherwise).
+/// A new view has no layouts until it is rendered.
+pub(super) async fn create_view(
+    State(V1Services { views, .. }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath(app_id): ValidPath<AppId>,
+    ValidJson(body): ValidJson<CreateView>,
+) -> HandlerResult<View> {
+    match views
+        .create(None, org_id, app_id, body.prompt, body.database)
+        .await
+    {
+        Ok(view) => Ok(Response::Success(StatusCode::CREATED, view)),
+
+        Err(ViewsError::AppNotFound(app_id)) => Ok(Response::error(
+            StatusCode::NOT_FOUND,
+            "app not found",
+            Some(json!({ "app_id": app_id })),
+        )),
+
+        Err(ViewsError::DatabaseNotFound(name)) => Ok(Response::error(
+            StatusCode::BAD_REQUEST,
+            "database not found",
+            Some(json!({ "database": name.as_str() })),
+        )),
+
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Return a view and its layout for the app's catalogue: the newest version
+/// **that already has a layout**, or the catalogue's latest version (with no
+/// layout) when none has one. `200`; `404` when the view does not exist. Any
+/// `{{name}}` query tokens bind from the query string.
+pub(super) async fn get_view(
+    State(V1Services {
+        views, renderer, ..
+    }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
+    ValidQuery(params): ValidQuery<BTreeMap<String, String>>,
+) -> HandlerResult<ViewResponse> {
+    let view = match views.get(None, org_id, app_id, view_id).await? {
+        Some(view) => view,
+        None => return Ok(view_not_found(view_id)),
+    };
+
+    let materialized = match renderer
+        .materialize(org_id, app_id, view_id, None, &params)
+        .await
+    {
+        Ok(materialized) => materialized,
+        Err(err) => return materialize_error(err, view_id),
+    };
+
+    Ok(Response::Success(
+        StatusCode::OK,
+        ViewResponse::new(view, materialized),
+    ))
+}
+
+/// Return a view and its layout for an exact catalogue version. `200`; `404`
+/// when the view does not exist, the version is unknown, or the view has no
+/// layout for that version.
+pub(super) async fn get_view_version(
+    State(V1Services {
+        views, renderer, ..
+    }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, i32)>,
+    ValidQuery(params): ValidQuery<BTreeMap<String, String>>,
+) -> HandlerResult<ViewResponse> {
+    let view = match views.get(None, org_id, app_id, view_id).await? {
+        Some(view) => view,
+        None => return Ok(view_not_found(view_id)),
+    };
+
+    let materialized = match renderer
+        .materialize(org_id, app_id, view_id, Some(version), &params)
+        .await
+    {
+        Ok(materialized) => materialized,
+        Err(err) => return materialize_error(err, view_id),
+    };
+
+    if materialized.layout.is_none() {
+        return Ok(Response::error(
+            StatusCode::NOT_FOUND,
+            "the view has no layout for that components version",
+            Some(json!({ "view_id": view_id, "version": version })),
+        ));
+    }
+
+    Ok(Response::Success(
+        StatusCode::OK,
+        ViewResponse::new(view, materialized),
+    ))
+}
+
+/// Update a view's intent and database binding; `200`. `404` when the view
+/// does not exist; `400` when the database is not registered. Existing layouts
+/// are kept — re-render to regenerate them for the new intent.
+pub(super) async fn update_view(
+    State(V1Services { views, .. }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
+    ValidJson(body): ValidJson<UpdateView>,
+) -> HandlerResult<View> {
+    match views
+        .update(None, org_id, app_id, view_id, body.prompt, body.database)
+        .await
+    {
+        Ok(view) => Ok(Response::Success(StatusCode::OK, view)),
+
+        Err(ViewsError::NotFound) => Ok(Response::error(
+            StatusCode::NOT_FOUND,
+            "view not found",
+            Some(json!({ "view_id": view_id })),
+        )),
+
+        Err(ViewsError::DatabaseNotFound(name)) => Ok(Response::error(
+            StatusCode::BAD_REQUEST,
+            "database not found",
+            Some(json!({ "database": name.as_str() })),
+        )),
+
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Soft-delete a view and its layouts; `200`. `404` when the view does not
+/// exist.
+pub(super) async fn delete_view(
+    State(V1Services { views, .. }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
+) -> HandlerResult<Value> {
+    match views.delete(None, org_id, app_id, view_id).await {
+        Ok(()) => Ok(Response::Success(
+            StatusCode::OK,
+            json!({ "status": "deleted" }),
+        )),
+
+        Err(ViewsError::NotFound) => Ok(Response::error(
+            StatusCode::NOT_FOUND,
+            "view not found",
+            Some(json!({ "view_id": view_id })),
+        )),
+
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// Render a view against the app's catalogue's latest version: `202`
+/// immediately. The request is validated synchronously (the view/app must
+/// exist and the version must resolve) before the engine runs in the
+/// background; on success the winning query is upserted onto the view's layout
+/// for that version.
+pub(super) async fn render_view(
+    State(V1Services {
+        views, renderer, ..
+    }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
+    request_id: RequestId,
+) -> HandlerResult<Value> {
+    let job = match renderer.prepare_render(org_id, app_id, view_id, None).await {
+        Ok(job) => job,
+        Err(err) => return render_precheck_error(err, app_id, view_id),
+    };
+
+    spawn_render(
+        Some(request_id),
+        views,
+        renderer,
+        org_id,
+        app_id,
+        view_id,
+        job,
+    );
+
+    Ok(Response::Success(
+        StatusCode::ACCEPTED,
+        json!({ "status": "accepted" }),
+    ))
+}
+
+/// Render a view against an exact catalogue version: `202` on success. The
+/// request is validated synchronously — the version must exist (`404`) — before
+/// the engine runs in the background.
+pub(super) async fn render_view_version(
+    State(V1Services {
+        views, renderer, ..
+    }): State<V1Services>,
+    OrgId(org_id): OrgId,
+    ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, i32)>,
+    request_id: RequestId,
+) -> HandlerResult<Value> {
+    let job = match renderer
+        .prepare_render(org_id, app_id, view_id, Some(version))
+        .await
+    {
+        Ok(job) => job,
+        Err(err) => return render_precheck_error(err, app_id, view_id),
+    };
+
+    spawn_render(
+        Some(request_id),
+        views,
+        renderer,
+        org_id,
+        app_id,
+        view_id,
+        job,
+    );
+
+    Ok(Response::Success(
+        StatusCode::ACCEPTED,
+        json!({ "status": "accepted" }),
+    ))
+}
+
+/// The `404` envelope for a missing view.
+fn view_not_found(view_id: ViewId) -> Response<ViewResponse> {
+    Response::error(
+        StatusCode::NOT_FOUND,
+        "view not found",
+        Some(json!({ "view_id": view_id })),
+    )
+}
+
+/// Map a materialization failure to its response, or hand an unexpected
+/// failure back to the catch-all (`500`, logged).
+fn materialize_error(err: RendererError, view_id: ViewId) -> HandlerResult<ViewResponse> {
+    match err {
+        RendererError::ViewNotFound | RendererError::AppNotFound(_) => Ok(view_not_found(view_id)),
+
+        RendererError::UnknownParam { param } => Ok(Response::error(
+            StatusCode::BAD_REQUEST,
+            "unknown query parameter",
+            Some(json!({ "param": param })),
+        )),
+
+        err => Err(err.into()),
+    }
+}
+
+/// Map a synchronous render-precheck failure to its response, or hand an
+/// unexpected failure back to the catch-all (`500`, logged).
+fn render_precheck_error(
+    err: RendererError,
+    app_id: AppId,
+    view_id: ViewId,
+) -> HandlerResult<Value> {
+    match err {
+        RendererError::ViewNotFound | RendererError::AppNotFound(_) => Ok(Response::error(
+            StatusCode::NOT_FOUND,
+            "view not found",
+            Some(json!({ "app_id": app_id, "view_id": view_id })),
+        )),
+
+        RendererError::VersionNotFound(version) => Ok(Response::error(
+            StatusCode::NOT_FOUND,
+            "components version not found",
+            Some(json!({ "version": version })),
+        )),
+
+        err => Err(err.into()),
+    }
+}
+
+/// Run the engine in the background for an already-prepared render and upsert
+/// the winning query as the view's layout for the resolved version. Failures
+/// are logged; readiness is observed by polling the view's GET.
+fn spawn_render(
+    request_id: Option<RequestId>,
+    views: Arc<ViewsService>,
+    renderer: Arc<RendererService>,
+    org_id: cherry_core::OrgId,
+    app_id: AppId,
+    view_id: ViewId,
+    job: RenderJob,
+) {
+    let span = tracing::info_span!(
+        "render",
+        request_id = tracing::field::Empty,
+        %org_id,
+        %app_id,
+        %view_id,
+    );
+
+    if let Some(request_id) = request_id {
+        span.record("request_id", tracing::field::display(request_id.0));
+    }
+
+    tokio::spawn(
+        async move {
+            match renderer.run_render(job).await {
+                Ok((components_id, components_version_id, query)) => {
+                    if let Err(err) = views
+                        .upsert_layout(
+                            None,
+                            org_id,
+                            view_id,
+                            components_id,
+                            components_version_id,
+                            &query,
+                        )
+                        .await
+                    {
+                        tracing::error!(
+                            error = %anyhow::Error::new(err),
+                            "saving the rendered layout failed"
+                        );
+                    } else {
+                        tracing::info!(%components_version_id, "render materialized");
+                    }
+                }
+
+                Err(err) => tracing::error!(
+                    error = %anyhow::Error::new(err),
+                    "render failed"
+                ),
+            }
+        }
+        .instrument(span),
+    );
+}
