@@ -29,14 +29,13 @@ Prerequisites: Docker and [mise](https://mise.jdx.dev/).
 
 ```sh
 mise run stack:init   # one-time: install deps, migrate, seed, run every app
-mise run stack:up     # frequent: devcontainer + datastores + every app's dev task
+mise run stack:up     # frequent: devcontainer + datastores + every app
 mise run stack:down   # stop everything (containers and volumes are kept)
 mise run stack:reset  # destructive: wipe the devcontainer, DB volumes, and network
 ```
 
-The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the playground starts
-Vite. Run `mise run check:gate` before pushing: it runs the license check plus
-`moon run :check :clippy :test :build` for the whole workspace.
+The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the playground serves
+`127.0.0.1:5173`.
 
 ## License
 
