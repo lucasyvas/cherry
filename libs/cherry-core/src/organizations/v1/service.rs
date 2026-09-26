@@ -11,6 +11,7 @@ use crate::organizations::Name;
 use crate::organizations::v1::error::OrganizationsError;
 use crate::organizations::v1::model::Organization;
 use crate::organizations::v1::repository::OrganizationsRepository;
+use crate::pagination::{Page, Pagination};
 
 /// The organizations domain service.
 pub struct OrganizationsService {
@@ -66,14 +67,15 @@ impl OrganizationsService {
         Ok(organization)
     }
 
-    /// The organizations visible to the org, by name.
+    /// The organizations visible to the org, newest first.
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-    ) -> Result<Vec<Organization>, OrganizationsError> {
+        pagination: Pagination,
+    ) -> Result<Page<Organization>, OrganizationsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let organizations = self.repository.list(tx.inner().await?).await?;
+        let organizations = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
 

@@ -9,16 +9,14 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use cherry_core::Pagination;
 use cherry_core::models::{Model, ModelId, ModelName, ModelsError, OpenAiUrl};
 use cherry_core::{SecretValue, V1Services};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath};
-
-use crate::api::v1::responses::{
-    HandlerListResult, HandlerResult, ListMeta, Response, ResponseList,
-};
+use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A model binding to create or update.
 #[derive(Debug, Deserialize)]
@@ -93,15 +91,10 @@ async fn create_model(
 async fn list_models(
     State(V1Services { models, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
+    ValidQuery(pagination): ValidQuery<Pagination>,
 ) -> HandlerListResult<Model> {
-    let models = models.list(None, org_id).await?;
-    let total = models.len() as u64;
-
-    Ok(ResponseList::Success(
-        StatusCode::OK,
-        models,
-        ListMeta { total },
-    ))
+    let models = models.list(None, org_id, pagination).await?;
+    Ok(ResponseList::page(models))
 }
 
 /// Return a model within the org.

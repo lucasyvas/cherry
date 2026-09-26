@@ -12,16 +12,14 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use cherry_core::Pagination;
 use cherry_core::apps::Name;
 use cherry_core::{App, AppId, AppsError, ComponentsId, ModelId, V1Services};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath};
-
-use crate::api::v1::responses::{
-    HandlerListResult, HandlerResult, ListMeta, Response, ResponseList,
-};
+use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A new app: a display name and the components catalogue it is born bound to.
 #[derive(Debug, Deserialize)]
@@ -95,19 +93,14 @@ async fn create_app(
     }
 }
 
-/// List the org's apps, by name.
+/// List the org's apps, newest first.
 async fn list_apps(
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
+    ValidQuery(pagination): ValidQuery<Pagination>,
 ) -> HandlerListResult<App> {
-    let apps = apps.list(None, org_id).await?;
-    let total = apps.len() as u64;
-
-    Ok(ResponseList::Success(
-        StatusCode::OK,
-        apps,
-        ListMeta { total },
-    ))
+    let apps = apps.list(None, org_id, pagination).await?;
+    Ok(ResponseList::page(apps))
 }
 
 /// Return an app within the org.

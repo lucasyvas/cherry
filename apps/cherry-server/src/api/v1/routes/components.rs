@@ -9,16 +9,14 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use cherry_core::Pagination;
 use cherry_core::components::Name;
 use cherry_core::{Components, ComponentsError, ComponentsId, ComponentsVersion, V1Services};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath};
-
-use crate::api::v1::responses::{
-    HandlerListResult, HandlerResult, ListMeta, Response, ResponseList,
-};
+use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A new components catalogue: a per-org unique name and its first version's
 /// `<slug>: <definition>` map.
@@ -99,19 +97,14 @@ async fn create_components(
     }
 }
 
-/// List the org's catalogues, by name.
+/// List the org's catalogues, newest first.
 async fn list_components(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
+    ValidQuery(pagination): ValidQuery<Pagination>,
 ) -> HandlerListResult<Components> {
-    let catalogues = components.list_catalogues(None, org_id).await?;
-    let total = catalogues.len() as u64;
-
-    Ok(ResponseList::Success(
-        StatusCode::OK,
-        catalogues,
-        ListMeta { total },
-    ))
+    let catalogues = components.list_catalogues(None, org_id, pagination).await?;
+    Ok(ResponseList::page(catalogues))
 }
 
 /// Return a catalogue within the org.
@@ -233,18 +226,13 @@ async fn list_versions(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
+    ValidQuery(pagination): ValidQuery<Pagination>,
 ) -> HandlerListResult<ComponentsVersion> {
     let versions = components
-        .list_versions(None, org_id, components_id)
+        .list_versions(None, org_id, components_id, pagination)
         .await?;
 
-    let total = versions.len() as u64;
-
-    Ok(ResponseList::Success(
-        StatusCode::OK,
-        versions,
-        ListMeta { total },
-    ))
+    Ok(ResponseList::page(versions))
 }
 
 /// Return a catalogue version by its per-catalogue number.

@@ -155,6 +155,18 @@ export interface ViewPatch {
   database?: string;
 }
 
+/** A keyset page: the returned `items` and the `nextCursor` for the next call. */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** Cursor-pagination parameters for a list call (`limit` 1..100, default 25). */
+export interface ListParams {
+  limit?: number;
+  after?: string;
+}
+
 /** The API response envelope. */
 interface Envelope<T> {
   data: T;
@@ -171,12 +183,15 @@ export interface CherryClient<TCatalogue = Record<string, unknown>> {
   getView(id: string, params?: Record<string, string>): Promise<View>;
   /** Fetch a view and its layout for an exact components version. */
   getViewAtVersion(id: string, version: number, params?: Record<string, string>): Promise<View>;
-  /** The org's components catalogues, by name. */
-  listComponents(): Promise<Components[]>;
+  /** The org's components catalogues, newest first (keyset page). */
+  listComponents(params?: ListParams): Promise<Page<Components>>;
   /** A catalogue within the org. */
   getComponents(id: string): Promise<Components>;
-  /** A catalogue's versions, newest first. */
-  listComponentsVersions(componentsId: string): Promise<ComponentsVersion<TCatalogue>[]>;
+  /** A catalogue's versions, newest first (keyset page). */
+  listComponentsVersions(
+    componentsId: string,
+    params?: ListParams,
+  ): Promise<Page<ComponentsVersion<TCatalogue>>>;
   /** A catalogue version by its per-catalogue number. */
   getComponentsVersion(
     componentsId: string,
@@ -201,8 +216,8 @@ export interface CherryClient<TCatalogue = Record<string, unknown>> {
   deleteView(id: string): Promise<void>;
   /** Create an app bound to a components catalogue. */
   createApp(name: string, componentsId: string): Promise<App>;
-  /** The org's apps, by name. */
-  listApps(): Promise<App[]>;
+  /** The org's apps, newest first (keyset page). */
+  listApps(params?: ListParams): Promise<Page<App>>;
   /** An app within the org. */
   getApp(id: string): Promise<App>;
   /** Update an app's mutable fields (`name`, `model_id`). */
@@ -217,8 +232,8 @@ export interface CherryClient<TCatalogue = Record<string, unknown>> {
   deleteDatabase(id: string): Promise<void>;
   /** Create a model binding (the api key is encrypted, never returned). */
   createModel(payload: ModelPayload): Promise<Model>;
-  /** The org's models, newest first. */
-  listModels(): Promise<Model[]>;
+  /** The org's models, newest first (keyset page). */
+  listModels(params?: ListParams): Promise<Page<Model>>;
   /** A model within the org. */
   getModel(id: string): Promise<Model>;
   /** Update a model binding's mutable fields. */
@@ -269,6 +284,28 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     return query === '' ? '' : `?${query}`;
   }
 
+  function listQuery(params?: ListParams): Record<string, string> {
+    const query: Record<string, string> = {};
+
+    if (params?.limit !== undefined) query.limit = String(params.limit);
+    if (params?.after !== undefined) query.after = params.after;
+
+    return query;
+  }
+
+  async function requestPage<T>(path: string): Promise<Page<T>> {
+    const response = await fetch(`${base}${path}`, { headers: baseHeaders });
+    const body: unknown = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(describeError(body, response.status));
+    }
+
+    const envelope = body as { data: T[]; meta: { next_cursor: string | null } };
+
+    return { items: envelope.data, nextCursor: envelope.meta.next_cursor };
+  }
+
   function viewPath(id: string, version?: number): string {
     const path = `/v1/apps/${config.appId}/views/${id}`;
     return version === undefined ? path : `${path}/${version}`;
@@ -300,16 +337,21 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     return request<View>(`${viewPath(id, version)}${querySuffix(params)}`);
   }
 
-  function listComponents(): Promise<Components[]> {
-    return request<Components[]>('/v1/components');
+  function listComponents(params?: ListParams): Promise<Page<Components>> {
+    return requestPage<Components>(`/v1/components${querySuffix(listQuery(params))}`);
   }
 
   function getComponents(id: string): Promise<Components> {
     return request<Components>(`/v1/components/${id}`);
   }
 
-  function listComponentsVersions(componentsId: string): Promise<ComponentsVersion<TCatalogue>[]> {
-    return request<ComponentsVersion<TCatalogue>[]>(`/v1/components/${componentsId}/versions`);
+  function listComponentsVersions(
+    componentsId: string,
+    params?: ListParams,
+  ): Promise<Page<ComponentsVersion<TCatalogue>>> {
+    return requestPage<ComponentsVersion<TCatalogue>>(
+      `/v1/components/${componentsId}/versions${querySuffix(listQuery(params))}`,
+    );
   }
 
   function getComponentsVersion(
@@ -374,8 +416,8 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     });
   }
 
-  function listApps(): Promise<App[]> {
-    return request<App[]>('/v1/apps');
+  function listApps(params?: ListParams): Promise<Page<App>> {
+    return requestPage<App>(`/v1/apps${querySuffix(listQuery(params))}`);
   }
 
   function getApp(id: string): Promise<App> {
@@ -412,8 +454,8 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     return request<Model>('/v1/models', { method: 'POST', body: JSON.stringify(payload) });
   }
 
-  function listModels(): Promise<Model[]> {
-    return request<Model[]>('/v1/models');
+  function listModels(params?: ListParams): Promise<Page<Model>> {
+    return requestPage<Model>(`/v1/models${querySuffix(listQuery(params))}`);
   }
 
   function getModel(id: string): Promise<Model> {

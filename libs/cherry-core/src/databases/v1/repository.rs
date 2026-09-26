@@ -6,7 +6,7 @@
 //! begin their scoped transactions through the
 //! [`DatabasesRepository::pool`] getter.
 
-use sea_query::{BinOper, Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query};
+use sea_query::{BinOper, Expr, ExprTrait, OnConflict, Order, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::AssertSqlSafe;
 use sqlx::PgPool;
@@ -16,6 +16,7 @@ use crate::OrgId;
 use crate::databases::v1::error::DatabasesError;
 use crate::databases::v1::model::Database;
 use crate::databases::v1::schema::{self, DATABASES_COLUMNS, DatabaseId, Databases, Name};
+use crate::pagination::{Cursor, Page, Pagination};
 
 /// The repository's result channel: the databases domain's error.
 type Result<T> = std::result::Result<T, DatabasesError>;
@@ -133,22 +134,42 @@ impl DatabasesRepository {
         )
     }
 
-    /// The registered database definitions. Containment is RLS (the scoped
-    /// transaction): an org-scoped tx returns only the org's definitions.
-    pub async fn list(&self, tx: &mut PgTransaction<'_>) -> Result<Vec<Database>> {
-        let (sql, values) = Query::select()
-            .columns(DATABASES_COLUMNS)
-            .from(Databases::Table)
+    /// The registered database definitions, newest first, keyset-paginated.
+    /// Containment is RLS (the scoped transaction): an org-scoped tx returns
+    /// only the org's definitions.
+    pub async fn list(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        pagination: &Pagination,
+    ) -> Result<Page<Database>> {
+        let mut query = Query::select();
+
+        query.columns(DATABASES_COLUMNS).from(Databases::Table);
+
+        if let Some(after) = pagination.after() {
+            query.and_where(
+                Expr::col(Databases::Id).binary(BinOper::SmallerThan, Expr::val(after.as_uuid())),
+            );
+        }
+
+        let (sql, values) = query
+            .order_by(Databases::Id, Order::Desc)
+            .limit(pagination.fetch_limit())
             .build_sqlx(PostgresQueryBuilder);
 
-        Ok(
+        let databases: Vec<Database> =
             sqlx::query_as_with::<_, schema::Database, _>(AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut **tx)
                 .await?
                 .into_iter()
                 .map(Into::into)
-                .collect(),
-        )
+                .collect();
+
+        Ok(Page::from_overfetch(
+            databases,
+            pagination.limit(),
+            |database| Cursor::from(database.id.into_inner()),
+        ))
     }
 
     /// Update a definition in place by id, returning the persisted row. A

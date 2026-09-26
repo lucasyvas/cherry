@@ -13,6 +13,7 @@ use crate::OrgId;
 use crate::models::v1::error::ModelsError;
 use crate::models::v1::model::Model;
 use crate::models::v1::schema::{self, MODELS_COLUMNS, ModelId, Models};
+use crate::pagination::{Cursor, Page, Pagination};
 
 /// The repository's result channel: the models domain's error.
 type Result<T> = std::result::Result<T, ModelsError>;
@@ -95,22 +96,38 @@ impl ModelsRepository {
         Ok(())
     }
 
-    /// The org's models, newest first.
-    pub async fn list(&self, tx: &mut PgTransaction<'_>) -> Result<Vec<Model>> {
-        let (sql, values) = Query::select()
-            .columns(MODELS_COLUMNS)
-            .from(Models::Table)
-            .order_by(Models::CreatedAt, Order::Desc)
+    /// The org's models, newest first, keyset-paginated.
+    pub async fn list(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        pagination: &Pagination,
+    ) -> Result<Page<Model>> {
+        let mut query = Query::select();
+
+        query.columns(MODELS_COLUMNS).from(Models::Table);
+
+        if let Some(after) = pagination.after() {
+            query.and_where(
+                Expr::col(Models::Id).binary(BinOper::SmallerThan, Expr::val(after.as_uuid())),
+            );
+        }
+
+        let (sql, values) = query
+            .order_by(Models::Id, Order::Desc)
+            .limit(pagination.fetch_limit())
             .build_sqlx(PostgresQueryBuilder);
 
-        Ok(
+        let models: Vec<Model> =
             sqlx::query_as_with::<_, schema::Model, _>(AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut **tx)
                 .await?
                 .into_iter()
                 .map(Into::into)
-                .collect(),
-        )
+                .collect();
+
+        Ok(Page::from_overfetch(models, pagination.limit(), |model| {
+            Cursor::from(model.id.into_inner())
+        }))
     }
 
     /// Soft-delete a model; the guard rejects it while a live app binds it.

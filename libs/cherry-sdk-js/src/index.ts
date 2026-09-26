@@ -17,7 +17,6 @@ export { CHERRY_STORE, createStore, storeState } from './store';
 export type { Store } from './store';
 
 export { initSdk, canonicalCatalogue, parseNode } from './sdk';
-
 export { createCherryClient } from './client';
 
 export type {
@@ -30,9 +29,11 @@ export type {
   ComponentsVersion,
   Database,
   DatabasePatch,
+  ListParams,
   Model,
   ModelPatch,
   ModelPayload,
+  Page,
   View,
   ViewPatch,
 } from './client';

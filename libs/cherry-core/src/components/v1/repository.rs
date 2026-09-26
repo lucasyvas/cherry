@@ -12,6 +12,7 @@ use sqlx::{AssertSqlSafe, PgPool, postgres::PgTransaction};
 use crate::OrgId;
 use crate::components::v1::error::ComponentsError;
 use crate::components::v1::model::{Components, ComponentsVersion};
+use crate::pagination::{Cursor, Page, Pagination};
 
 use crate::components::v1::schema::{
     self, COMPONENTS_COLUMNS, COMPONENTS_INSERT_COLUMNS, COMPONENTS_VERSIONS_COLUMNS,
@@ -69,22 +70,43 @@ impl ComponentsRepository {
             .map_err(ComponentsError::from)
     }
 
-    /// List catalogues by name.
-    pub async fn list_components(&self, tx: &mut PgTransaction<'_>) -> Result<Vec<Components>> {
-        let (sql, values) = Query::select()
+    /// List catalogues, newest first, keyset-paginated.
+    pub async fn list_components(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        pagination: &Pagination,
+    ) -> Result<Page<Components>> {
+        let mut query = Query::select();
+
+        query
             .columns(COMPONENTS_COLUMNS)
-            .from(ComponentsIden::Table)
-            .order_by(ComponentsIden::Name, Order::Asc)
+            .from(ComponentsIden::Table);
+
+        if let Some(after) = pagination.after() {
+            query.and_where(
+                Expr::col(ComponentsIden::Id)
+                    .binary(BinOper::SmallerThan, Expr::val(after.as_uuid())),
+            );
+        }
+
+        let (sql, values) = query
+            .order_by(ComponentsIden::Id, Order::Desc)
+            .limit(pagination.fetch_limit())
             .build_sqlx(PostgresQueryBuilder);
 
-        Ok(
+        let components: Vec<Components> =
             sqlx::query_as_with::<_, schema::Components, _>(AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut **tx)
                 .await?
                 .into_iter()
                 .map(Into::into)
-                .collect(),
-        )
+                .collect();
+
+        Ok(Page::from_overfetch(
+            components,
+            pagination.limit(),
+            |components| Cursor::from(components.id.into_inner()),
+        ))
     }
 
     /// Find a catalogue by id.
@@ -231,28 +253,51 @@ impl ComponentsRepository {
             .map_err(ComponentsError::from)
     }
 
-    /// List a catalogue's versions, newest first.
+    /// List a catalogue's versions, newest first, keyset-paginated.
     pub async fn list_versions(
         &self,
         tx: &mut PgTransaction<'_>,
         components_id: ComponentsId,
-    ) -> Result<Vec<ComponentsVersion>> {
-        let (sql, values) = Query::select()
+        pagination: &Pagination,
+    ) -> Result<Page<ComponentsVersion>> {
+        let mut query = Query::select();
+
+        query
             .columns(COMPONENTS_VERSIONS_COLUMNS)
             .from(ComponentsVersions::Table)
             .and_where(
                 Expr::col(ComponentsVersions::ComponentsId)
                     .binary(BinOper::Equal, Expr::val(components_id.as_uuid())),
-            )
-            .order_by(ComponentsVersions::Version, Order::Desc)
+            );
+
+        if let Some(after) = pagination.after() {
+            query.and_where(
+                Expr::col(ComponentsVersions::Id)
+                    .binary(BinOper::SmallerThan, Expr::val(after.as_uuid())),
+            );
+        }
+
+        let (sql, values) = query
+            .order_by(ComponentsVersions::Id, Order::Desc)
+            .limit(pagination.fetch_limit())
             .build_sqlx(PostgresQueryBuilder);
 
-        sqlx::query_as_with::<_, schema::ComponentsVersion, _>(AssertSqlSafe(sql.as_str()), values)
+        let versions: Vec<ComponentsVersion> =
+            sqlx::query_as_with::<_, schema::ComponentsVersion, _>(
+                AssertSqlSafe(sql.as_str()),
+                values,
+            )
             .fetch_all(&mut **tx)
             .await?
             .into_iter()
             .map(ComponentsVersion::try_from)
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+
+        Ok(Page::from_overfetch(
+            versions,
+            pagination.limit(),
+            |version| Cursor::from(version.id.into_inner()),
+        ))
     }
 
     /// Find a catalogue version by its per-catalogue number.

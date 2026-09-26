@@ -12,6 +12,7 @@ use sqlx::{AssertSqlSafe, PgPool, postgres::PgTransaction};
 use crate::apps::v1::error::AppsError;
 use crate::apps::v1::model::App;
 use crate::apps::v1::schema::{self, APPS_COLUMNS, APPS_INSERT_COLUMNS, AppId, Apps};
+use crate::pagination::{Cursor, Page, Pagination};
 
 /// The repository's result channel: the apps domain's error.
 type Result<T> = std::result::Result<T, AppsError>;
@@ -85,22 +86,37 @@ impl AppsRepository {
         )
     }
 
-    /// List apps by name.
-    pub async fn list(&self, tx: &mut PgTransaction<'_>) -> Result<Vec<App>> {
-        let (sql, values) = Query::select()
-            .columns(APPS_COLUMNS)
-            .from(Apps::Table)
-            .order_by(Apps::Name, Order::Asc)
+    /// List apps, newest first, keyset-paginated.
+    pub async fn list(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        pagination: &Pagination,
+    ) -> Result<Page<App>> {
+        let mut query = Query::select();
+        query.columns(APPS_COLUMNS).from(Apps::Table);
+
+        if let Some(after) = pagination.after() {
+            query.and_where(
+                Expr::col(Apps::Id).binary(BinOper::SmallerThan, Expr::val(after.as_uuid())),
+            );
+        }
+
+        let (sql, values) = query
+            .order_by(Apps::Id, Order::Desc)
+            .limit(pagination.fetch_limit())
             .build_sqlx(PostgresQueryBuilder);
 
-        Ok(
+        let apps: Vec<App> =
             sqlx::query_as_with::<_, schema::App, _>(AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut **tx)
                 .await?
                 .into_iter()
                 .map(Into::into)
-                .collect(),
-        )
+                .collect();
+
+        Ok(Page::from_overfetch(apps, pagination.limit(), |app| {
+            Cursor::from(app.id.into_inner())
+        }))
     }
 
     /// Persist an app's mutable fields (`name`, `model_id`) in place, returning

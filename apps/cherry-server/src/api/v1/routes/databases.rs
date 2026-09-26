@@ -9,17 +9,15 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
+use cherry_core::Pagination;
 use cherry_core::V1Services;
 use cherry_core::databases::{ConnectionUrl, Database, DatabaseId, DatabasesError, Name, Schema};
 use cherry_render::Dialect;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath};
-
-use crate::api::v1::responses::{
-    HandlerListResult, HandlerResult, ListMeta, Response, ResponseList,
-};
+use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A database definition to register or update.
 #[derive(Debug, Deserialize)]
@@ -83,19 +81,14 @@ async fn register_database(
     Ok(Response::Success(StatusCode::CREATED, database))
 }
 
-/// The org's database definitions.
+/// The org's database definitions, newest first.
 async fn list_databases(
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
+    ValidQuery(pagination): ValidQuery<Pagination>,
 ) -> HandlerListResult<Database> {
-    let databases = databases.list(None, org_id).await?;
-    let total = databases.len() as u64;
-
-    Ok(ResponseList::Success(
-        StatusCode::OK,
-        databases,
-        ListMeta { total },
-    ))
+    let databases = databases.list(None, org_id, pagination).await?;
+    Ok(ResponseList::page(databases))
 }
 
 /// Return a database definition by id.

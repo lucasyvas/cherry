@@ -194,7 +194,11 @@ scope; an organization is soft-deleted only when it has no live dependents.
 ## HTTP API — `cherry-server`
 
 - Envelope: `{"data": ...}` / `{"error": {"message", "context"}}`; lists add
-  `{"meta": {"count", "total"}}`. The **message is a static string** (never
+  `{"meta": {"count", "next_cursor"}}` and take `?limit=&after=` (keyset,
+  newest-first by uuid v7 id; default 25, max 100, `next_cursor` null on the last
+  page). **Every** list/resource call that can return an unbounded set threads
+  `cherry_core::Pagination`/`Page` from the repository up (see
+  `cherry_core::pagination`). The **message is a static string** (never
   interpolated); the **`context` object carries machine detail** (ids, offending
   values). `OrgId` reads the org header (400 on missing/malformed);
   `ValidJson`/`ValidPath`/`ValidQuery` funnel bad input to one 400 envelope.

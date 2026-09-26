@@ -12,6 +12,7 @@ use crate::components::v1::model::{Components, ComponentsVersion};
 use crate::components::v1::repository::ComponentsRepository;
 use crate::components::v1::schema::{ComponentsId, ComponentsVersionId, Name};
 use crate::db::{OrgTx, Tx};
+use crate::pagination::{Page, Pagination};
 
 /// The components domain service.
 pub struct ComponentsService {
@@ -55,14 +56,19 @@ impl ComponentsService {
         Ok(version)
     }
 
-    /// The org's catalogues, by name.
+    /// The org's catalogues, newest first.
     pub async fn list_catalogues(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-    ) -> Result<Vec<Components>, ComponentsError> {
+        pagination: Pagination,
+    ) -> Result<Page<Components>, ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let catalogues = self.repository.list_components(tx.inner().await?).await?;
+
+        let catalogues = self
+            .repository
+            .list_components(tx.inner().await?, &pagination)
+            .await?;
 
         tx.commit().await?;
 
@@ -182,12 +188,13 @@ impl ComponentsService {
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
         components_id: ComponentsId,
-    ) -> Result<Vec<ComponentsVersion>, ComponentsError> {
+        pagination: Pagination,
+    ) -> Result<Page<ComponentsVersion>, ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 
         let versions = self
             .repository
-            .list_versions(tx.inner().await?, components_id)
+            .list_versions(tx.inner().await?, components_id, &pagination)
             .await?;
 
         tx.commit().await?;

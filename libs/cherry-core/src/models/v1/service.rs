@@ -17,6 +17,7 @@ use crate::models::v1::error::ModelsError;
 use crate::models::v1::model::Model;
 use crate::models::v1::repository::ModelsRepository;
 use crate::models::v1::schema::{ModelName, OpenAiUrl};
+use crate::pagination::{Page, Pagination};
 use crate::secrets::{Name as SecretName, SecretId, SecretValue, SecretsService};
 
 /// The label under which a model's api key is stored.
@@ -133,9 +134,10 @@ impl ModelsService {
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-    ) -> Result<Vec<Model>, ModelsError> {
+        pagination: Pagination,
+    ) -> Result<Page<Model>, ModelsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let models = self.repository.list(tx.inner().await?).await?;
+        let models = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
 

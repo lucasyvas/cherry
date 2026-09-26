@@ -16,6 +16,7 @@ use crate::apps::v1::repository::AppsRepository;
 use crate::components::ComponentsId;
 use crate::db::{OrgTx, Tx};
 use crate::models::ModelId;
+use crate::pagination::{Page, Pagination};
 
 /// The apps domain service.
 pub struct AppsService {
@@ -70,14 +71,15 @@ impl AppsService {
         Ok(app)
     }
 
-    /// The org's apps, by name.
+    /// The org's apps, newest first.
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-    ) -> Result<Vec<App>, AppsError> {
+        pagination: Pagination,
+    ) -> Result<Page<App>, AppsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let apps = self.repository.list(tx.inner().await?).await?;
+        let apps = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
 

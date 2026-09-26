@@ -10,6 +10,7 @@ use sqlx::{AssertSqlSafe, PgPool, postgres::PgTransaction};
 use crate::OrgId;
 use crate::organizations::v1::error::OrganizationsError;
 use crate::organizations::v1::model::Organization;
+use crate::pagination::{Cursor, Page, Pagination};
 
 use crate::organizations::v1::schema::{
     self, ORGANIZATIONS_COLUMNS, ORGANIZATIONS_INSERT_COLUMNS, Organizations,
@@ -82,22 +83,43 @@ impl OrganizationsRepository {
         )
     }
 
-    /// List the organizations, by name.
-    pub async fn list(&self, tx: &mut PgTransaction<'_>) -> Result<Vec<Organization>> {
-        let (sql, values) = Query::select()
+    /// List the organizations, newest first, keyset-paginated.
+    pub async fn list(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        pagination: &Pagination,
+    ) -> Result<Page<Organization>> {
+        let mut query = Query::select();
+
+        query
             .columns(ORGANIZATIONS_COLUMNS)
-            .from(Organizations::Table)
-            .order_by(Organizations::Name, Order::Asc)
+            .from(Organizations::Table);
+
+        if let Some(after) = pagination.after() {
+            query.and_where(
+                Expr::col(Organizations::Id)
+                    .binary(BinOper::SmallerThan, Expr::val(after.as_uuid())),
+            );
+        }
+
+        let (sql, values) = query
+            .order_by(Organizations::Id, Order::Desc)
+            .limit(pagination.fetch_limit())
             .build_sqlx(PostgresQueryBuilder);
 
-        Ok(
+        let organizations: Vec<Organization> =
             sqlx::query_as_with::<_, schema::Organization, _>(AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut **tx)
                 .await?
                 .into_iter()
                 .map(Into::into)
-                .collect(),
-        )
+                .collect();
+
+        Ok(Page::from_overfetch(
+            organizations,
+            pagination.limit(),
+            |organization| Cursor::from(organization.id.into_inner()),
+        ))
     }
 
     /// Persist an organization's name, returning the persisted row. A missing

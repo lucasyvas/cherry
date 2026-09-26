@@ -18,6 +18,7 @@ use crate::databases::v1::model::{Connection, Database};
 use crate::databases::v1::repository::DatabasesRepository;
 use crate::databases::v1::schema::{ConnectionUrl, DatabaseId, Name, Schema};
 use crate::db::{OrgTx, ScopedTx, Tx};
+use crate::pagination::{Page, Pagination};
 use crate::secrets::{Name as SecretName, SecretId, SecretsService};
 
 /// The label under which a database's connection URL is stored.
@@ -161,14 +162,15 @@ impl DatabasesService {
         })
     }
 
-    /// The org's registered database definitions (org scope).
+    /// The org's registered database definitions, newest first (org scope).
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-    ) -> Result<Vec<Database>, DatabasesError> {
+        pagination: Pagination,
+    ) -> Result<Page<Database>, DatabasesError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let databases = self.repository.list(tx.inner().await?).await?;
+        let databases = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
 

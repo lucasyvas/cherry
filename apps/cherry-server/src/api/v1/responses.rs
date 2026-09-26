@@ -7,6 +7,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{self, IntoResponse};
+use cherry_core::{Cursor, Page};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -71,8 +72,19 @@ where
 /// A list's pagination metadata.
 #[derive(Serialize)]
 pub struct ListMeta {
-    /// The number of returned rows (the in-page count until pagination lands).
-    pub total: u64,
+    /// The cursor to pass as `after` for the next page, if any.
+    pub next_cursor: Option<Cursor>,
+}
+
+impl<T> ResponseList<T>
+where
+    T: Serialize,
+{
+    /// A `200 OK` list response from a keyset [`Page`].
+    pub fn page(page: Page<T>) -> Self {
+        let (items, next_cursor) = page.into_parts();
+        ResponseList::Success(StatusCode::OK, items, ListMeta { next_cursor })
+    }
 }
 
 impl<T> IntoResponse for ResponseList<T>
@@ -83,7 +95,10 @@ where
         match self {
             ResponseList::Success(status, data, meta) => (
                 status,
-                Json(json!({ "data": data, "meta": { "count": data.len(), "total": meta.total } })),
+                Json(json!({
+                    "data": data,
+                    "meta": { "count": data.len(), "next_cursor": meta.next_cursor },
+                })),
             )
                 .into_response(),
         }

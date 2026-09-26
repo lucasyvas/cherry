@@ -8,16 +8,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use cherry_core::OrgId;
+use cherry_core::Pagination;
 use cherry_core::V1Services;
 use cherry_core::organizations::{Name, Organization, OrganizationsError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::v1::extractors::{OrgId as OrgHeader, ValidJson, ValidPath};
-
-use crate::api::v1::responses::{
-    HandlerListResult, HandlerResult, ListMeta, Response, ResponseList,
-};
+use crate::api::v1::extractors::{OrgId as OrgHeader, ValidJson, ValidPath, ValidQuery};
+use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// An organization's name, for provisioning or renaming.
 #[derive(Debug, Deserialize)]
@@ -52,19 +50,14 @@ async fn create_organization(
     Ok(Response::Success(StatusCode::CREATED, organization))
 }
 
-/// List the organizations visible to the org.
+/// List the organizations visible to the org, newest first.
 async fn list_organizations(
     State(V1Services { organizations, .. }): State<V1Services>,
     OrgHeader(org_id): OrgHeader,
+    ValidQuery(pagination): ValidQuery<Pagination>,
 ) -> HandlerListResult<Organization> {
-    let found = organizations.list(None, org_id).await?;
-    let total = found.len() as u64;
-
-    Ok(ResponseList::Success(
-        StatusCode::OK,
-        found,
-        ListMeta { total },
-    ))
+    let found = organizations.list(None, org_id, pagination).await?;
+    Ok(ResponseList::page(found))
 }
 
 /// Return the header organization.
