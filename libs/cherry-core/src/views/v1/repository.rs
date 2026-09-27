@@ -101,7 +101,7 @@ impl ViewsRepository {
         &self,
         tx: &mut PgTransaction<'_>,
         app_id: AppId,
-        pagination: &Pagination,
+        pagination: &Pagination<ViewId>,
     ) -> Result<Page<View>> {
         let mut query = Query::select();
 
@@ -130,8 +130,8 @@ impl ViewsRepository {
                 .collect();
 
         Ok(Page::from_overfetch(views, pagination.limit(), |view| {
-            Cursor::from(view.id.into_inner())
-        }))
+            Cursor::encode(&view.id)
+        })?)
     }
 
     /// Upsert a view's layout for its pinned components version — one row per

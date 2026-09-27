@@ -13,6 +13,7 @@ use crate::OrgId;
 use crate::apps::AppId;
 use crate::components::{ComponentsId, ComponentsVersionId};
 use crate::databases::DatabaseId;
+use crate::pagination::Keyset;
 use crate::utils::string;
 use crate::utils::uuid;
 
@@ -28,6 +29,10 @@ string::newtype! {
 uuid::newtype! {
     /// A view's stable identifier.
     ViewId
+}
+
+impl Keyset for ViewId {
+    const KIND: &'static str = "views.by_id";
 }
 
 uuid::newtype! {

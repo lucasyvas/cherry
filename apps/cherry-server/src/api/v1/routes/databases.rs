@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
-use crate::api::v1::extractors::OrgHeaderParam;
+use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
@@ -124,7 +124,7 @@ pub(crate) async fn register_database(
         operation_id = "listDatabases",
         summary = "List databases",
         description = "Returns the organization's database definitions, newest first.",
-        params(OrgHeaderParam, Pagination),
+        params(OrgHeaderParam, PaginationParams),
         responses(
             (status = 200, description = "A page of database definitions, newest first", body = ListResponse<Database>),
             (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
@@ -134,7 +134,7 @@ pub(crate) async fn register_database(
 pub(crate) async fn list_databases(
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
-    ValidQuery(pagination): ValidQuery<Pagination>,
+    ValidQuery(pagination): ValidQuery<Pagination<DatabaseId>>,
 ) -> HandlerListResult<Database> {
     let databases = databases.list(None, org_id, pagination).await?;
     Ok(ResponseList::page(databases))

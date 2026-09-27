@@ -64,6 +64,12 @@ impl From<crate::db::Error> for ComponentsError {
     }
 }
 
+impl From<crate::pagination::CursorError> for ComponentsError {
+    fn from(err: crate::pagination::CursorError) -> Self {
+        Self::Error(Box::new(err))
+    }
+}
+
 impl ComponentsError {
     /// Map a driver error from writing a catalogue (insert or rename): a
     /// unique-name collision becomes `NameConflict`.

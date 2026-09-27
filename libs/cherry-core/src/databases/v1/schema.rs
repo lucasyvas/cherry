@@ -9,6 +9,7 @@ use url::Url;
 
 use crate::OrgId;
 use crate::error::Error;
+use crate::pagination::Keyset;
 use crate::secrets::{SecretId, SecretValue};
 use crate::utils::string::{self, LengthExceeded};
 use crate::utils::uuid;
@@ -34,6 +35,10 @@ string::newtype! {
 uuid::newtype! {
     /// A database definition's stable identifier.
     DatabaseId
+}
+
+impl Keyset for DatabaseId {
+    const KIND: &'static str = "databases.by_id";
 }
 
 /// The connection URL's length bound (a domain decision — the URL is stored

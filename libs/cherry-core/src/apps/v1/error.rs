@@ -84,3 +84,9 @@ impl From<crate::components::ComponentsError> for AppsError {
         Self::Error(Box::new(err))
     }
 }
+
+impl From<crate::pagination::CursorError> for AppsError {
+    fn from(err: crate::pagination::CursorError) -> Self {
+        Self::Error(Box::new(err))
+    }
+}

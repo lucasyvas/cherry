@@ -21,6 +21,7 @@ cli = ["dep:clap", "dep:tracing-subscriber", "tokio/rt-multi-thread"]
 openapi = ["dep:utoipa", "cherry-render/openapi", "cherry-sdui/openapi"]
 
 [dependencies]
+base64.workspace = true
 cherry-render.workspace = true
 cherry-sdui.workspace = true
 clap = { workspace = true, optional = true }

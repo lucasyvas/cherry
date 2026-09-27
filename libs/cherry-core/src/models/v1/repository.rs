@@ -100,7 +100,7 @@ impl ModelsRepository {
     pub async fn list(
         &self,
         tx: &mut PgTransaction<'_>,
-        pagination: &Pagination,
+        pagination: &Pagination<ModelId>,
     ) -> Result<Page<Model>> {
         let mut query = Query::select();
 
@@ -126,8 +126,8 @@ impl ModelsRepository {
                 .collect();
 
         Ok(Page::from_overfetch(models, pagination.limit(), |model| {
-            Cursor::from(model.id.into_inner())
-        }))
+            Cursor::encode(&model.id)
+        })?)
     }
 
     /// Soft-delete a model; the guard rejects it while a live app binds it.

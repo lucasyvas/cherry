@@ -61,7 +61,7 @@ impl ComponentsService {
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-        pagination: Pagination,
+        pagination: Pagination<ComponentsId>,
     ) -> Result<Page<Components>, ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 
@@ -188,7 +188,7 @@ impl ComponentsService {
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
         components_id: ComponentsId,
-        pagination: Pagination,
+        pagination: Pagination<ComponentsVersionId>,
     ) -> Result<Page<ComponentsVersion>, ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 

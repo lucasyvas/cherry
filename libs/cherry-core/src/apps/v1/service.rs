@@ -76,7 +76,7 @@ impl AppsService {
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-        pagination: Pagination,
+        pagination: Pagination<AppId>,
     ) -> Result<Page<App>, AppsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
         let apps = self.repository.list(tx.inner().await?, &pagination).await?;

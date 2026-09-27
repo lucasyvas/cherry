@@ -9,6 +9,7 @@ use url::Url;
 
 use crate::OrgId;
 use crate::error::Error;
+use crate::pagination::Keyset;
 use crate::secrets::SecretId;
 use crate::utils::string::{self, LengthExceeded};
 use crate::utils::uuid;
@@ -25,6 +26,10 @@ string::newtype! {
 uuid::newtype! {
     /// A model's stable identifier.
     ModelId
+}
+
+impl Keyset for ModelId {
+    const KIND: &'static str = "models.by_id";
 }
 
 /// The `models.open_ai_url` column bound (`varchar(2048)`), shared by the

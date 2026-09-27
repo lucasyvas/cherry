@@ -19,6 +19,9 @@ use serde_json::{Value, json};
 use crate::api::v1::extractors::{ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
+use crate::api::v1::extractors::PaginationParams;
+
+#[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
@@ -91,7 +94,7 @@ pub(crate) async fn create_organization(
         operation_id = "listOrganizations",
         summary = "List organizations",
         description = "Returns every organization, newest first.",
-        params(Pagination),
+        params(PaginationParams),
         responses(
             (status = 200, description = "A page of organizations, newest first", body = ListResponse<Organization>),
             (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
@@ -100,7 +103,7 @@ pub(crate) async fn create_organization(
 )]
 pub(crate) async fn list_organizations(
     State(V1Services { organizations, .. }): State<V1Services>,
-    ValidQuery(pagination): ValidQuery<Pagination>,
+    ValidQuery(pagination): ValidQuery<Pagination<OrgId>>,
 ) -> HandlerListResult<Organization> {
     let found = organizations.list(None, pagination).await?;
     Ok(ResponseList::page(found))

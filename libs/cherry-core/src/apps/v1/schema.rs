@@ -10,6 +10,7 @@ use time::OffsetDateTime;
 use crate::OrgId;
 use crate::components::ComponentsId;
 use crate::models::ModelId;
+use crate::pagination::Keyset;
 use crate::utils::string;
 use crate::utils::uuid;
 
@@ -21,6 +22,10 @@ string::newtype! {
 uuid::newtype! {
     /// An app's stable identifier.
     AppId
+}
+
+impl Keyset for AppId {
+    const KIND: &'static str = "apps.by_id";
 }
 
 /// An application within an organization.

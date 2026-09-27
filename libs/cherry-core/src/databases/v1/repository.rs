@@ -140,7 +140,7 @@ impl DatabasesRepository {
     pub async fn list(
         &self,
         tx: &mut PgTransaction<'_>,
-        pagination: &Pagination,
+        pagination: &Pagination<DatabaseId>,
     ) -> Result<Page<Database>> {
         let mut query = Query::select();
 
@@ -168,8 +168,8 @@ impl DatabasesRepository {
         Ok(Page::from_overfetch(
             databases,
             pagination.limit(),
-            |database| Cursor::from(database.id.into_inner()),
-        ))
+            |database| Cursor::encode(&database.id),
+        )?)
     }
 
     /// Update a definition in place by id, returning the persisted row. A

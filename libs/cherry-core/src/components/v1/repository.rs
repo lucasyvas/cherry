@@ -74,7 +74,7 @@ impl ComponentsRepository {
     pub async fn list_components(
         &self,
         tx: &mut PgTransaction<'_>,
-        pagination: &Pagination,
+        pagination: &Pagination<ComponentsId>,
     ) -> Result<Page<Components>> {
         let mut query = Query::select();
 
@@ -105,8 +105,8 @@ impl ComponentsRepository {
         Ok(Page::from_overfetch(
             components,
             pagination.limit(),
-            |components| Cursor::from(components.id.into_inner()),
-        ))
+            |components| Cursor::encode(&components.id),
+        )?)
     }
 
     /// Find a catalogue by id.
@@ -258,7 +258,7 @@ impl ComponentsRepository {
         &self,
         tx: &mut PgTransaction<'_>,
         components_id: ComponentsId,
-        pagination: &Pagination,
+        pagination: &Pagination<ComponentsVersionId>,
     ) -> Result<Page<ComponentsVersion>> {
         let mut query = Query::select();
 
@@ -296,8 +296,8 @@ impl ComponentsRepository {
         Ok(Page::from_overfetch(
             versions,
             pagination.limit(),
-            |version| Cursor::from(version.id.into_inner()),
-        ))
+            |version| Cursor::encode(&version.id),
+        )?)
     }
 
     /// Find a catalogue version by its per-catalogue number.

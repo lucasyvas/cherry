@@ -194,14 +194,17 @@ org id; an organization is soft-deleted only when it has no live dependents.
 ## HTTP API — `cherry-server`
 
 - Envelope: `{"data": ...}` / `{"error": {"message", "context"}}`; lists add
-  `{"meta": {"count", "next_cursor"}}` and take `?limit=&after=` (keyset,
-  newest-first by uuid v7 id; default 25, max 100, `next_cursor` null on the last
-  page). **Every** list/resource call that can return an unbounded set threads
-  `cherry_core::Pagination`/`Page` from the repository up (see
-  `cherry_core::pagination`). The **message is a static string** (never
-  interpolated); the **`context` object carries machine detail** (ids, offending
-  values). `OrgId` reads the org header (400 on missing/malformed) on tenant-scoped
-  routes; `ValidJson`/`ValidPath`/`ValidQuery` funnel bad input to one 400 envelope.
+  `{"meta": {"next_cursor"}}` and take `?limit=&after=` (keyset; default 25, max
+  100, `next_cursor` null on the last page). **Every** list/resource call that can
+  return an unbounded set threads `cherry_core::Pagination<K>`/`Page` from the
+  repository up, where `K` is the listing's `Keyset` (its id newtype today). A
+  cursor is opaque — base64url of a versioned, kind-tagged envelope around `K` — so
+  it is bound to the listing (and sort) that minted it and can grow sort/filter
+  keys later (see `cherry_core::pagination`). The **message is a static string**
+  (never interpolated); the **`context` object carries machine detail** (ids,
+  offending values). `OrgId` reads the org header (400 on missing/malformed) on
+  tenant-scoped routes; `ValidJson`/`ValidPath`/`ValidQuery` funnel bad input to one
+  400 envelope.
 - Routes (all except organizations take `x-organization-id`): `GET /health`;
   **organizations** (no header: `POST /organizations` creates an organization and mints
   its id, `{name}`; `GET /organizations` lists every organization;

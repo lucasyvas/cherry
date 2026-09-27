@@ -85,7 +85,7 @@ impl ViewsService {
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
         app_id: AppId,
-        pagination: Pagination,
+        pagination: Pagination<ViewId>,
     ) -> Result<Page<View>, ViewsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 

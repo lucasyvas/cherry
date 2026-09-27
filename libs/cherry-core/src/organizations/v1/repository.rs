@@ -90,7 +90,7 @@ impl OrganizationsRepository {
     pub async fn list(
         &self,
         tx: &mut PgTransaction<'_>,
-        pagination: &Pagination,
+        pagination: &Pagination<OrgId>,
     ) -> Result<Page<Organization>> {
         let mut query = Query::select();
 
@@ -121,8 +121,8 @@ impl OrganizationsRepository {
         Ok(Page::from_overfetch(
             organizations,
             pagination.limit(),
-            |organization| Cursor::from(organization.id.into_inner()),
-        ))
+            |organization| Cursor::encode(&organization.id),
+        )?)
     }
 
     /// Persist an organization's name, returning the persisted row. A missing

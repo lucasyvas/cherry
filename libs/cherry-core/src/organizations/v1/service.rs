@@ -66,7 +66,7 @@ impl OrganizationsService {
     pub async fn list(
         &self,
         tx: Option<&mut AdminTx<'_, '_>>,
-        pagination: Pagination,
+        pagination: Pagination<OrgId>,
     ) -> Result<Page<Organization>, OrganizationsError> {
         let mut tx = Tx::admin(self.repository.pool(), tx).await?;
         let organizations = self.repository.list(tx.inner().await?, &pagination).await?;

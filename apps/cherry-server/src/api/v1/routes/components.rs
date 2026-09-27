@@ -13,7 +13,8 @@ use cherry_core::Pagination;
 use cherry_core::components::Name;
 
 use cherry_core::{
-    Components, ComponentsError, ComponentsId, ComponentsVersion, V1Services, Version,
+    Components, ComponentsError, ComponentsId, ComponentsVersion, ComponentsVersionId, V1Services,
+    Version,
 };
 
 use serde::Deserialize;
@@ -22,7 +23,7 @@ use serde_json::{Value, json};
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
-use crate::api::v1::extractors::OrgHeaderParam;
+use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
@@ -158,7 +159,7 @@ pub(crate) async fn create_components(
         operation_id = "listComponents",
         summary = "List catalogues",
         description = "Returns the organization's components catalogues, newest first.",
-        params(OrgHeaderParam, Pagination),
+        params(OrgHeaderParam, PaginationParams),
         responses(
             (status = 200, description = "A page of catalogues, newest first", body = ListResponse<Components>),
             (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
@@ -168,7 +169,7 @@ pub(crate) async fn create_components(
 pub(crate) async fn list_components(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
-    ValidQuery(pagination): ValidQuery<Pagination>,
+    ValidQuery(pagination): ValidQuery<Pagination<ComponentsId>>,
 ) -> HandlerListResult<Components> {
     let catalogues = components.list_catalogues(None, org_id, pagination).await?;
     Ok(ResponseList::page(catalogues))
@@ -381,7 +382,7 @@ pub(crate) async fn create_version(
         description = "Returns a catalogue's versions, newest first.",
         params(
             OrgHeaderParam,
-            Pagination,
+            PaginationParams,
             ("components_id" = String, Path, description = "The catalogue id (UUID).")
         ),
         responses(
@@ -394,7 +395,7 @@ pub(crate) async fn list_versions(
     State(V1Services { components, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
-    ValidQuery(pagination): ValidQuery<Pagination>,
+    ValidQuery(pagination): ValidQuery<Pagination<ComponentsVersionId>>,
 ) -> HandlerListResult<ComponentsVersion> {
     let versions = components
         .list_versions(None, org_id, components_id, pagination)

@@ -90,7 +90,7 @@ impl AppsRepository {
     pub async fn list(
         &self,
         tx: &mut PgTransaction<'_>,
-        pagination: &Pagination,
+        pagination: &Pagination<AppId>,
     ) -> Result<Page<App>> {
         let mut query = Query::select();
         query.columns(APPS_COLUMNS).from(Apps::Table);
@@ -115,8 +115,8 @@ impl AppsRepository {
                 .collect();
 
         Ok(Page::from_overfetch(apps, pagination.limit(), |app| {
-            Cursor::from(app.id.into_inner())
-        }))
+            Cursor::encode(&app.id)
+        })?)
     }
 
     /// Persist an app's mutable fields (`name`, `model_id`) in place, returning

@@ -59,3 +59,9 @@ impl From<crate::db::Error> for ViewsError {
         Self::Error(Box::new(err))
     }
 }
+
+impl From<crate::pagination::CursorError> for ViewsError {
+    fn from(err: crate::pagination::CursorError) -> Self {
+        Self::Error(Box::new(err))
+    }
+}

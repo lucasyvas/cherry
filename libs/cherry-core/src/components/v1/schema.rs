@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 
 use crate::OrgId;
 use crate::error::Error;
+use crate::pagination::Keyset;
 use crate::utils::string;
 use crate::utils::uuid;
 
@@ -33,9 +34,17 @@ uuid::newtype! {
     ComponentsId
 }
 
+impl Keyset for ComponentsId {
+    const KIND: &'static str = "components.by_id";
+}
+
 uuid::newtype! {
     /// A components catalogue version's stable identifier.
     ComponentsVersionId
+}
+
+impl Keyset for ComponentsVersionId {
+    const KIND: &'static str = "components.versions.by_id";
 }
 
 /// A components catalogue row: the stable, named identity. Its definitions are

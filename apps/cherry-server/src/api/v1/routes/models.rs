@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
-use crate::api::v1::extractors::OrgHeaderParam;
+use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
@@ -132,7 +132,7 @@ pub(crate) async fn create_model(
         operation_id = "listModels",
         summary = "List AI models",
         description = "Returns the organization's AI model bindings, newest first.",
-        params(OrgHeaderParam, Pagination),
+        params(OrgHeaderParam, PaginationParams),
         responses(
             (status = 200, description = "A page of model bindings, newest first", body = ListResponse<Model>),
             (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
@@ -142,7 +142,7 @@ pub(crate) async fn create_model(
 pub(crate) async fn list_models(
     State(V1Services { models, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
-    ValidQuery(pagination): ValidQuery<Pagination>,
+    ValidQuery(pagination): ValidQuery<Pagination<ModelId>>,
 ) -> HandlerListResult<Model> {
     let models = models.list(None, org_id, pagination).await?;
     Ok(ResponseList::page(models))

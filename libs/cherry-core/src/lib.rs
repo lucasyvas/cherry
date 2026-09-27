@@ -46,7 +46,7 @@ pub use databases::{Database, DatabaseId, DatabasesError};
 pub use db::{AdminTx, OrgId, OrgTx, Scope, ScopedTx};
 pub use models::{Model, ModelId, ModelName, ModelsError, OpenAiUrl};
 pub use organizations::{Organization, OrganizationsError};
-pub use pagination::{Cursor, Page, Pagination};
+pub use pagination::{Cursor, CursorError, Keyset, Page, Pagination};
 
 pub use renderer::{
     Materialized, RenderJob, RendererError, RendererRepository, RendererService, build_cherry,

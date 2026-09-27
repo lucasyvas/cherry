@@ -72,3 +72,9 @@ impl From<crate::secrets::SecretsError> for DatabasesError {
         Self::Error(Box::new(err))
     }
 }
+
+impl From<crate::pagination::CursorError> for DatabasesError {
+    fn from(err: crate::pagination::CursorError) -> Self {
+        Self::Error(Box::new(err))
+    }
+}

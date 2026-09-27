@@ -287,8 +287,8 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
   function listQuery(params?: ListParams): Record<string, string> {
     const query: Record<string, string> = {};
 
-    if (params?.limit !== undefined) query.limit = String(params.limit);
-    if (params?.after !== undefined) query.after = params.after;
+    if (params?.limit !== undefined) query['limit'] = String(params.limit);
+    if (params?.after !== undefined) query['after'] = params.after;
 
     return query;
   }

@@ -32,6 +32,22 @@ pub struct OrgHeaderParam {
     pub organization_id: String,
 }
 
+/// The list query parameters (`limit`/`after`), described for the OpenAPI spec.
+/// A schema-only type: the real extraction is `ValidQuery<cherry_core::Pagination<_>>`.
+#[cfg(feature = "openapi")]
+#[derive(utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
+pub struct PaginationParams {
+    /// The maximum number of rows to return.
+    #[param(required = false, default = 25, minimum = 1, maximum = 100)]
+    pub limit: u8,
+    /// An opaque cursor: pass the previous response's `meta.next_cursor` back
+    /// unchanged to fetch the next page.
+    #[param(required = false)]
+    pub after: Option<String>,
+}
+
 /// The org from the `x-organization-id` header (v7; 400 on missing/malformed).
 pub struct OrgId(pub cherry_core::OrgId);
 

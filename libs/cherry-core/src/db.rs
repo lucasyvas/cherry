@@ -30,11 +30,16 @@ use sqlx::{AssertSqlSafe, PgPool, Row};
 use std::error::Error as StdError;
 
 use crate::error::Error;
+use crate::pagination::Keyset;
 use crate::utils::uuid;
 
 uuid::newtype! {
     /// An organization's stable identifier.
     OrgId
+}
+
+impl Keyset for OrgId {
+    const KIND: &'static str = "organizations.by_id";
 }
 
 /// A result with the transaction-layer error.

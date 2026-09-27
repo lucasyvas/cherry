@@ -134,7 +134,7 @@ impl ModelsService {
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-        pagination: Pagination,
+        pagination: Pagination<ModelId>,
     ) -> Result<Page<Model>, ModelsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
         let models = self.repository.list(tx.inner().await?, &pagination).await?;

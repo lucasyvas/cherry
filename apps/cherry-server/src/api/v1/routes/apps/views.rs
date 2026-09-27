@@ -32,7 +32,7 @@ use tracing::Instrument;
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
-use crate::api::v1::extractors::OrgHeaderParam;
+use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
@@ -114,7 +114,7 @@ impl ViewResponse {
         description = "Returns the app's views, newest first.",
         params(
             OrgHeaderParam,
-            Pagination,
+            PaginationParams,
             ("app_id" = String, Path, description = "The app id (UUID).")
         ),
         responses(
@@ -128,7 +128,7 @@ pub(crate) async fn list_views(
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
-    ValidQuery(pagination): ValidQuery<Pagination>,
+    ValidQuery(pagination): ValidQuery<Pagination<ViewId>>,
 ) -> axum::response::Response {
     match views.list(None, org_id, app_id, pagination).await {
         Ok(found) => ResponseList::page(found).into_response(),
