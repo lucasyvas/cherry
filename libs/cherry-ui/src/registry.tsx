@@ -123,7 +123,7 @@ const FilterRenderer: ComponentsRenderer = ({ props, bound }) => {
         placeholder={stringProp(props, bound, 'placeholder')}
       />
       <Button type="submit" variant="secondary">
-        Search
+        {stringProp(props, bound, 'label')}
       </Button>
     </form>
   );

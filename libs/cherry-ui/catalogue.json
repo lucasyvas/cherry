@@ -23,6 +23,7 @@
       "description": "A filter bar: an input plus a button that reloads the view with the named query parameter set to the input's value.",
       "props": {
         "param": { "description": "Query parameter name, e.g. `search`.", "required": true, "type": "string" },
+        "label": { "description": "Submit button text.", "required": true, "type": "string" },
         "placeholder": { "description": "Input placeholder.", "type": "string" }
       },
       "params": {
