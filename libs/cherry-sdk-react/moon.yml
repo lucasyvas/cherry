@@ -8,8 +8,8 @@ tasks:
     command: pnpm run check
     inputs:
       - src/**
-      - package.json
       - tsconfig.json
+      - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-js:check
 

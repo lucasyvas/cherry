@@ -12,3 +12,13 @@ fileGroups:
     - Cargo.toml
     - /Cargo.toml
     - /Cargo.lock
+
+  # The JS/TS dependency graph: the package manifest, the workspace manifest
+  # (root devDeps plus the `catalog:` versions), and the lockfile. Same purpose
+  # as rust-manifest — a JS dependency bump marks the packages affected. Paths
+  # resolve per-project, so `package.json` is each package's own.
+  pnpm-manifest:
+    - package.json
+    - /package.json
+    - /pnpm-lock.yaml
+    - /pnpm-workspace.yaml

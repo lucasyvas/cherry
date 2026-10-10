@@ -13,8 +13,8 @@ tasks:
     command: pnpm run check
     inputs:
       - src/**
-      - package.json
       - tsconfig*.json
+      - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-react:check
       - cherry-ui:check
@@ -23,9 +23,9 @@ tasks:
     command: pnpm run build
     inputs:
       - src/**
-      - package.json
       - tsconfig*.json
       - vite.config.ts
+      - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-react:check
       - cherry-ui:check
