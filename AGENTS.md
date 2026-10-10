@@ -376,10 +376,12 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
 
 ## Tooling & conventions
 
-- **Gate:** `moon run :check :clippy :test :build` plus `license:check`, all green. Pure
-  system toolchain; tool versions pinned via mise (`rust` stable, node, pnpm, `moon`,
-  nextest, wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI — mise's `npm:`
-  tools install via pnpm, selected by `[settings.npm] package_manager`).
+- **Gate:** the `lefthook` pre-commit runs spdx stamp → `cargo fmt --all -- --check` →
+  `moon run :check :clippy --affected`; the full local gate is
+  `moon run :check :clippy :test-unit :test-integration :test-e2e :build` plus `license:check`, all
+  green. Pure system toolchain; tool versions pinned via mise (`rust` stable, node, pnpm,
+  `moon`, nextest, wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI — mise's
+  `npm:` tools install via pnpm, selected by `[settings.npm] package_manager`).
 - **Lints:** `unsafe_code = forbid`, `missing_docs = warn`; clippy denies `unwrap_used`,
   `expect_used`, `await_holding_lock`, `await_holding_refcell_ref`. Edition 2024,
   resolver 3, no `rust-version` (the compiler tracks mise `stable`).
@@ -395,11 +397,29 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   `.spdx/apply.sh` picks the template from `.spdx/permissive-paths`
   (`.spdx/header.tmpl` vs `.spdx/header.permissive.tmpl`); the `lefthook` `spdx` pre-commit
   stamps changed files and re-stages them, `license:annotate` rewrites all tracked files,
-  and `license:check` verifies the expected license per path (wired into `check:gate`).
+  and `license:check` verifies the expected license per path.
   Files with no comment syntax (JSON, Markdown) are skipped and `pnpm-lock.yaml` is ignored.
   Zed runs the same task on save via `.zed/settings.json` + `.zed/spdx-format.sh`, passing
   the real buffer path so a permissive file keeps its license.
-- **Testing:** nextest (`mise exec --`), doctests via `cargo test --doc` for lib crates.
+- **Testing:** nextest (`mise exec --`) with `.config/nextest.toml` (both suites run in
+  parallel under READ COMMITTED; no serial test group). Every crate has `test-unit` (which
+  also runs `cargo test --doc`); the DB-backed suites add `test-integration` (cherry-core's
+  service-level rollback tests) and `test-e2e` (cherry-server's real-router smoke). Shared
+  harnesses live in `tests/utils`; the e2e harness hands out a
+  `reqwest`-shaped client whose subdomain endpoints are properties (`session.apps.get(id)`),
+  tracks the orgs it mints, and tombstones their subtrees on drop — one admin transaction of
+  `DELETE FROM vw_*` statements built from cherry-core's public Idens (blocking the Tokio
+  worker, so its tests use the multi-thread flavor). Tests are organized per domain with one
+  behavior each. Domain logic belongs at the **service level**: `cherry-core` integration
+  tests exercise it through a `ScopedTx` that is never committed (so each test rolls back),
+  and `cherry-server` e2e stays a thin status-code smoke test of routing/wiring over the
+  migrated database. `mise run test:unit|test:integration|test:e2e|test:all` drive these
+  through moon; append `--affected` to scope to changed projects. Test tasks set
+  `cache: false` — a cached test is a silent skip — while `check`/`clippy` stay cacheable
+  (deterministic), and every Rust task pulls in the workspace `rust-manifest` file group
+  (`.moon/tasks/all.yml`: the crate and workspace manifests plus `/Cargo.lock`) so a
+  dependency bump marks its crates affected. Host runs need
+  `set -a; . ./.env; set +a`.
 - **Rust deps:** crate versions are declared once in `[workspace.dependencies]`; members
   inherit with `.workspace = true` and add per-crate features (e.g. `sqlx`, `tokio`).
   TLS is **native-tls** everywhere: `reqwest`'s default (rustls) is disabled at the
@@ -445,7 +465,8 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   `pnpm`/`moon`/etc. on `PATH`), and on the host it starts the container and runs the same
   through `devcontainer exec`. `postStartCommand` re-runs `deps:install` on every start, so
   tools, git hooks, and dependencies reach existing containers. `deps:install`, `deps:update`,
-  `check:gate`, and the project run tasks route through `dev:exec`. `stack:init` (one-time
+  and the project run tasks (as well as the lefthook `moon run :check :clippy` pre-commit)
+  route through `dev:exec`. `stack:init` (one-time
   bootstrap: deps + `db:seed`) and `stack:up`/`stack:down` (frequent: devcontainer +
   datastores + every app's `dev` task) are the defaults; all app processes run in the
   devcontainer via `moon run :dev`, each app `dev` task persistent. The `dev:*`/`db:*`
@@ -457,17 +478,17 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   (not inside the container, `devcontainer` CLI present) gates
   `dev:up`/`dev:down`/`dev:shell`, and `docker:network`
   (which depends on `check:docker`) creates the `cherry` network and gates
-  `db:*`/`dev:up`/`dev:shell`. `check:preflight` is the standalone `psql` check for the one
-  tool mise cannot install. Cleanup is layered: every project has a `clean` task (Rust
+  `db:*`/`dev:up`/`dev:shell`. Cleanup is layered: every project has a `clean` task (Rust
   `cargo clean -p <crate>`,   `cherry-sdk` also drops `pkg/`, JS drops `dist`/`*.tsbuildinfo`),
   `<project>:clean` references each via `moon run <project>:clean` (run directly, so it works
   with the container down), `clean:projects` runs them all, and `clean:all` removes every
   gitignored path with `git clean -Xdf -e '!.env' -e '!.tmp'` — sparing `.env` (root and
-  playground) and `.tmp` (reserved for the tests still to be extracted). Tasks that
+  playground) and `.tmp` (the one-off scripts ported into the integration suites). Tasks that
   actually need Postgres depend on `db:up` (`cherry-server:dev`, `cherry-playground:dev`,
-  `dev:up`, `dev:shell`), while `dev:exec`, `deps:*`, and `check:gate` stay datastore-free
-  (the Rust tests are unit-only). `dev:shell` is marked `interactive` so mise hands it the
-  TTY rather than capturing/prefixing its I/O.
+  `dev:up`, `dev:shell`), and the DB-backed suites (`test-integration`, `test-e2e`) depend
+  on `cherry-core:migrate`; `dev:exec`,
+  `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
+  hands it the TTY rather than capturing/prefixing its I/O.
 
 ## Deferred / known gaps
 
@@ -485,7 +506,8 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   consumer-agnostic and could be reused).
 - **Native structured output.** `cherry-ai` injects the schema into the prompt and
   re-asks; it never sends `response_format: json_schema`. `Output::name` is prompt-only.
-- **DB-backed integration tests.** No Rust integration harness exists and `check:gate`
-  stays datastore-free, so concurrency and soft-delete-guard regressions are exercised by
-  the `.tmp/guard-e2e.sh` (HTTP) and `.tmp/last-version-race.sh` scripts rather than a
-  `#[sqlx::test]`.
+- **Live-AI e2e.** Render-based flows (`.tmp/latest-e2e.sh`, `e2e.sh`,
+  `interesting-e2e.sh`, `filter-verify.sh`) need a live provider and stay manual; the rest
+  of `.tmp`'s scripts are ported into the DB-backed integration suites. There is still no
+  per-test database (`CREATE ROLE` is unguarded in the migration), so integration tests share
+  the `cherry` database and clean up their own organizations.

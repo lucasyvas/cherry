@@ -1,9 +1,16 @@
 # SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Skips files without a known comment style (eg. JSON, Markdown). Mirror in .zed/settings.json
 pre-commit:
   commands:
+    # Skips files without a known comment style (eg. JSON, Markdown). Mirror in .zed/settings.json
     spdx:
       glob: "*.{rs,ts,tsx,js,jsx,mjs,cjs,css,sql,toml,yml,yaml,sh,bash,html}"
       run: mise run license:stamp -- {staged_files} && git add -- {staged_files}
+
+    fmt:
+      glob: "*.rs"
+      run: mise exec -- cargo fmt --all -- --check
+
+    check:
+      run: mise run dev:exec 'moon run :check :clippy --affected'

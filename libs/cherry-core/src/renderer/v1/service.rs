@@ -13,11 +13,13 @@ use std::sync::Arc;
 
 use crate::OrgId;
 use crate::apps::{App, AppId, AppsService};
+
 use crate::components::{
     ComponentsId, ComponentsService, ComponentsVersion, ComponentsVersionId, Version,
 };
+
 use crate::databases::{Connection, DatabasesService};
-use crate::db::ScopedTx;
+use crate::db::{ScopedTx, Tx};
 use crate::models::ModelsService;
 use crate::renderer::v1::error::RendererError;
 use crate::renderer::v1::repository::RendererRepository;
@@ -67,7 +69,7 @@ impl RendererService {
     /// Build the service over the domain services (whose repositories own the
     /// pool), the renderer's pool-holding repository, and the stateless
     /// render engine.
-    pub fn new(
+    pub(crate) fn new(
         views: Arc<ViewsService>,
         apps: Arc<AppsService>,
         components: Arc<ComponentsService>,
@@ -93,19 +95,20 @@ impl RendererService {
     /// and model secret decryptions) is never repeated.
     pub async fn prepare_render(
         &self,
+        tx: Option<&mut ScopedTx<'_>>,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
         version: Option<Version>,
     ) -> Result<RenderJob, RendererError> {
-        let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
 
         let (view, app) = self
-            .resolve_view_and_app(&mut scoped, org_id, app_id, view_id)
+            .resolve_view_and_app(tx.as_scoped(), org_id, app_id, view_id)
             .await?;
 
         let version = self
-            .resolve_version(&mut scoped, org_id, app.components_id, version)
+            .resolve_version(tx.as_scoped(), org_id, app.components_id, version)
             .await?
             .ok_or_else(|| match version {
                 Some(version) => RendererError::VersionNotFound(version),
@@ -113,16 +116,20 @@ impl RendererService {
             })?;
 
         let ai = match app.model_id {
-            Some(model_id) => Some(self.models.ai_config(&mut scoped, org_id, model_id).await?),
+            Some(model_id) => Some(
+                self.models
+                    .ai_config(tx.as_scoped(), org_id, model_id)
+                    .await?,
+            ),
             None => None,
         };
 
         let connection = self
             .databases
-            .connection(&mut scoped, org_id, view.database_id)
+            .connection(tx.as_scoped(), org_id, view.database_id)
             .await?;
 
-        scoped.commit().await?;
+        tx.commit().await?;
 
         tracing::info!(
             %org_id,
@@ -173,28 +180,29 @@ impl RendererService {
     /// tokens.
     pub async fn materialize(
         &self,
+        tx: Option<&mut ScopedTx<'_>>,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
         version: Option<Version>,
         params: &cherry_render::Params,
     ) -> Result<Materialized, RendererError> {
-        let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
 
         let (view, app) = self
-            .resolve_view_and_app(&mut scoped, org_id, app_id, view_id)
+            .resolve_view_and_app(tx.as_scoped(), org_id, app_id, view_id)
             .await?;
 
         let (resolved, layout) = match version {
             Some(version) => {
                 let resolved = self
-                    .resolve_version(&mut scoped, org_id, app.components_id, Some(version))
+                    .resolve_version(tx.as_scoped(), org_id, app.components_id, Some(version))
                     .await?;
 
                 let layout = match &resolved {
                     Some(resolved) => {
                         self.views
-                            .find_layout(Some(&mut scoped.as_org()), org_id, view_id, resolved.id)
+                            .find_layout(Some(&mut tx.as_org()), org_id, view_id, resolved.id)
                             .await?
                     }
 
@@ -206,14 +214,14 @@ impl RendererService {
 
             None => match self
                 .views
-                .latest_layout(Some(&mut scoped.as_org()), org_id, view_id)
+                .latest_layout(Some(&mut tx.as_org()), org_id, view_id)
                 .await?
             {
                 Some(layout) => {
                     let resolved = self
                         .components
                         .get_version_by_id(
-                            Some(&mut scoped.as_org()),
+                            Some(&mut tx.as_org()),
                             org_id,
                             layout.components_version_id,
                         )
@@ -223,7 +231,7 @@ impl RendererService {
                 }
 
                 None => (
-                    self.resolve_version(&mut scoped, org_id, app.components_id, None)
+                    self.resolve_version(tx.as_scoped(), org_id, app.components_id, None)
                         .await?,
                     None,
                 ),
@@ -231,7 +239,7 @@ impl RendererService {
         };
 
         let Some(resolved) = resolved else {
-            scoped.commit().await?;
+            tx.commit().await?;
 
             return Ok(Materialized {
                 components_id: Some(app.components_id),
@@ -242,7 +250,7 @@ impl RendererService {
         };
 
         let Some(layout) = layout else {
-            scoped.commit().await?;
+            tx.commit().await?;
 
             return Ok(Materialized {
                 components_id: Some(resolved.components_id),
@@ -254,10 +262,10 @@ impl RendererService {
 
         let connection = self
             .databases
-            .connection(&mut scoped, org_id, view.database_id)
+            .connection(tx.as_scoped(), org_id, view.database_id)
             .await?;
 
-        scoped.commit().await?;
+        tx.commit().await?;
 
         let layout = cherry_render::materialize(
             connection.dialect,
@@ -280,24 +288,24 @@ impl RendererService {
         })
     }
 
-    /// Load the view and its app on `scoped`, mapping absent rows to the
+    /// Load the view and its app on `tx`, mapping absent rows to the
     /// renderer's not-found errors.
     async fn resolve_view_and_app(
         &self,
-        scoped: &mut ScopedTx<'_>,
+        tx: &mut ScopedTx<'_>,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
     ) -> Result<(View, App), RendererError> {
         let view = self
             .views
-            .get(Some(&mut scoped.as_org()), org_id, app_id, view_id)
+            .get(Some(&mut tx.as_org()), org_id, app_id, view_id)
             .await?
             .ok_or(RendererError::ViewNotFound)?;
 
         let app = self
             .apps
-            .get(Some(&mut scoped.as_org()), org_id, app_id)
+            .get(Some(&mut tx.as_org()), org_id, app_id)
             .await?
             .ok_or(RendererError::AppNotFound(app_id))?;
 
@@ -308,7 +316,7 @@ impl RendererService {
     /// the catalogue's latest. `None` means no such version (or none exists).
     async fn resolve_version(
         &self,
-        scoped: &mut ScopedTx<'_>,
+        tx: &mut ScopedTx<'_>,
         org_id: OrgId,
         components_id: ComponentsId,
         version: Option<Version>,
@@ -316,12 +324,12 @@ impl RendererService {
         match version {
             Some(version) => Ok(self
                 .components
-                .get_version(Some(&mut scoped.as_org()), org_id, components_id, version)
+                .get_version(Some(&mut tx.as_org()), org_id, components_id, version)
                 .await?),
 
             None => Ok(self
                 .components
-                .latest_version(Some(&mut scoped.as_org()), org_id, components_id)
+                .latest_version(Some(&mut tx.as_org()), org_id, components_id)
                 .await?),
         }
     }

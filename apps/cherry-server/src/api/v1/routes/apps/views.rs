@@ -235,7 +235,7 @@ pub(crate) async fn get_view(
     };
 
     let materialized = match renderer
-        .materialize(org_id, app_id, view_id, None, &params)
+        .materialize(None, org_id, app_id, view_id, None, &params)
         .await
     {
         Ok(materialized) => materialized,
@@ -287,7 +287,7 @@ pub(crate) async fn get_view_version(
     };
 
     let materialized = match renderer
-        .materialize(org_id, app_id, view_id, Some(version), &params)
+        .materialize(None, org_id, app_id, view_id, Some(version), &params)
         .await
     {
         Ok(materialized) => materialized,
@@ -437,7 +437,10 @@ pub(crate) async fn render_view(
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
     request_id: RequestId,
 ) -> HandlerResult<Value> {
-    let job = match renderer.prepare_render(org_id, app_id, view_id, None).await {
+    let job = match renderer
+        .prepare_render(None, org_id, app_id, view_id, None)
+        .await
+    {
         Ok(job) => job,
         Err(err) => return render_precheck_error(err, app_id, view_id),
     };
@@ -491,7 +494,7 @@ pub(crate) async fn render_view_version(
     request_id: RequestId,
 ) -> HandlerResult<Value> {
     let job = match renderer
-        .prepare_render(org_id, app_id, view_id, Some(version))
+        .prepare_render(None, org_id, app_id, view_id, Some(version))
         .await
     {
         Ok(job) => job,

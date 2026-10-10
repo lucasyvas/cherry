@@ -166,8 +166,10 @@ pub struct Model {
     pub updated_at: OffsetDateTime,
 }
 
+/// The `vw_models` columns, exposed for reuse by external query builders.
+#[allow(missing_docs, reason = "Iden variants name the mapped columns")]
 #[derive(Iden)]
-pub(crate) enum Models {
+pub enum Models {
     #[iden = "vw_models"]
     Table,
     OrgId,

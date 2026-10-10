@@ -8,31 +8,31 @@ dependsOn:
 
 tasks:
   check:
-    command: cargo check --all-targets
+    command: cargo check --all-targets --all-features
     inputs:
       - src/**
-      - Cargo.toml
+      - '@group(rust-manifest)'
 
   clippy:
     command: cargo clippy --all-targets --all-features -- -D warnings
     inputs:
       - src/**
-      - Cargo.toml
+      - '@group(rust-manifest)'
 
-  test:
-    script: mise exec -- cargo nextest run && mise exec -- cargo test --doc
+  test-unit:
+    script: mise exec -- cargo nextest run --all-features && mise exec -- cargo test --doc --all-features
     inputs:
       - src/**
-      - Cargo.toml
+      - '@group(rust-manifest)'
+    options:
+      cache: false
 
   build:
     command: mise exec -- wasm-pack build --target web --out-dir pkg
     inputs:
       - src/**
-      - Cargo.toml
+      - '@group(rust-manifest)'
       - project://cherry-sdui
-      - /Cargo.toml
-      - /Cargo.lock
     outputs:
       - pkg/**
 

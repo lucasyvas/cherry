@@ -33,7 +33,7 @@ pub struct DatabasesService {
 impl DatabasesService {
     /// Build the service over its repository (which owns the pool) and the
     /// secrets service (the encryption owner).
-    pub fn new(repository: DatabasesRepository, secrets: Arc<SecretsService>) -> Arc<Self> {
+    pub(crate) fn new(repository: DatabasesRepository, secrets: Arc<SecretsService>) -> Arc<Self> {
         Arc::new(Self {
             repository,
             secrets,
@@ -53,6 +53,7 @@ impl DatabasesService {
     /// connection. One commit.
     pub async fn register(
         &self,
+        tx: Option<&mut ScopedTx<'_>>,
         org_id: OrgId,
         name: Name,
         url: ConnectionUrl,
@@ -60,17 +61,17 @@ impl DatabasesService {
         dialect: Dialect,
     ) -> Result<Database, DatabasesError> {
         // Org-born: RLS contains the read and the upsert to the org's rows.
-        let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
 
         let existing = self
             .repository
-            .find_by_name(scoped.inner().await?, &name)
+            .find_by_name(tx.inner().await?, &name)
             .await?;
 
         // Admin-scoped dip: store a new secret, or re-encrypt the existing one
         // in place.
         let secret_id = {
-            let mut admin = scoped.as_admin();
+            let mut admin = tx.as_admin();
 
             match existing.as_ref() {
                 Some(database) => {
@@ -101,12 +102,9 @@ impl DatabasesService {
             database.id = existing.id;
         }
 
-        let database = self
-            .repository
-            .upsert(scoped.inner().await?, &database)
-            .await?;
+        let database = self.repository.upsert(tx.inner().await?, &database).await?;
 
-        scoped.commit().await?;
+        tx.commit().await?;
 
         Ok(database)
     }
@@ -136,18 +134,18 @@ impl DatabasesService {
     /// from the admin-only secrets store, via an admin-scoped dip.
     pub async fn connection(
         &self,
-        scoped: &mut ScopedTx<'_>,
+        tx: &mut ScopedTx<'_>,
         org_id: OrgId,
         database_id: DatabaseId,
     ) -> Result<Connection, DatabasesError> {
         let database = self
             .repository
-            .find_by_id(scoped.inner().await?, org_id, database_id)
+            .find_by_id(tx.inner().await?, org_id, database_id)
             .await?
             .ok_or(DatabasesError::NotFound)?;
 
         let secret = {
-            let mut admin = scoped.as_admin();
+            let mut admin = tx.as_admin();
 
             self.secrets
                 .decrypt_by_id(Some(&mut admin), database.secret_id)
@@ -170,8 +168,8 @@ impl DatabasesService {
         pagination: Pagination<DatabaseId>,
     ) -> Result<Page<Database>, DatabasesError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let databases = self.repository.list(tx.inner().await?, &pagination).await?;
 
+        let databases = self.repository.list(tx.inner().await?, &pagination).await?;
         tx.commit().await?;
 
         Ok(databases)
@@ -201,8 +199,13 @@ impl DatabasesService {
     /// secret (so `secret_id` — and any views referencing the definition — stay
     /// stable) and the row updated in place. A missing definition is
     /// `NotFound`; a name already taken is `NameConflict`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the optional fields mirror the database's mutable columns"
+    )]
     pub async fn update(
         &self,
+        tx: Option<&mut ScopedTx<'_>>,
         org_id: OrgId,
         database_id: DatabaseId,
         name: Option<Name>,
@@ -210,16 +213,16 @@ impl DatabasesService {
         schema: Option<Schema>,
         dialect: Option<Dialect>,
     ) -> Result<Database, DatabasesError> {
-        let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
 
         let existing = self
             .repository
-            .find_by_id(scoped.inner().await?, org_id, database_id)
+            .find_by_id(tx.inner().await?, org_id, database_id)
             .await?
             .ok_or(DatabasesError::NotFound)?;
 
         if let Some(url) = url {
-            let mut admin = scoped.as_admin();
+            let mut admin = tx.as_admin();
 
             self.secrets
                 .update_value(Some(&mut admin), existing.secret_id, url.into())
@@ -239,10 +242,10 @@ impl DatabasesService {
 
         let database = self
             .repository
-            .update(scoped.inner().await?, org_id, &database)
+            .update(tx.inner().await?, org_id, &database)
             .await?;
 
-        scoped.commit().await?;
+        tx.commit().await?;
 
         Ok(database)
     }

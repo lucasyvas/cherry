@@ -8,27 +8,17 @@
 //! retained in axum state. The `migrate` subcommand is a separate admin
 //! invocation (never at boot) that surfaces cherry-core's migration CLI.
 
-mod api;
-mod app;
-#[cfg(feature = "openapi")]
-mod docs;
-mod error;
-mod extractors;
-mod middleware;
-mod result;
-mod settings;
-mod state;
-
 use axum::ServiceExt;
 use axum::extract::Request;
 use cherry_core::{ServicesArgs, create_services};
 use cherry_render::AiConfig;
+use cherry_server::error::Context;
+use cherry_server::result::Result;
+use cherry_server::router;
+use cherry_server::settings;
+use cherry_server::state::AppState;
 use clap::{Parser, Subcommand};
-use result::Result;
 use secrecy::ExposeSecret;
-use state::AppState;
-
-use crate::error::Context;
 
 /// cherry-server.
 #[derive(Debug, Parser)]
@@ -94,7 +84,7 @@ async fn run() -> Result<()> {
         services: services.v1,
     };
 
-    let app = app::router(state);
+    let app = router(state);
     let listener = tokio::net::TcpListener::bind((config.host, config.port)).await?;
 
     tracing::info!(addr = %listener.local_addr()?, "cherry listening");

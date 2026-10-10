@@ -63,8 +63,10 @@ pub struct Components {
     pub updated_at: OffsetDateTime,
 }
 
+/// The `vw_components` columns, exposed for reuse by external query builders.
+#[allow(missing_docs, reason = "Iden variants name the mapped columns")]
 #[derive(Iden)]
-pub(crate) enum ComponentsIden {
+pub enum ComponentsIden {
     #[iden = "vw_components"]
     Table,
     OrgId,

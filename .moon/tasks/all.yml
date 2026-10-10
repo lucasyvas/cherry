@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+$schema: https://moonrepo.dev/schemas/tasks.json
+
+fileGroups:
+  # The discovered dependency graph: the crate manifest (project-relative), the
+  # workspace manifest that holds [workspace.dependencies], and the lockfile.
+  # Listed in every Rust task's inputs so a dependency bump marks the crate
+  # affected. Paths resolve per-project, so `Cargo.toml` is each crate's own.
+  rust-manifest:
+    - Cargo.toml
+    - /Cargo.toml
+    - /Cargo.lock

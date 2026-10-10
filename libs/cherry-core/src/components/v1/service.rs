@@ -21,7 +21,7 @@ pub struct ComponentsService {
 
 impl ComponentsService {
     /// Build the service over its repository.
-    pub fn new(repository: ComponentsRepository) -> Arc<Self> {
+    pub(crate) fn new(repository: ComponentsRepository) -> Arc<Self> {
         Arc::new(Self { repository })
     }
 
@@ -39,16 +39,17 @@ impl ComponentsService {
     ) -> Result<ComponentsVersion, ComponentsError> {
         let components = Components::new(components_id, name);
         let version = NewComponentsVersion::new(components.id, catalogue)?;
+
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let raw = tx.inner().await?;
+        let raw_tx = tx.inner().await?;
 
         self.repository
-            .insert_components(raw, org_id, &components)
+            .insert_components(raw_tx, org_id, &components)
             .await?;
 
         let version = self
             .repository
-            .insert_version(raw, org_id, &version)
+            .insert_version(raw_tx, org_id, &version)
             .await?;
 
         tx.commit().await?;
@@ -121,11 +122,11 @@ impl ComponentsService {
         name: Option<Name>,
     ) -> Result<Components, ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let raw = tx.inner().await?;
+        let raw_tx = tx.inner().await?;
 
         let existing = self
             .repository
-            .find_components_by_id(raw, components_id)
+            .find_components_by_id(raw_tx, components_id)
             .await?
             .ok_or(ComponentsError::NotFound)?;
 
@@ -136,9 +137,10 @@ impl ComponentsService {
             updated_at: existing.updated_at,
         };
 
-        let components = self.repository.update(raw, &components).await?;
+        let components = self.repository.update(raw_tx, &components).await?;
 
         tx.commit().await?;
+
         Ok(components)
     }
 
@@ -157,6 +159,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(())
     }
 
@@ -267,15 +270,17 @@ impl ComponentsService {
         version: Version,
     ) -> Result<(), ComponentsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let raw = tx.inner().await?;
+        let raw_tx = tx.inner().await?;
 
         // Lock the catalogue so two concurrent deletes cannot both observe a
         // removable last-but-one version and leave the catalogue empty.
-        self.repository.lock_components(raw, components_id).await?;
+        self.repository
+            .lock_components(raw_tx, components_id)
+            .await?;
 
         if self
             .repository
-            .find_version(raw, components_id, version)
+            .find_version(raw_tx, components_id, version)
             .await?
             .is_none()
         {
@@ -287,7 +292,7 @@ impl ComponentsService {
         // dependent unusable.
         if self
             .repository
-            .count_live_versions(raw, components_id)
+            .count_live_versions(raw_tx, components_id)
             .await?
             <= 1
         {
@@ -295,7 +300,7 @@ impl ComponentsService {
         }
 
         self.repository
-            .delete_version(raw, components_id, version)
+            .delete_version(raw_tx, components_id, version)
             .await?;
 
         tx.commit().await?;

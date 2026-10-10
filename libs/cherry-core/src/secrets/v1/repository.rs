@@ -30,7 +30,7 @@ pub struct SecretsRepository {
 
 impl SecretsRepository {
     /// Connect the repository to the app database, owning the encryption key.
-    pub fn new(pool: PgPool, encryption_key: SecretValue) -> Self {
+    pub(crate) fn new(pool: PgPool, encryption_key: SecretValue) -> Self {
         Self {
             pool,
             encryption_key,

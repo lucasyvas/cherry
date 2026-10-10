@@ -47,8 +47,10 @@ pub struct App {
     pub updated_at: OffsetDateTime,
 }
 
+/// The `vw_apps` columns, exposed for reuse by external query builders.
+#[allow(missing_docs, reason = "Iden variants name the mapped columns")]
 #[derive(Iden)]
-pub(crate) enum Apps {
+pub enum Apps {
     #[iden = "vw_apps"]
     Table,
     OrgId,

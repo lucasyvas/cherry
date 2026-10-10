@@ -145,7 +145,6 @@ where
     /// A `200 OK` list response from a keyset [`Page`].
     pub fn page(page: Page<T>) -> Self {
         let (items, next_cursor) = page.into_parts();
-
         ResponseList::Success(StatusCode::OK, items, ListMeta { next_cursor })
     }
 }

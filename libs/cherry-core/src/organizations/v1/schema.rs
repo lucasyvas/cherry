@@ -31,8 +31,11 @@ pub struct Organization {
     pub updated_at: OffsetDateTime,
 }
 
+/// The `vw_organizations` columns, for reuse by callers outside the repository
+/// (e.g. test teardown) that build their own queries.
+#[allow(missing_docs, reason = "Iden variants name the mapped columns")]
 #[derive(Iden)]
-pub(crate) enum Organizations {
+pub enum Organizations {
     #[iden = "vw_organizations"]
     Table,
     Id,

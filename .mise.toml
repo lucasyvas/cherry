@@ -86,23 +86,6 @@ devcontainer up --workspace-folder . >/dev/null
 exec devcontainer exec --workspace-folder . -- mise exec -- bash -lc "${usage_command?}"
 '''
 
-[tasks."check:preflight"]
-description = "Ensure psql is installed (mise cannot provide the Postgres client)"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-if ! command -v psql >/dev/null 2>&1; then
-  echo "check:preflight: 'psql' not found." >&2
-  echo "  mise cannot install the Postgres client; install it and re-run:" >&2
-  echo "    macOS:  brew install libpq && brew link --force libpq" >&2
-  echo "    Debian: apt-get install -y postgresql-client" >&2
-  exit 1
-fi
-
-echo "check:preflight: $(psql --version)"
-'''
-
 [tasks."deps:install"]
 description = "Install workspace dependencies"
 run = "mise run dev:exec 'mise install && lefthook install && pnpm install --frozen-lockfile && cargo fetch'"
@@ -110,6 +93,49 @@ run = "mise run dev:exec 'mise install && lefthook install && pnpm install --fro
 [tasks."deps:update"]
 description = "Update all workspace dependencies"
 run = "mise run dev:exec 'cargo update && pnpm update'"
+
+[tasks."test:unit"]
+description = "Run unit test suites (add --affected to scope to changed projects)"
+usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec mise run dev:exec "moon run :test-unit ${usage_flags:-}"
+'''
+
+[tasks."test:integration"]
+description = "Run integration test suites (add --affected to scope to changed projects)"
+usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+depends = ["db:up"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec mise run dev:exec "moon run :test-integration ${usage_flags:-}"
+'''
+
+[tasks."test:e2e"]
+description = "Run e2e test suites (add --affected to scope to changed projects)"
+usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+depends = ["db:up"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec mise run dev:exec "moon run :test-e2e ${usage_flags:-}"
+'''
+
+[tasks."test:all"]
+description = "Run all test suites (add --affected to scope to changed projects)"
+usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+depends = ["db:up"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+exec mise run dev:exec "moon run :test-unit :test-integration :test-e2e ${usage_flags:-}"
+'''
 
 [tasks."cherry-sdui:clean"]
 description = "Clean cherry-sdui build artifacts"
@@ -186,10 +212,6 @@ set -euo pipefail
 export LICENSE_MODE=check
 git ls-files -z | xargs -0 bash .spdx/apply.sh
 '''
-
-[tasks."check:gate"]
-description = "Run the full moon gate"
-run = "mise run dev:exec 'mise run license:check && moon run :check :clippy :test :build'"
 
 [tasks."cherry-server:dev"]
 description = "Run the API server"

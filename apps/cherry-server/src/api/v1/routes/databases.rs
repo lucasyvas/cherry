@@ -108,7 +108,7 @@ pub(crate) async fn register_database(
     ValidJson(body): ValidJson<RegisterDatabase>,
 ) -> HandlerResult<Database> {
     let database = databases
-        .register(org_id, body.name, body.url, body.schema, body.dialect)
+        .register(None, org_id, body.name, body.url, body.schema, body.dialect)
         .await?;
 
     Ok(Response::Success(StatusCode::CREATED, database))
@@ -203,6 +203,7 @@ pub(crate) async fn update_database(
 ) -> HandlerResult<Database> {
     match databases
         .update(
+            None,
             org_id,
             database_id,
             body.name,

@@ -64,8 +64,10 @@ pub struct View {
     pub updated_at: OffsetDateTime,
 }
 
+/// The `vw_views` columns, exposed for reuse by external query builders.
+#[allow(missing_docs, reason = "Iden variants name the mapped columns")]
 #[derive(Iden)]
-pub(crate) enum Views {
+pub enum Views {
     #[iden = "vw_views"]
     Table,
     OrgId,

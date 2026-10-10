@@ -84,7 +84,7 @@ fn has_sqlstate(err: &sqlx::Error, expected: &str) -> bool {
 
 /// The scope of a database transaction: which RLS session var it applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
+enum Scope {
     /// No vars (`''` sentinel): admin visibility.
     Admin,
     /// `app.organization_id` set; org-level visibility across apps.
@@ -92,11 +92,11 @@ pub enum Scope {
 }
 
 /// RLS session variable carrying the tenant (org) scope.
-pub const ORG_VAR: &str = "app.organization_id";
+const ORG_VAR: &str = "app.organization_id";
 /// RLS session variable carrying the acting user (the audit triggers' input).
-pub const USER_VAR: &str = "app.user_id";
+const USER_VAR: &str = "app.user_id";
 /// The admin sentinel value: no scope (matches the RLS policies' `''` check).
-pub const ADMIN_SCOPE: &str = "";
+const ADMIN_SCOPE: &str = "";
 
 /// Apply the scope's session vars to the transaction — only when the target
 /// differs from what's currently applied, since the session vars are
@@ -150,8 +150,9 @@ pub struct ScopedTx<'c> {
 
 impl<'c> ScopedTx<'c> {
     /// Begin an org-scoped transaction for the given org. The pool owns its
-    /// connections, so the transaction outlives the borrow.
-    pub async fn begin(pool: &PgPool, org: OrgId) -> Result<ScopedTx<'static>> {
+    /// connections, so the transaction outlives the borrow. Private: the
+    /// [`Tx`] guards are the only entry point.
+    async fn begin(pool: &PgPool, org: OrgId) -> Result<ScopedTx<'static>> {
         Ok(ScopedTx {
             tx: pool.begin().await?,
             org,
@@ -162,20 +163,20 @@ impl<'c> ScopedTx<'c> {
     /// Apply the org scope, then expose the held transaction for
     /// scope-agnostic repositories. After an [`Self::as_admin`] dip this
     /// restores the org scope.
-    pub async fn inner(&mut self) -> Result<&mut PgTransaction<'c>> {
+    pub(crate) async fn inner(&mut self) -> Result<&mut PgTransaction<'c>> {
         apply_session_vars(&mut self.tx, &mut self.applied, Scope::Org(self.org)).await?;
         Ok(&mut self.tx)
     }
 
     /// Commit the transaction.
-    pub async fn commit(self) -> Result<()> {
+    pub(crate) async fn commit(self) -> Result<()> {
         self.tx.commit().await?;
         Ok(())
     }
 
     /// The org-scoped view of this transaction — the same transaction, for
     /// handing to an org-only service.
-    pub fn as_org<'a>(&'a mut self) -> OrgTx<'c, 'a> {
+    pub(crate) fn as_org<'a>(&'a mut self) -> OrgTx<'c, 'a> {
         OrgTx {
             inner: OrgRef::Borrowed(self),
         }
@@ -185,17 +186,17 @@ impl<'c> ScopedTx<'c> {
     /// handing to an admin-only service (the secrets store). Admin is a
     /// dead-end scope: an admin view can never convert back to org; the next
     /// org `inner()` on this transaction restores the org scope.
-    pub fn as_admin<'a>(&'a mut self) -> AdminTx<'c, 'a> {
+    pub(crate) fn as_admin<'a>(&'a mut self) -> AdminTx<'c, 'a> {
         AdminTx {
             inner: AdminRef::Borrowed(self),
         }
     }
 }
 
-/// An org-scoped transaction: a full lifecycle (begin, inner, commit) with
-/// **no conversion** — an org transaction can never become admin. Created
-/// fresh by [`OrgTx::begin`] (a legal first begin, since it implies org) or
-/// borrowed from a [`ScopedTx`] via [`ScopedTx::as_org`].
+/// An org-scoped transaction: a full lifecycle (inner, commit) with **no
+/// conversion** — an org transaction can never become admin. Created fresh by
+/// the [`Tx::org`] guard, or borrowed from a [`ScopedTx`] via
+/// [`ScopedTx::as_org`].
 pub struct OrgTx<'c, 'a> {
     inner: OrgRef<'c, 'a>,
 }
@@ -206,13 +207,6 @@ enum OrgRef<'c, 'a> {
 }
 
 impl<'c, 'a> OrgTx<'c, 'a> {
-    /// Begin an org-scoped transaction for the given org.
-    pub async fn begin(pool: &PgPool, org: OrgId) -> Result<OrgTx<'static, 'static>> {
-        Ok(OrgTx {
-            inner: OrgRef::Owned(ScopedTx::begin(pool, org).await?),
-        })
-    }
-
     /// Apply the org scope, then expose the held transaction for
     /// scope-agnostic repositories.
     pub async fn inner(&mut self) -> Result<&mut PgTransaction<'c>> {
@@ -248,11 +242,11 @@ impl<'c, 'a> OrgTx<'c, 'a> {
     }
 }
 
-/// An admin-scoped transaction: a full lifecycle (begin, inner, commit) with
-/// **no conversion** — admin is a dead-end scope and can never upcast to org.
-/// [`AdminTx::begin`] starts its own fresh transaction; the borrowed form
-/// comes from [`ScopedTx::as_admin`], a dip into the admin-only secrets store
-/// from a composite.
+/// An admin-scoped transaction: a full lifecycle (inner, commit) with **no
+/// conversion** — admin is a dead-end scope and can never upcast to org.
+/// Created fresh by the [`Tx::admin`] guard; the borrowed form comes from
+/// [`ScopedTx::as_admin`], a dip into the admin-only secrets store from a
+/// composite.
 pub struct AdminTx<'c, 'a> {
     inner: AdminRef<'c, 'a>,
 }
@@ -271,17 +265,6 @@ struct AdminRaw<'c> {
 }
 
 impl<'c, 'a> AdminTx<'c, 'a> {
-    /// Begin an admin-scoped transaction — its own fresh transaction, never a
-    /// "first begin on a `ScopedTx`".
-    pub async fn begin(pool: &PgPool) -> Result<AdminTx<'static, 'static>> {
-        Ok(AdminTx {
-            inner: AdminRef::Owned(AdminRaw {
-                tx: pool.begin().await?,
-                applied: None,
-            }),
-        })
-    }
-
     /// Apply the admin scope, then expose the held transaction for
     /// scope-agnostic repositories.
     pub async fn inner(&mut self) -> Result<&mut PgTransaction<'c>> {
@@ -398,6 +381,65 @@ impl<'a, 'c, 'b> Tx<'a, AdminTx<'c, 'b>> {
         match self {
             Tx::Provided(tx) => tx.inner().await,
             Tx::Created(tx) => tx.inner().await,
+        }
+    }
+
+    /// Commit the transaction — only when this call created it.
+    pub async fn commit(self) -> Result<()> {
+        match self {
+            Tx::Provided(_) => Ok(()),
+            Tx::Created(tx) => tx.commit().await,
+        }
+    }
+}
+
+impl<'a, 'c> Tx<'a, ScopedTx<'c>> {
+    /// Materialize an optional composite transaction: the caller's when
+    /// provided, otherwise a new org-born one begun from the pool.
+    pub async fn scoped(
+        pool: &PgPool,
+        org: OrgId,
+        provided: Option<&'a mut ScopedTx<'c>>,
+    ) -> Result<Self> {
+        match provided {
+            Some(tx) => Ok(Tx::Provided(tx)),
+            None => Ok(Tx::Created(ScopedTx::begin(pool, org).await?)),
+        }
+    }
+
+    /// Apply the org scope, then expose the held transaction for
+    /// scope-agnostic repositories.
+    pub async fn inner(&mut self) -> Result<&mut PgTransaction<'c>> {
+        match self {
+            Tx::Provided(tx) => tx.inner().await,
+            Tx::Created(tx) => tx.inner().await,
+        }
+    }
+
+    /// The held composite transaction, for handing to a service that reads org
+    /// rows *and* dips into admin scope.
+    pub fn as_scoped(&mut self) -> &mut ScopedTx<'c> {
+        match self {
+            Tx::Provided(tx) => tx,
+            Tx::Created(tx) => tx,
+        }
+    }
+
+    /// The org view of the held transaction, for handing to an org-only
+    /// service.
+    pub fn as_org(&mut self) -> OrgTx<'c, '_> {
+        match self {
+            Tx::Provided(tx) => tx.as_org(),
+            Tx::Created(tx) => tx.as_org(),
+        }
+    }
+
+    /// The admin view of the held transaction, for handing to an admin-only
+    /// service (the secrets store) — a dip on the same transaction.
+    pub fn as_admin(&mut self) -> AdminTx<'c, '_> {
+        match self {
+            Tx::Provided(tx) => tx.as_admin(),
+            Tx::Created(tx) => tx.as_admin(),
         }
     }
 

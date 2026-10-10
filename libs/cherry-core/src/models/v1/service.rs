@@ -32,7 +32,7 @@ pub struct ModelsService {
 impl ModelsService {
     /// Build the service over its repository (which owns the pool) and the
     /// secrets service (the encryption owner).
-    pub fn new(repository: ModelsRepository, secrets: Arc<SecretsService>) -> Arc<Self> {
+    pub(crate) fn new(repository: ModelsRepository, secrets: Arc<SecretsService>) -> Arc<Self> {
         Arc::new(Self {
             repository,
             secrets,
@@ -54,13 +54,13 @@ impl ModelsService {
         model.id = id;
 
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let raw = tx.inner().await?;
+        let raw_tx = tx.inner().await?;
 
-        self.repository.upsert(raw, org_id, &model).await?;
+        self.repository.upsert(raw_tx, org_id, &model).await?;
 
         let model = self
             .repository
-            .find_by_id(raw, org_id, id)
+            .find_by_id(raw_tx, org_id, id)
             .await?
             .ok_or(sqlx::Error::RowNotFound)?;
 
@@ -73,15 +73,16 @@ impl ModelsService {
     /// and the model row written to reference it.
     pub async fn create(
         &self,
+        tx: Option<&mut ScopedTx<'_>>,
         org_id: OrgId,
         model: ModelName,
         url: OpenAiUrl,
         api_key: SecretValue,
     ) -> Result<Model, ModelsError> {
-        let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
 
         let secret_id = {
-            let mut admin = scoped.as_admin();
+            let mut admin = tx.as_admin();
 
             let name: SecretName = API_KEY_NAME
                 .try_into()
@@ -96,16 +97,16 @@ impl ModelsService {
         let id = model.id;
 
         self.repository
-            .upsert(scoped.inner().await?, org_id, &model)
+            .upsert(tx.inner().await?, org_id, &model)
             .await?;
 
         let model = self
             .repository
-            .find_by_id(scoped.inner().await?, org_id, id)
+            .find_by_id(tx.inner().await?, org_id, id)
             .await?
             .ok_or(sqlx::Error::RowNotFound)?;
 
-        scoped.commit().await?;
+        tx.commit().await?;
 
         Ok(model)
     }
@@ -149,22 +150,23 @@ impl ModelsService {
     /// secret (so any app binding stays stable). A missing model is `NotFound`.
     pub async fn update(
         &self,
+        tx: Option<&mut ScopedTx<'_>>,
         org_id: OrgId,
         model_id: ModelId,
         model: Option<ModelName>,
         url: Option<OpenAiUrl>,
         api_key: Option<SecretValue>,
     ) -> Result<Model, ModelsError> {
-        let mut scoped = ScopedTx::begin(self.repository.pool(), org_id).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
 
         let existing = self
             .repository
-            .find_by_id(scoped.inner().await?, org_id, model_id)
+            .find_by_id(tx.inner().await?, org_id, model_id)
             .await?
             .ok_or(ModelsError::NotFound)?;
 
         if let Some(api_key) = api_key {
-            let mut admin = scoped.as_admin();
+            let mut admin = tx.as_admin();
 
             self.secrets
                 .update_value(Some(&mut admin), existing.open_ai_key, api_key)
@@ -182,16 +184,16 @@ impl ModelsService {
         };
 
         self.repository
-            .upsert(scoped.inner().await?, org_id, &updated)
+            .upsert(tx.inner().await?, org_id, &updated)
             .await?;
 
         let model = self
             .repository
-            .find_by_id(scoped.inner().await?, org_id, model_id)
+            .find_by_id(tx.inner().await?, org_id, model_id)
             .await?
             .ok_or(sqlx::Error::RowNotFound)?;
 
-        scoped.commit().await?;
+        tx.commit().await?;
 
         Ok(model)
     }
@@ -223,18 +225,18 @@ impl ModelsService {
     /// engine's provider call.
     pub async fn ai_config(
         &self,
-        scoped: &mut ScopedTx<'_>,
+        tx: &mut ScopedTx<'_>,
         org_id: OrgId,
         model_id: ModelId,
     ) -> Result<AiConfig, ModelsError> {
         let model = self
             .repository
-            .find_by_id(scoped.inner().await?, org_id, model_id)
+            .find_by_id(tx.inner().await?, org_id, model_id)
             .await?
             .ok_or(ModelsError::NotFound)?;
 
         let secret = {
-            let mut admin = scoped.as_admin();
+            let mut admin = tx.as_admin();
 
             self.secrets
                 .decrypt_by_id(Some(&mut admin), model.open_ai_key)

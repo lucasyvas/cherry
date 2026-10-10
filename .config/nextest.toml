@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Both integration suites are safe to run in parallel: cherry-core tests each
+# roll back their own transaction, and cherry-server e2e tests each mint their
+# own organization and tombstone it on drop.
+[profile.default]
+# A flaky failure must surface, not be papered over, and the whole run should
+# report every failure.
+retries = 0
+fail-fast = false

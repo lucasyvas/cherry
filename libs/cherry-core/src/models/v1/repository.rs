@@ -26,7 +26,7 @@ pub struct ModelsRepository {
 
 impl ModelsRepository {
     /// Connect the repository to the app database.
-    pub fn new(pool: PgPool) -> Self {
+    pub(crate) fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 

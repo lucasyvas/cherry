@@ -34,3 +34,9 @@ tracing-subscriber.workspace = true
 utoipa = { workspace = true, optional = true }
 utoipa-scalar = { workspace = true, optional = true }
 uuid = { workspace = true, features = ["v7"] }
+
+[dev-dependencies]
+base64.workspace = true
+sea-query = { workspace = true, features = ["backend-postgres", "with-uuid"] }
+sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "with-uuid"] }
+tower = { workspace = true, features = ["util"] }

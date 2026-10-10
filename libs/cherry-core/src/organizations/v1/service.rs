@@ -20,7 +20,7 @@ pub struct OrganizationsService {
 
 impl OrganizationsService {
     /// Build the service over its repository.
-    pub fn new(repository: OrganizationsRepository) -> Arc<Self> {
+    pub(crate) fn new(repository: OrganizationsRepository) -> Arc<Self> {
         Arc::new(Self { repository })
     }
 
@@ -84,11 +84,11 @@ impl OrganizationsService {
         name: Name,
     ) -> Result<Organization, OrganizationsError> {
         let mut tx = Tx::org(self.repository.pool(), organization_id, tx).await?;
-        let raw = tx.inner().await?;
+        let raw_tx = tx.inner().await?;
 
         let existing = self
             .repository
-            .find_by_id(raw, organization_id)
+            .find_by_id(raw_tx, organization_id)
             .await?
             .ok_or(OrganizationsError::NotFound)?;
 
@@ -99,7 +99,7 @@ impl OrganizationsService {
             updated_at: existing.updated_at,
         };
 
-        let organization = self.repository.update(raw, &organization).await?;
+        let organization = self.repository.update(raw_tx, &organization).await?;
 
         tx.commit().await?;
 

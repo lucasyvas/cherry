@@ -29,7 +29,7 @@ pub struct ViewsService {
 impl ViewsService {
     /// Build the service over its repository and the databases and apps
     /// services.
-    pub fn new(
+    pub(crate) fn new(
         repository: ViewsRepository,
         databases: Arc<DatabasesService>,
         apps: Arc<AppsService>,
@@ -209,10 +209,10 @@ impl ViewsService {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 
         let existing = {
-            let raw = tx.inner().await?;
+            let raw_tx = tx.inner().await?;
 
             self.repository
-                .find_by_id(raw, app_id, view_id)
+                .find_by_id(raw_tx, app_id, view_id)
                 .await?
                 .ok_or(ViewsError::NotFound)?
         };

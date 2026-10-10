@@ -27,7 +27,7 @@ pub struct SecretsService {
 impl SecretsService {
     /// Build the service over its repository (which owns the pool and the
     /// encryption key).
-    pub fn new(repository: SecretsRepository) -> Arc<Self> {
+    pub(crate) fn new(repository: SecretsRepository) -> Arc<Self> {
         Arc::new(Self { repository })
     }
 

@@ -25,7 +25,7 @@ pub struct AppsService {
 
 impl AppsService {
     /// Build the service over its repository.
-    pub fn new(repository: AppsRepository) -> Arc<Self> {
+    pub(crate) fn new(repository: AppsRepository) -> Arc<Self> {
         Arc::new(Self { repository })
     }
 
@@ -97,11 +97,11 @@ impl AppsService {
         model_id: Option<ModelId>,
     ) -> Result<App, AppsError> {
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
-        let raw = tx.inner().await?;
+        let raw_tx = tx.inner().await?;
 
         let existing = self
             .repository
-            .find_by_id(raw, app_id)
+            .find_by_id(raw_tx, app_id)
             .await?
             .ok_or(AppsError::AppNotFound(app_id))?;
 
@@ -115,7 +115,7 @@ impl AppsService {
             updated_at: existing.updated_at,
         };
 
-        let app = self.repository.update(raw, &app).await?;
+        let app = self.repository.update(raw_tx, &app).await?;
 
         tx.commit().await?;
 

@@ -43,7 +43,7 @@ pub use components::{
 
 pub use config::{AdminSettings, Settings};
 pub use databases::{Database, DatabaseId, DatabasesError};
-pub use db::{AdminTx, OrgId, OrgTx, Scope, ScopedTx};
+pub use db::{AdminTx, OrgId, OrgTx, ScopedTx};
 pub use models::{Model, ModelId, ModelName, ModelsError, OpenAiUrl};
 pub use organizations::{Organization, OrganizationsError};
 pub use pagination::{Cursor, CursorError, Keyset, Page, Pagination};

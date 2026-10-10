@@ -65,7 +65,7 @@ pub struct UpdateModel {
     /// The new OpenAI-compatible endpoint base URL.
     pub open_ai_url: Option<OpenAiUrl>,
     /// The new provider API key (stored encrypted; never returned).
-    #[serde(deserialize_with = "optional_api_key")]
+    #[serde(default, deserialize_with = "optional_api_key")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, write_only = true))]
     pub api_key: Option<SecretValue>,
 }
@@ -116,7 +116,7 @@ pub(crate) async fn create_model(
     ValidJson(body): ValidJson<ModelPayload>,
 ) -> HandlerResult<Model> {
     let model = models
-        .create(org_id, body.model, body.open_ai_url, body.api_key)
+        .create(None, org_id, body.model, body.open_ai_url, body.api_key)
         .await?;
 
     Ok(Response::Success(StatusCode::CREATED, model))
@@ -209,7 +209,14 @@ pub(crate) async fn update_model(
     ValidJson(body): ValidJson<UpdateModel>,
 ) -> HandlerResult<Model> {
     match models
-        .update(org_id, model_id, body.model, body.open_ai_url, body.api_key)
+        .update(
+            None,
+            org_id,
+            model_id,
+            body.model,
+            body.open_ai_url,
+            body.api_key,
+        )
         .await
     {
         Ok(model) => Ok(Response::Success(StatusCode::OK, model)),

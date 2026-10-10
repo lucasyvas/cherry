@@ -61,8 +61,10 @@ impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for Secret {
     }
 }
 
+/// The `vw_secrets` columns, exposed for reuse by external query builders.
+#[allow(missing_docs, reason = "Iden variants name the mapped columns")]
 #[derive(Iden)]
-pub(crate) enum Secrets {
+pub enum Secrets {
     #[iden = "vw_secrets"]
     Table,
     Id,
