@@ -20,6 +20,6 @@
     "CHERRY_IN_CONTAINER": "1",
     "CHERRY_HOST": "0.0.0.0",
     "CHERRY_PG_HOST": "cherry-pg",
-    "CHERRY_PLAYGROUND_DATABASE_URL": "postgres://postgres:postgres@cherry-playground-pg:5432/cherry_playground"
+    "CHERRY_DOCS_DATABASE_URL": "postgres://postgres:postgres@cherry-docs-pg:5432/cherry_docs"
   }
 }

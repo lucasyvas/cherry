@@ -5,7 +5,7 @@ $schema: https://moonrepo.dev/schemas/project.json
 
 tasks:
   check:
-    command: pnpm run check
+    command: pnpm exec tsc -p tsconfig.json --pretty false
     inputs:
       - src/**
       - tsconfig.json

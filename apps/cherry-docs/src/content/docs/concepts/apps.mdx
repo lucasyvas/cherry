@@ -1,0 +1,20 @@
+---
+title: Apps
+description: A named workspace that binds a catalogue (and optionally a model).
+---
+
+An **app** is a named workspace for one product surface. It is **born bound to a
+catalogue**, so every view inside it inherits that catalogue's component contract. Creating
+an app requires a name and a catalogue.
+
+An app may also be bound to a **model**, which is the provider used to compile its views;
+binding a model is a later update.
+
+## Views live under an app
+
+Views are addressed through their app and inherit its catalogue. An app is the unit you
+embed: point a client at the app and it can open, render, and filter any of that app's saved
+views — see [Embed the SDK](/guides/embed-the-sdk/).
+
+An app can be deleted only once it has no views. See the [HTTP API](/http-api/) for the
+shared conventions, and the server's OpenAPI reference for the request shapes and routes.

@@ -1,0 +1,116 @@
+/**
+ * SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+import { defineConfig } from 'astro/config';
+import react from '@astrojs/react';
+import starlight from '@astrojs/starlight';
+import tailwindcss from '@tailwindcss/vite';
+
+export default defineConfig({
+  server: { host: true, port: 5173 },
+  vite: {
+    plugins: [tailwindcss()],
+    optimizeDeps: {
+      include: [
+        '@base-ui/react/button',
+        '@base-ui/react/input',
+        'class-variance-authority',
+        'cn',
+      ],
+    },
+    server: {
+      watch: {
+        ignored: ['**/.astro/**'],
+      },
+      proxy: {
+        '/v1': {
+          target: 'http://127.0.0.1:3000',
+          changeOrigin: true,
+        },
+        '/api/docs': {
+          target: 'http://127.0.0.1:3000',
+          changeOrigin: true,
+        },
+        '/api': {
+          target: 'http://127.0.0.1:3000',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/api/, ''),
+        },
+      },
+    },
+  },
+  integrations: [
+    starlight({
+      title: 'Cherry',
+      description:
+        'Cherry is a server-driven UI (SDUI) compiler: turn an intent into a validated, self-hosted interface built from your own data.',
+      customCss: ['./src/styles/global.css'],
+      components: {
+        Header: './src/components/Header.astro',
+      },
+      editLink: {
+        baseUrl: 'https://github.com/lucasyvas/cherry/edit/main/apps/cherry-docs/',
+      },
+      social: [
+        {
+          icon: 'github',
+          label: 'GitHub',
+          href: 'https://github.com/lucasyvas/cherry',
+        },
+      ],
+      head: [
+        {
+          tag: 'link',
+          attrs: { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+        },
+      ],
+      sidebar: [
+        { label: 'Getting started', link: '/getting-started/' },
+        { label: 'Playground', link: '/playground/' },
+        {
+          label: 'Concepts',
+          items: [
+            { label: 'Organizations & tenancy', link: '/concepts/organizations/' },
+            { label: 'Databases', link: '/concepts/databases/' },
+            { label: 'Catalogues & components', link: '/concepts/catalogues/' },
+            { label: 'The SDUI schema', link: '/concepts/sdui-schema/' },
+            { label: 'Apps', link: '/concepts/apps/' },
+            { label: 'Models', link: '/concepts/models/' },
+            { label: 'Views & rendering', link: '/concepts/views/' },
+          ],
+        },
+        {
+          label: 'Guides',
+          items: [
+            { label: 'Render your first view', link: '/guides/render-your-first-view/' },
+            { label: 'Connect a database', link: '/guides/connect-a-database/' },
+            { label: 'Author a catalogue', link: '/guides/author-a-catalogue/' },
+            { label: 'Embed the SDK', link: '/guides/embed-the-sdk/' },
+          ],
+        },
+        {
+          label: 'HTTP API',
+          items: [{ label: 'Overview', link: '/http-api/' }],
+        },
+        {
+          label: 'Client SDK',
+          items: [
+            { label: 'JavaScript', link: '/sdk/javascript/' },
+            { label: 'React', link: '/sdk/react/' },
+          ],
+        },
+        {
+          label: 'Operations',
+          items: [
+            { label: 'Configuration', link: '/operations/configuration/' },
+            { label: 'Migrations', link: '/operations/migrations-and-seeding/' },
+          ],
+        },
+        { label: 'Troubleshooting', link: '/troubleshooting/' },
+      ],
+    }),
+    react(),
+  ],
+});

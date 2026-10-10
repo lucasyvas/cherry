@@ -4,6 +4,7 @@ dist/
 .build/
 *.tsbuildinfo
 libs/cherry-sdk/pkg/
+.astro/
 
 # Dependencies
 node_modules/

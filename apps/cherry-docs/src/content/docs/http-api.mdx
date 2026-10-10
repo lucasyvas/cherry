@@ -1,0 +1,57 @@
+---
+title: HTTP API
+description: The conventions shared by every v1 route.
+---
+
+Every route is described by the [OpenAPI reference](/openapi/) published by the running
+server. This page covers the conventions shared by all of them.
+
+The API is rooted at `/v1`, and every tenant-scoped route takes an `X-Organization-Id` header
+(a UUID v7); organizations routes are the exception.
+
+## Envelope
+
+Responses are wrapped uniformly:
+
+```json
+{ "data": { } }
+```
+
+Lists add `meta`, and take keyset pagination:
+
+```json
+{ "data": [ ], "meta": { "next_cursor": "…" } }
+```
+
+- Query with `?limit=&after=`; the default page size is 25 and the maximum is 100.
+- `next_cursor` is `null` on the last page. Cursors are opaque and bound to the listing that
+  minted them.
+
+Errors use the same shape:
+
+```json
+{ "error": { "message": "a static message", "context": { "id": "…" } } }
+```
+
+The `message` is always a static string; machine-readable detail lives in `context`.
+
+## Request bodies
+
+`PATCH` accepts a partial object; an omitted field leaves that field unchanged. Unknown fields
+are rejected.
+
+## Status codes
+
+| Status | Meaning |
+| --- | --- |
+| `202` | A render was accepted and runs in the background. |
+| `400` | Malformed input, unknown dialect, invalid catalogue, or a missing referenced row in a body. |
+| `404` | An absent resource, or a versioned layout that does not exist. |
+| `409` | A conflict: duplicate name, a live dependent, a pinned catalogue version, or deleting a catalogue's last version. |
+| `500` | A stored layout that cannot be run or parsed against its pinned catalogue, or an unexpected failure (logged). |
+
+## Transport
+
+- Cross-origin requests are allowed, and trailing slashes are normalized.
+- A request id is honored from `x-request-id` when supplied, and echoed back.
+- Query strings, request bodies, and headers are never logged.

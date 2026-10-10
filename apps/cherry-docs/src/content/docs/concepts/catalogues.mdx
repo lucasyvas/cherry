@@ -1,0 +1,47 @@
+---
+title: Catalogues & components
+description: The versioned, typed set of components a model is allowed to emit.
+---
+
+A **catalogue** is the contract between you and the model: the complete, typed set of
+components your renderer understands. The model may only compose layouts from these
+components, so it can never emit an interface you did not ship.
+
+Every catalogue is **versioned**. Versions are append-only snapshots; each view is validated
+against a specific version and stays **pinned** to it.
+
+## The document
+
+A catalogue is a versioned JSON document:
+
+```json
+{
+  "schemaVersion": "1",
+  "components": {
+    "card": {
+      "description": "A titled container.",
+      "props": {
+        "heading": { "description": "The heading.", "required": true, "type": "node" },
+        "size": { "description": "Spacing.", "type": { "type": "enum", "values": ["sm", "default"] } }
+      }
+    },
+    "table": { "description": "A data table." }
+  }
+}
+```
+
+- `schemaVersion` selects the contract (`"1"` today). Unknown versions are rejected.
+- `components` maps a **slug** to its definition. One slug per renderable export — e.g.
+  `card_header`, `table_row` — plus Cherry-native `screen`, `grid`, and `filter`.
+- Each component lists named **props**, each with a description, a `type`, and an optional
+  `required` flag; a component may also declare the view **`params`** it supports.
+- Every layout is type-checked against this document, so an undeclared component, prop, or a
+  type mismatch never reaches a client.
+
+The catalogue *is* the type system for the layout tree. [The SDUI
+schema](/concepts/sdui-schema/) covers the other half — nodes, prop types, stores, and how
+components compose.
+
+A catalogue must always keep **at least one version**; the last version, or a version that is
+pinned by a view, cannot be removed. See the [HTTP API](/http-api/) for the shared
+conventions, and the server's OpenAPI reference for the routes.

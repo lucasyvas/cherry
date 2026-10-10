@@ -15,16 +15,16 @@ services:
     networks:
       - cherry
 
-  cherry-playground-pg:
+  cherry-docs-pg:
     image: postgres:18-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: cherry_playground
+      POSTGRES_DB: cherry_docs
     ports:
       - "5433:5432"
     volumes:
-      - cherry-playground-pg-data:/var/lib/postgresql
+      - cherry-docs-pg-data:/var/lib/postgresql
     networks:
       - cherry
 
@@ -34,4 +34,4 @@ networks:
 
 volumes:
   cherry-pg-data:
-  cherry-playground-pg-data:
+  cherry-docs-pg-data:

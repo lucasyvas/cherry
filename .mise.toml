@@ -17,7 +17,6 @@ lefthook = "latest"
 package_manager = "pnpm"
 
 [env]
-CHERRY_ENV = "development"
 SPDX_HOLDER = "Lucas Vasilakopoulos"
 SPDX_YEAR = "2026"
 
@@ -173,17 +172,17 @@ run = "moon run cherry-sdk-react:clean"
 description = "Clean cherry-server build artifacts"
 run = "moon run cherry-server:clean"
 
-[tasks."cherry-playground:clean"]
-description = "Clean cherry-playground build artifacts"
-run = "moon run cherry-playground:clean"
+[tasks."cherry-docs:clean"]
+description = "Clean cherry-docs build artifacts"
+run = "moon run cherry-docs:clean"
 
 [tasks."clean:projects"]
 description = "Clean every project's build artifacts"
 run = "moon run :clean"
 
 [tasks."clean:all"]
-description = "Remove all gitignored build output (keeps .env and .tmp)"
-run = "git clean -Xdf -e '!.env' -e '!.tmp'"
+description = "Remove all gitignored build output (keeps .env)"
+run = "git clean -Xdf -e '!.env'"
 
 [tasks."license:stamp"]
 description = "Write the SPDX header into the given files (used by the pre-commit hook)"
@@ -218,10 +217,10 @@ description = "Run the API server"
 depends = ["db:up"]
 run = "mise run dev:exec 'moon run cherry-server:dev'"
 
-[tasks."cherry-playground:dev"]
-description = "Run the playground UI"
+[tasks."cherry-docs:dev"]
+description = "Run the docs site"
 depends = ["db:up"]
-run = "mise run dev:exec 'moon run cherry-playground:dev'"
+run = "mise run dev:exec 'moon run cherry-docs:dev'"
 
 [tasks."db:up"]
 description = "Start the compose datastores"
@@ -229,9 +228,9 @@ depends = ["docker:network"]
 run = "docker compose up -d --wait"
 
 [tasks."db:seed"]
-description = "Migrate and seed every datastore (tenant zero + playground)"
+description = "Migrate and seed every datastore (tenant zero + docs demo)"
 depends = ["db:up"]
-run = "mise run dev:exec 'moon run cherry-core:seed cherry-playground:register-datasource cherry-playground:load-data'"
+run = "mise run dev:exec 'moon run cherry-core:seed cherry-docs:register-datasource cherry-docs:load-data'"
 
 [tasks."db:down"]
 description = "Stop the compose datastores"
@@ -241,7 +240,7 @@ run = "docker compose stop"
 [tasks."db:reset"]
 description = "Destroy the compose datastores and their volumes (run db:up or stack:init to recreate)"
 depends = ["check:docker"]
-run = "docker compose down --volumes"
+run = "docker compose down --volumes --remove-orphans"
 
 [tasks."dev:up"]
 description = "Build and start the devcontainer and datastores (host only)"

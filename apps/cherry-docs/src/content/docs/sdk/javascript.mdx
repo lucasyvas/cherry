@@ -1,0 +1,41 @@
+---
+title: JavaScript SDK
+description: The framework-agnostic JavaScript client for Cherry.
+---
+
+`cherry-sdk-js` is the framework-agnostic TypeScript client for Cherry. It provides the
+render-plan types, the `CherryStore` scope runtime, and the HTTP client.
+
+## Create a client
+
+```ts
+import { createCherryClient } from 'cherry-sdk-js';
+
+const client = createCherryClient({
+  organizationId: '<organization-id>',
+  appId: '<app-id>',
+  database: '<database-name>',
+  baseUrl: '/api', // optional; defaults to `/api`
+});
+```
+
+## Compile and load
+
+```ts
+// Ad-hoc generation; `onViewCreated` receives the minted view id.
+const generated = await client.loadLayout('list my recent orders', {
+  onViewCreated: (id) => console.log(id),
+});
+
+// Open a saved view (optionally binding query parameters).
+const saved = await client.loadView('<view-id>', { country: 'United States' });
+```
+
+Both resolve to a `PlanNode` — the parsed SDUI tree you hand to a renderer.
+
+## The store
+
+`CherryStore` is the scope runtime behind interactivity. The reserved `CherryStore` node
+declares a scope whose props are its keys; nested stores inherit their parent. A node's
+`bind` maps a prop to a key, and the binder resolves it — component authors never see the
+key.

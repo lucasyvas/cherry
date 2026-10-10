@@ -1,0 +1,21 @@
+---
+title: Migrations
+description: Advance the database schema with the server CLI.
+---
+
+Cherry applies its schema migrations through the server CLI, so the database always matches
+the running version.
+
+```sh
+cherry-server migrate
+```
+
+Migrations run with the administrative credentials. The command also supports `info`, `down`,
+`--target-version`, and `--dry-run`:
+
+```sh
+cherry-server migrate info
+cherry-server migrate down --target-version <version>
+```
+
+Cherry ships no business data. Create organizations, catalogues, and apps through the API.

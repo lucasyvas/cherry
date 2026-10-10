@@ -1,0 +1,58 @@
+---
+title: Getting started
+description: Launch Cherry, migrate the database, and make your first request.
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Cherry is a self-hosted service: one server and a client SDK.
+
+## 1. Configure
+
+Cherry is configured through the environment. To launch the server you need:
+
+- `CHERRY_PG_HOST`, `CHERRY_PG_PORT`, `CHERRY_PG_DATABASE`, `CHERRY_PG_USERNAME`,
+  `CHERRY_PG_PASSWORD` — the Postgres database and application role.
+- `CHERRY_ENCRYPTION_KEY` — a stable key used to encrypt secrets at rest.
+- `CHERRY_AI_BASE_URL`, `CHERRY_AI_MODEL`, `CHERRY_AI_API_KEY` — the OpenAI-compatible
+  provider used to compile views.
+- `CHERRY_HOST`, `CHERRY_PORT` — the HTTP bind address.
+
+Migrating the database additionally needs the administrative credentials
+`CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
+
+## 2. Create the schema
+
+```sh
+cherry-server migrate
+```
+
+## 3. Run the server
+
+```sh
+cherry-server
+```
+
+The API binds `127.0.0.1:3000` by default.
+
+## 4. Make your first request
+
+Organization routes take no tenant header:
+
+```sh
+curl -sS -X POST http://127.0.0.1:3000/v1/organizations \
+  -H 'content-type: application/json' \
+  -d '{"name": "Acme"}'
+```
+
+The response includes the new organization id. Send it as `X-Organization-Id` on every
+tenant-scoped request.
+
+## Where to go next
+
+<CardGrid>
+  <LinkCard title="Concepts" href="/concepts/organizations/" description="The mental model behind organizations, catalogues, apps, and views." />
+  <LinkCard title="Render your first view" href="/guides/render-your-first-view/" description="Drive the compile → render → read loop over HTTP." />
+  <LinkCard title="Embed the SDK" href="/guides/embed-the-sdk/" description="Render Cherry plans in your own React app." />
+  <LinkCard title="HTTP API" href="/http-api/" description="Envelope, pagination, and the shared conventions." />
+</CardGrid>

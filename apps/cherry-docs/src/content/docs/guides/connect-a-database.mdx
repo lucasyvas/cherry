@@ -1,0 +1,42 @@
+---
+title: Connect a database
+description: Register a read-only Postgres connection and point a view at it.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+Cherry introspects whichever database you register, so the first step to using your own data
+is a connection.
+
+<Steps>
+
+1. **Create a read-only role** in the target Postgres instance. Cherry only ever reads, but a
+   least-privilege role keeps it that way.
+
+2. **Register the database** for your organization:
+
+   ```sh
+   curl -sS -X POST http://127.0.0.1:3000/v1/databases \
+     -H "X-Organization-Id: $ORG" \
+     -H 'content-type: application/json' \
+     -d '{
+       "name": "warehouse",
+       "url": "postgres://readonly:…@db.internal:5432/analytics",
+       "schema": "public",
+       "dialect": "POSTGRES"
+     }'
+   ```
+
+3. **Reference it from a view** by its `name` (or id) as the `database` field.
+
+</Steps>
+
+<Aside type="caution">
+The connection URL is stored encrypted at rest and is never returned over the API. Keep
+`CHERRY_ENCRYPTION_KEY` stable; rotating it later invalidates stored secrets.
+</Aside>
+
+## What the agent can do
+
+To build a layout, the engine introspects your schema, composes a query from the view's
+catalogue, and runs a single read-only query. The database is never written to.

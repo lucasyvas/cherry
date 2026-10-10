@@ -10,22 +10,38 @@ tasks:
       cache: false
 
   check:
-    command: pnpm run check
+    command: pnpm exec astro check
     inputs:
       - src/**
-      - tsconfig*.json
+      - astro.config.mjs
+      - tsconfig.json
       - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-react:check
       - cherry-ui:check
+    options:
+      envFile: true
 
   build:
-    command: pnpm run build
+    command: pnpm exec astro build
     inputs:
       - src/**
-      - tsconfig*.json
-      - vite.config.ts
+      - astro.config.mjs
+      - tsconfig.json
       - '@group(pnpm-manifest)'
+    deps:
+      - cherry-sdk-react:check
+      - cherry-ui:check
+    options:
+      envFile: true
+
+  dev:
+    command: pnpm exec astro dev
+    options:
+      cache: false
+      persistent: true
+      runInCI: false
+      envFile: true
     deps:
       - cherry-sdk-react:check
       - cherry-ui:check
@@ -36,9 +52,9 @@ tasks:
     script: >-
       docker compose exec -T cherry-pg
       psql -U postgres -d cherry
-      -v url="$CHERRY_PLAYGROUND_DATABASE_URL"
+      -v url="$CHERRY_DOCS_DATABASE_URL"
       -v key="$CHERRY_ENCRYPTION_KEY"
-      < apps/cherry-playground/fixtures/datasource.sql
+      < apps/cherry-docs/fixtures/datasource.sql
     options:
       cache: false
       envFile: true
@@ -46,24 +62,14 @@ tasks:
 
   load-data:
     script: >-
-      docker compose exec -T cherry-playground-pg
-      psql -U postgres -d cherry_playground
-      < apps/cherry-playground/fixtures/data.sql
+      docker compose exec -T cherry-docs-pg
+      psql -U postgres -d cherry_docs
+      < apps/cherry-docs/fixtures/data.sql
     options:
       cache: false
       runFromWorkspaceRoot: true
 
-  dev:
-    command: pnpm run dev
-    options:
-      cache: false
-      persistent: true
-      runInCI: false
-    deps:
-      - cherry-sdk-react:check
-      - cherry-ui:check
-
   clean:
-    script: rm -rf dist *.tsbuildinfo
+    script: rm -rf dist .astro *.tsbuildinfo
     options:
       cache: false

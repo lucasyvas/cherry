@@ -10,10 +10,8 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
-    "./styles.css": "./src/styles.css"
-  },
-  "scripts": {
-    "check": "tsc -p tsconfig.json --pretty false"
+    "./styles.css": "./src/styles.css",
+    "./tokens.css": "./src/tokens.css"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",

@@ -1,0 +1,93 @@
+---
+title: Author a catalogue
+description: Declare the components a model is allowed to emit, as a versioned document.
+---
+
+A catalogue is the allow-list of components your renderer understands — and the type system
+for every layout. If a component, prop, or binding is not declared here, the model cannot use
+it. Read [The SDUI schema](/concepts/sdui-schema/) first for how nodes compose; this guide is
+about writing the document and shipping it.
+
+## Write the document
+
+```json
+{
+  "schemaVersion": "1",
+  "components": {
+    "screen": {
+      "description": "The root of a layout.",
+      "props": { "title": { "description": "Heading text.", "type": "string" } }
+    },
+    "card": {
+      "description": "A titled container for one block of content.",
+      "props": {
+        "heading": { "description": "The card's heading.", "required": true, "type": "node" }
+      }
+    },
+    "table": {
+      "description": "A data table built from rows.",
+      "props": {
+        "rows": {
+          "description": "The table's rows.",
+          "type": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "fields": {
+                "label": { "description": "Cell label.", "required": true, "type": "string" },
+                "value": { "description": "Cell value.", "type": "number" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "filter": {
+      "description": "Reloads the view with a query parameter.",
+      "props": {
+        "param": { "description": "Parameter name.", "required": true, "type": "string" }
+      },
+      "params": {
+        "search": { "description": "Text to search for.", "type": "string", "default": "" }
+      }
+    }
+  }
+}
+```
+
+Guidelines:
+
+- **One slug per renderable export.** A small, composable set beats a large one; the model
+  composes primitives. A `card` / `card_header` / `card_title` trio composes better than one
+  do-everything card.
+- **Decide `children` vs `node` props.** Containers take positional `children`; a named
+  singular slot is a `node`-typed prop — see [The SDUI schema](/concepts/sdui-schema/).
+- **Describe and require props.** The model discovers components through their descriptions,
+  so prose is the interface. Mark a prop `required` when a layout makes no sense without it.
+- **Declare view parameters.** If a component introduces a query parameter, expose it under
+  `params` so a `filter` node can select it with its `param` prop.
+
+## Register and evolve
+
+Create the catalogue with its first version:
+
+```sh
+curl -sS -X POST http://127.0.0.1:3000/v1/components \
+  -H "X-Organization-Id: $ORG" \
+  -H 'content-type: application/json' \
+  -d '{"name": "storefront", "catalogue": { "schemaVersion": "1", "components": { "screen": { "description": "The root of a layout." } } }}'
+```
+
+Append a new version as your design system evolves:
+
+```sh
+curl -sS -X POST http://127.0.0.1:3000/v1/components/$COMPONENTS_ID/versions \
+  -H "X-Organization-Id: $ORG" \
+  -H 'content-type: application/json' \
+  -d '{ "catalogue": { "schemaVersion": "1", "components": { "screen": { "description": "The root of a layout." }, "text": { "description": "A paragraph.", "props": { "text": { "required": true, "type": "string" } } } } } }'
+```
+
+:::note
+Versions are append-only and views stay **pinned** to the version they were validated
+against, so shipping a new version never breaks an existing view.
+:::

@@ -1,0 +1,68 @@
+---
+title: Cherry
+description: A server-driven UI compiler for self-hosted, multi-tenant B2B software.
+template: splash
+hero:
+  tagline: Turn an intent into a validated interface — compiled from your own database, reconstructed on every read.
+  image:
+    html: '<img src="/favicon.svg" alt="" width="240" height="240" style="width:100%;height:auto" />'
+  actions:
+    - text: Get started
+      link: /getting-started/
+      icon: right-arrow
+    - text: Open the playground
+      link: /playground/
+      variant: minimal
+      icon: laptop
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Cherry is an **open, self-hostable server-driven UI (SDUI) compiler**. A model turns a
+natural-language intent into a typed layout by querying your database through tools — and
+the layout is **reconstructed on read from a read-only query**, never stored as a frozen
+document. You keep the data, the schema, and the rendering.
+
+<CardGrid>
+  <Card title="Self-hosted & multi-tenant" icon="laptop">
+    Each organization's data is isolated, and every request is contained to one
+    organization. There is no SaaS in the middle.
+  </Card>
+  <Card title="Validated, not generated" icon="approve-check">
+    Layouts are type-checked against a versioned **catalogue** of components, so a model
+    cannot emit an interface you did not ship.
+  </Card>
+  <Card title="Bring your own database" icon="open-book">
+    Register a read-only connection, and Cherry's agent discovers the schema and composes a
+    single safe query per view.
+  </Card>
+  <Card title="Interactive without an action DSL" icon="puzzle">
+    Client state and bindings drive live interfaces. Filters reload the saved view by
+    binding query parameters — no scripting language to learn.
+  </Card>
+</CardGrid>
+
+## How it works
+
+1. **Author a catalogue** of the components your design system can render.
+2. **Register a database** connection and an **app** bound to a catalogue.
+3. **Create a view** from a prompt; Cherry compiles it against your catalogue.
+4. **Render** the returned plan in a client that understands the open SDUI schema.
+
+```ts title="Compile and render with the client SDK"
+import { createCherryClient } from 'cherry-sdk-js';
+
+const client = createCherryClient({ organizationId, appId, database: '<database-name>' });
+const plan = await client.loadLayout('list my recent orders');
+```
+
+Hand `plan` to a renderer — the [React SDK](/sdk/react/) turns it into components.
+
+## Start here
+
+<CardGrid>
+  <LinkCard title="Getting started" href="/getting-started/" description="Launch Cherry and make your first request." />
+  <LinkCard title="Playground" href="/playground/" description="Try the compiler against the demo data." />
+  <LinkCard title="HTTP API" href="/http-api/" description="Envelope, pagination, and the status codes shared by every route." />
+  <LinkCard title="Client SDK" href="/sdk/react/" description="Embed Cherry's renderer in a React app." />
+</CardGrid>

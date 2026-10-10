@@ -1,0 +1,68 @@
+/**
+ * SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The docs site's Tailwind entry point. It layers Tailwind v4 under Starlight
+ * (via the Starlight compatibility CSS), pulls cherry-ui's design tokens
+ * without its preflight, and scans both this app and the cherry-ui registry so
+ * the playground island's utilities are generated.
+ */
+
+@layer base, starlight, theme, components, utilities;
+
+@import '@astrojs/starlight-tailwind';
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+@import 'cherry-ui/tokens.css';
+
+@source '../components';
+@source '../content';
+@source '../../../../libs/cherry-ui/src';
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Starlight ships a blurple accent. Cherry is achromatic, so retune the accent
+   ramp to neutral foregrounds; links, the wordmark, and icon hovers all derive
+   from these variables (including --sl-color-text-accent). */
+:root {
+  --sl-color-accent-low: #27272a;
+  --sl-color-accent: #d4d4d8;
+  --sl-color-accent-high: #fafafa;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #e4e4e7;
+  --sl-color-accent: #18181b;
+  --sl-color-accent-high: #09090b;
+}
+
+/* The OpenAPI page embeds the Scalar reference full-bleed: hide Starlight's
+   title and pagination, drop the content padding and width cap, and let the
+   iframe fill the pane below the header. Unlayered so it beats Starlight's
+   `@layer starlight.core` rules. */
+body:has(.openapi-embed) main > .content-panel:has(h1) {
+  display: none;
+}
+body:has(.openapi-embed) main > .content-panel {
+  padding: 0;
+}
+body:has(.openapi-embed) main .sl-container {
+  max-width: none;
+}
+body:has(.openapi-embed) main .sl-container > footer {
+  display: none;
+}
+body:has(.openapi-embed) .openapi-embed {
+  height: calc(100dvh - var(--sl-nav-height) - var(--sl-mobile-toc-height, 0rem));
+}
+body:has(.openapi-embed) .openapi-embed iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

@@ -2,8 +2,9 @@
 
 Server-driven UI compiler: a model compiles intents into validated SDUI layouts by
 querying an org's database through tools. B2B multi-tenant, self-hosted OSS; Cherry is
-**tenant zero**, and `cherry-playground` is the dog-food reference consumer — it renders
-tenant zero's seeded `cherry` app, with its own datastore. This is a map of the invariants;
+**tenant zero**, and `cherry-docs` is the product documentation site and dog-food reference
+consumer — it renders tenant zero's seeded `cherry` app, with its own datastore, and embeds
+the playground. This is a map of the invariants;
 the code itself is the source of the patterns.
 
 ## Workspace
@@ -18,8 +19,8 @@ the code itself is the source of the patterns.
 | `cherry-sdk` | lib | Client SDK core in Rust: parses a catalogue + tree into a tagged render plan (carrying `bind`); built to WASM (later bound natively) |
 | `cherry-sdk-js` | pkg | Framework-agnostic TS layer over the WASM core: plan types, the `CherryStore` scope runtime, parsing, HTTP client |
 | `cherry-sdk-react` | pkg | React binder: component registry + `SduiView` + the `CherryStore`/`useCherryStore` binding |
-| `cherry-ui` | pkg | shadcn (Base UI) components + the slug → `ComponentsRenderer` registry and view-reload context the playground renders |
-| `cherry-playground` | app | Vite/React pure SDUI renderer (dog-food consumer of tenant zero's `cherry` app; talks to the server over HTTP only) |
+| `cherry-ui` | pkg | shadcn (Base UI) components, the slug → `ComponentsRenderer` registry, view-reload context, and the design tokens (`tokens.css`, imported without preflight by `cherry-docs`) |
+| `cherry-docs` | app | Astro/Starlight documentation site with the embedded SDUI playground (dog-food consumer of tenant zero's `cherry` app; talks to the server over HTTP only) |
 
 ```
 cherry-server  → {cherry-render, cherry-core}
@@ -27,7 +28,7 @@ cherry-core    → cherry-render
 cherry-render  → {cherry-ai, cherry-sdui}
 cherry-ai      → reqwest (OpenAI-compatible chat completions)
 cherry-sdk     → cherry-sdui
-cherry-playground → cherry-sdk-react → cherry-sdk-js → cherry-sdk (WASM)
+cherry-docs → cherry-sdk-react → cherry-sdk-js → cherry-sdk (WASM)
 ```
 
 ## Domain stack (cherry-core)
@@ -318,7 +319,7 @@ org id; an organization is soft-deleted only when it has no live dependents.
   table). Seeding is `cherry_core::seed` behind the same `cli` bin: the project passes the
   authored catalogue and the stable app/components/secret/model ids, always into tenant
   zero — so cherry-core carries no project values. A consumer owns its own datastore
-  registration: `cherry-playground` applies `fixtures/datasource.sql` to upsert its
+  registration: `cherry-docs` applies `fixtures/datasource.sql` to upsert its
   `demo` secret and `databases` row as the compose superuser (dev-only).
 
 ## Configuration
@@ -365,19 +366,24 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   `cherry-sdui:catalogue-check`) fails when the committed document drifts, and
   `cherry-ui`'s registry is typed against the same JSON so a slug without a renderer
   fails `tsc`.
-- `cherry-playground` (Vite + React 19 + Tailwind v4) is the dog-food consumer of tenant
-  zero's seeded `cherry` app: it imports `cherry-ui`'s registry and renders the plan over
-  HTTP only. The dev server proxies `/api` → `127.0.0.1:3000`; targets come from
-  `VITE_CHERRY_ORGANIZATION_ID`/`VITE_CHERRY_APP_ID`/`VITE_CHERRY_DATABASE`. It either
-  generates from a prompt (`loadLayout`) or opens a saved view by id (`loadView`, via the
-  view-id field or `?view=<uuid>`). Its `register-datasource` task registers its `demo`
-  datasource into tenant zero with a playground-owned SQL file; `load-data` loads its
-  `data.sql` fixture (customers, products, orders, order_items, expenses).
+- `cherry-docs` (Astro + Starlight + React 19 + Tailwind v4) is the product documentation
+  site and dog-food consumer of tenant zero's seeded `cherry` app. Its playground is a
+  client-only React island (`src/components/Playground.tsx`) that imports `cherry-ui`'s
+  registry and renders the plan over HTTP only; the rest of the site is Starlight MDX. The
+  Astro dev server keeps port 5173 and proxies `/api` → `127.0.0.1:3000`; targets default to
+  tenant zero and can be overridden with the `PUBLIC_CHERRY_*` build vars or at runtime in
+  the island's Settings (persisted in localStorage). It either generates from a prompt
+  (`loadLayout`) or opens a saved view by id (`loadView`, via the view-id field or
+  `?view=<uuid>`). Its `register-datasource` task registers its `demo` datasource into tenant
+  zero with a docs-owned SQL file; `load-data` loads its `data.sql` fixture (customers,
+  products, orders, order_items, expenses). Tailwind is layered under Starlight, and
+  `cherry-ui` exports `tokens.css` (design tokens without preflight) for exactly this host.
 
 ## Tooling & conventions
 
 - **Gate:** the `lefthook` pre-commit runs spdx stamp → `cargo fmt --all -- --check` →
-  `moon run :check :clippy --affected`; the full local gate is
+  `moon run :check :clippy --affected --status=staged` (the `check` command is glob-gated to
+  code/config files, so a docs-only change skips the devcontainer); the full local gate is
   `moon run :check :clippy :test-unit :test-integration :test-e2e :build` plus `license:check`, all
   green. Pure system toolchain; tool versions pinned via mise (`rust` stable, node, pnpm,
   `moon`, nextest, wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI — mise's
@@ -386,7 +392,7 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   `expect_used`, `await_holding_lock`, `await_holding_refcell_ref`. Edition 2024,
   resolver 3, no `rust-version` (the compiler tracks mise `stable`).
 - **License:** split (see `README.md`). The server/engine (`cherry-server`, `cherry-core`,
-  `cherry-render`, `cherry-ai`), `cherry-ui`, `cherry-playground`, and repo tooling are
+  `cherry-render`, `cherry-ai`), `cherry-ui`, `cherry-docs`, and repo tooling are
   **AGPL-3.0-or-later** (`LICENSE`); the client SDK and open schema (`cherry-sdk`,
   `cherry-sdui`, `cherry-sdk-js`, `cherry-sdk-react`) are **MIT OR Apache-2.0**
   (`LICENSE-MIT` / `LICENSE-APACHE`, symlinked into each package). The permissive crates set
@@ -425,21 +431,26 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   TLS is **native-tls** everywhere: `reqwest`'s default (rustls) is disabled at the
   workspace root in favor of its `native-tls` feature, and `sqlx` uses `tls-native-tls`.
   rustls is not built by any task.
-- **JS workspace:** pnpm workspace (`pnpm-workspace.yaml`: `apps/cherry-playground`,
+- **JS workspace:** pnpm workspace (`pnpm-workspace.yaml`: `apps/cherry-docs`,
   `libs/cherry-ui`, `libs/cherry-sdk`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react`) with one root
-  `pnpm-lock.yaml`; inter-package deps use `workspace:*`. pnpm 12 blocks dependency build
+  `pnpm-lock.yaml`; inter-package deps use `workspace:*` and versions live in the workspace
+  `catalog:`. There are **no `package.json` scripts** — moon invokes the binaries directly
+  (`pnpm exec tsc -p tsconfig.json …`, `pnpm exec astro …`). pnpm 12 blocks dependency build
   scripts by default, so `esbuild` is allowlisted via `allowBuilds`. `cherry-sdk` builds its WASM
-  via `moon run cherry-sdk:build` (`pkg/` is gitignored).
-- **Compose DBs:** `cherry-pg` (the `cherry` schema) and `cherry-playground-pg` (the
-  playground's own datastore) share the external `cherry` Docker network (created by
+  via `moon run cherry-sdk:build` (`pkg/` is gitignored). `cherry-docs` pins TypeScript 6
+  (`~6.0.3`) because `astro check` does not yet support TypeScript 7.
+- **Compose DBs:** `cherry-pg` (the `cherry` schema) and `cherry-docs-pg` (the docs app's own
+  datastore, `cherry_docs`) share the external `cherry` Docker network (created by
   `mise run docker:network`, or the devcontainer's `initializeCommand`), so peers resolve
-  them by service name. `db:reset` destroys both via `docker compose down -v` (`db:up` /
+  them by service name. `db:reset` destroys both via
+  `docker compose down -v --remove-orphans` (the orphans flag clears containers left behind
+  when a service is renamed; `db:up` /
   `stack:init` recreates them; `stack:reset` also removes the shared network via
   `docker:network:reset`); Postgres 18 moved `PGDATA` into a versioned dir, so the
   volumes mount at `/var/lib/postgresql` (not `/var/lib/postgresql/data`).
 - **Seed:** `moon run cherry-core:seed` bootstraps tenant zero's default app (catalogue,
-  app, model, api-key secret); `moon run cherry-playground:register-datasource` registers
-  only its `demo` datasource into tenant zero, and `cherry-playground:load-data` loads its
+  app, model, api-key secret); `moon run cherry-docs:register-datasource` registers
+  only its `demo` datasource into tenant zero, and `cherry-docs:load-data` loads its
   data fixture. cherry-core bakes in no project values, and no application binary is
   involved.
 - **Run:** `mise run stack:init` is the from-scratch entry point — it installs deps,
@@ -451,14 +462,14 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   Run `stack:init` after either.
   Seeding is never in the frequent path. The `dev` tasks are run-only (they no longer
   migrate or seed): `moon run cherry-server:dev` serves
-  `127.0.0.1:3000` and `moon run cherry-playground:dev` starts Vite, both assuming `db:seed`
+  `127.0.0.1:3000` and `moon run cherry-docs:dev` starts Astro, both assuming `db:seed`
   has run.
 - **Dev container & mise tasks.** `.devcontainer/` builds Debian + PGDG `psql` + Docker CLI
-  + mise, joins the shared `cherry` network (so `cherry-pg`/`cherry-playground-pg` resolve
-  by service name — `containerEnv` overrides the DB host and the playground URL, which win
+  + mise, joins the shared `cherry` network (so `cherry-pg`/`cherry-docs-pg` resolve
+  by service name — `containerEnv` overrides the DB host and the docs database URL, which win
   over `.env`), and mounts
   the host Docker socket so compose runs from either side, and publishes 3000/5173 to the
-  host (`runArgs`; Vite binds `0.0.0.0` when `CHERRY_IN_CONTAINER` is set). `.mise.toml` owns the toolchain
+  host (`runArgs`; Astro binds `0.0.0.0` by default and runs on port 5173). `.mise.toml` owns the toolchain
   (Rust, Node, pnpm, `moon`, nextest, wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
   namespaced `area:action`; `dev:exec` is the one isomorphic wrapper — inside the container
   it runs tasks under `mise exec` (the container has no mise activation, so this is what puts
@@ -479,12 +490,12 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   `dev:up`/`dev:down`/`dev:shell`, and `docker:network`
   (which depends on `check:docker`) creates the `cherry` network and gates
   `db:*`/`dev:up`/`dev:shell`. Cleanup is layered: every project has a `clean` task (Rust
-  `cargo clean -p <crate>`,   `cherry-sdk` also drops `pkg/`, JS drops `dist`/`*.tsbuildinfo`),
+  `cargo clean -p <crate>`,   `cherry-sdk` also drops `pkg/`, JS drops `dist`/`*.tsbuildinfo`, and `cherry-docs` also drops `.astro/`),
   `<project>:clean` references each via `moon run <project>:clean` (run directly, so it works
   with the container down), `clean:projects` runs them all, and `clean:all` removes every
-  gitignored path with `git clean -Xdf -e '!.env' -e '!.tmp'` — sparing `.env` (root and
-  playground) and `.tmp` (the one-off scripts ported into the integration suites). Tasks that
-  actually need Postgres depend on `db:up` (`cherry-server:dev`, `cherry-playground:dev`,
+  gitignored path with `git clean -Xdf -e '!.env'` — sparing only `.env` (root and
+  docs). Tasks that
+  actually need Postgres depend on `db:up` (`cherry-server:dev`, `cherry-docs:dev`,
   `dev:up`, `dev:shell`), and the DB-backed suites (`test-integration`, `test-e2e`) depend
   on `cherry-core:migrate`; `dev:exec`,
   `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
@@ -506,8 +517,6 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   consumer-agnostic and could be reused).
 - **Native structured output.** `cherry-ai` injects the schema into the prompt and
   re-asks; it never sends `response_format: json_schema`. `Output::name` is prompt-only.
-- **Live-AI e2e.** Render-based flows (`.tmp/latest-e2e.sh`, `e2e.sh`,
-  `interesting-e2e.sh`, `filter-verify.sh`) need a live provider and stay manual; the rest
-  of `.tmp`'s scripts are ported into the DB-backed integration suites. There is still no
-  per-test database (`CREATE ROLE` is unguarded in the migration), so integration tests share
-  the `cherry` database and clean up their own organizations.
+- **No per-test database.** `CREATE ROLE` is unguarded in the migration, so integration tests
+  share the `cherry` database and clean up their own organizations. End-to-end rendering
+  against a live provider is not part of the automated suites.

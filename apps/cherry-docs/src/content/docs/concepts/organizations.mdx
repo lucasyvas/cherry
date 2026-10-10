@@ -1,0 +1,27 @@
+---
+title: Organizations & tenancy
+description: How Cherry isolates tenants, and what every request must carry.
+---
+
+Every resource in Cherry belongs to an **organization**. One self-hosted Cherry instance can
+serve many organizations, and each organization's data is isolated from the others.
+
+## The organization header
+
+All tenant-scoped routes require an organization id:
+
+```http
+X-Organization-Id: <organization-id>
+```
+
+The value must be a **UUID v7**. A missing or malformed header is a `400` with an error
+envelope. The only routes that do not take the header are the organizations routes
+themselves.
+
+An organization can be deleted only once it has no live dependents. See the
+[HTTP API](/http-api/) for the shared conventions, and the server's OpenAPI reference for the
+routes.
+
+:::caution
+User authentication is a known gap: requests are not yet attributed to individual users.
+:::

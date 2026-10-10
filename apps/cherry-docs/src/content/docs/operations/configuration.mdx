@@ -1,0 +1,25 @@
+---
+title: Configuration
+description: The environment variables Cherry reads to launch and migrate.
+---
+
+Cherry is configured through the environment; values can be set directly or via a `.env`
+file.
+
+The variables required to **launch** the server:
+
+| Variable | Purpose |
+| --- | --- |
+| `CHERRY_HOST`, `CHERRY_PORT` | HTTP bind address (default `127.0.0.1:3000`). |
+| `CHERRY_PG_HOST`, `CHERRY_PG_PORT` | Postgres host and port. |
+| `CHERRY_PG_DATABASE`, `CHERRY_PG_USERNAME`, `CHERRY_PG_PASSWORD` | Application database and role. |
+| `CHERRY_ENCRYPTION_KEY` | Encrypts secrets at rest. Keep it stable. |
+| `CHERRY_AI_BASE_URL`, `CHERRY_AI_MODEL`, `CHERRY_AI_API_KEY` | The provider used to compile views. |
+
+To **migrate** the database, Cherry additionally reads the administrative credentials
+`CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
+
+:::caution
+Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the
+affected databases and models after rotating.
+:::

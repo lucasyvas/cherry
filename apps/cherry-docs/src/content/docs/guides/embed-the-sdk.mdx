@@ -1,0 +1,77 @@
+---
+title: Embed the SDK
+description: Render a Cherry plan in your own React application.
+---
+
+The client SDK turns a Cherry render plan into live UI. It is framework-agnostic at the
+core, with a thin React binder on top.
+
+## Install and configure
+
+```ts
+import { createCherryClient } from 'cherry-sdk-react';
+
+const client = createCherryClient({
+  organizationId: '<organization-id>',
+  appId: '<app-id>',
+  database: '<database-name>',
+  // Defaults to `/api`; point it at your server for production.
+  baseUrl: 'https://cherry.example',
+});
+```
+
+## Render a plan
+
+A plan is either generated from a prompt or loaded from a saved view:
+
+```ts
+const plan = await client.loadView('<view-id>');   // newest rendered version
+// or: await client.loadLayout('list my recent orders'); // ad-hoc generation
+```
+
+Hand it to the React binder with a registry that maps each catalogue **slug** to a React
+component. You own this mapping, so every slug renders through your own components:
+
+```tsx
+import { SduiProvider, SduiView, type ComponentsRenderer } from 'cherry-sdk-react';
+
+const components: Record<string, ComponentsRenderer> = {
+  screen: ({ props, children }) => (
+    <section>
+      <h1>{String(props.title ?? '')}</h1>
+      {children}
+    </section>
+  ),
+  text: ({ props }) => <p>{String(props.text ?? '')}</p>,
+  button: ({ props }) => <button>{String(props.label ?? '')}</button>,
+};
+
+<SduiProvider components={components}>
+  <SduiView node={plan} />
+</SduiProvider>
+```
+
+Each renderer receives the node's `props`, its resolved `bound` values, and its `children` —
+swap in your own components freely. Any slug you leave unmapped renders a visible
+`Unknown components` placeholder rather than crashing the tree.
+
+Behaviour is yours: the `button` renderer above would attach its own `onClick` and call into
+your application (navigate, mutate, open a dialog). The layout carries no handlers — see
+[Events and app behaviour](/concepts/sdui-schema/).
+
+## Interactivity
+
+Interactivity is **client state plus bindings** — there is no action DSL. A reserved
+`CherryStore` node declares a scope; a node's `bind` maps a prop to a store key; `SduiView`
+resolves the binding and injects the value as a normal prop. A `filter` composite reloads
+the saved view with query parameters, binding the view query's `{{name}}` tokens.
+
+A registered component is an ordinary component, so it handles its own **events** and any
+**app-level behaviour** (navigation, mutations, dialogs). `CherryStore` shares only *local*
+state across a subtree. See [The SDUI schema](/concepts/sdui-schema/) for the node tree, prop
+types, and stores.
+
+:::tip
+The [playground](/playground/) is a complete reference consumer: it connects a client,
+renders plans, exposes the raw JSON, and wires filter reloads.
+:::

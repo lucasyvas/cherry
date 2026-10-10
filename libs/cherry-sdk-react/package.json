@@ -11,9 +11,6 @@
       "import": "./src/index.ts"
     }
   },
-  "scripts": {
-    "check": "tsc -p tsconfig.json --pretty false"
-  },
   "dependencies": {
     "cherry-sdk-js": "workspace:*"
   },

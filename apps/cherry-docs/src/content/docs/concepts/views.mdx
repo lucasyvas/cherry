@@ -1,0 +1,39 @@
+---
+title: Views & rendering
+description: A view is pure intent; its layout is compiled and pinned to a catalogue version.
+---
+
+A **view** is pure intent: an app, a prompt, and a database. It does not store a rendered
+document. Instead, a compile produces a `layout`, reconstructed from a read-only query on
+each read.
+
+```json
+{ "prompt": "list my recent orders", "database": "<database-name>" }
+```
+
+## Rendering is background and version-pinned
+
+A render validates the request synchronously, then returns `202 Accepted`. The engine runs in
+the background and upserts the result for the resolved catalogue version.
+
+- A view inherits its app's **catalogue**, and each layout is pinned to the catalogue
+  **version** it was generated and validated against.
+- Reading the view returns the **newest version that already has a layout**, so adding a new
+  catalogue version never blanks an existing view. If none has a layout yet, it falls back to
+  the catalogue's latest version with `layout: null`.
+- Reading a specific version returns that exact layout, or `404`.
+
+## Parameters
+
+Components may declare **view parameters**. The catalogue exposes their union; a `filter`
+node selects one with its `param` prop, and at generation every selected parameter must
+appear as a bare `{{name}}` token in the view's query (never inside a string literal, where
+it would bind as text). See [The SDUI schema](/concepts/sdui-schema/) for how parameters and
+stores are wired into the tree.
+
+On read, a supplied parameter the view does not use is a `400` rather than a silent no-op.
+Parameters are bound safely as query parameters.
+
+The layout being rebuilt on every read is what lets one saved view react to filters and new
+data without recompiling. See the [HTTP API](/http-api/) for the shared conventions, and the
+server's OpenAPI reference for the routes.

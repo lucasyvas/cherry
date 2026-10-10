@@ -1,0 +1,17 @@
+---
+title: Models
+description: OpenAI-compatible providers that compile intents into layouts.
+---
+
+A **model** is a provider-agnostic AI endpoint. Cherry works with any OpenAI-compatible chat
+completions API.
+
+A model is described by its base URL, a model identifier, and an API key:
+
+- The API key is stored encrypted at rest and is never returned over the API.
+- The base URL points at the compatible endpoint.
+- The model identifier is sent to that endpoint.
+
+Bind a model to an app so its views compile with it, and rotate a key by updating the model.
+See the [HTTP API](/http-api/) for the shared conventions, and the server's OpenAPI reference
+for the request shapes and routes.

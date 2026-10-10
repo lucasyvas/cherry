@@ -1,0 +1,47 @@
+---
+title: Troubleshooting
+description: The problems you are most likely to hit, and how to fix them.
+---
+
+## The playground says it cannot reach the API
+
+The playground calls the base URL shown under **Settings** (default `/api`). Make sure the
+server it points at is running, and set the API base in **Settings** for a hosted build.
+
+## A render stays empty
+
+Rendering is background and version-pinned. A render returns `202` immediately, and reading
+the view returns the newest version **that has a layout**. Poll it; a freshly created view has
+`layout: null` until the engine finishes.
+
+## `400` when reading a view with a parameter
+
+A request parameter that the view does not use is rejected rather than ignored. Check that
+the view's query contains that parameter as a bare `{{name}}` token — not inside a string
+literal, where it would bind as text.
+
+## `409` deleting something
+
+A resource with live dependents cannot be deleted:
+
+- a database with a live view,
+- a catalogue with a live app, or a **pinned** catalogue version,
+- an app with live views,
+- an organization with live dependents,
+- a catalogue's **last** version.
+
+Remove or move dependents first.
+
+## Secrets stopped working after a restart
+
+`CHERRY_ENCRYPTION_KEY` must be stable. If it changed, previously stored secrets can no longer
+be decrypted — re-register the affected databases and models.
+
+## Migrations fail
+
+Migrations run with the administrative credentials. Ensure `CHERRY_PG_ADMIN_USERNAME` and
+`CHERRY_PG_ADMIN_PASSWORD` are set and can reach the database.
+
+:::note
+Still stuck? The server returns a request id you can correlate with its logs.
+:::

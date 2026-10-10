@@ -1,0 +1,133 @@
+---
+title: The SDUI schema
+description: How layouts are structured — nodes, prop types, stores, and composition.
+---
+
+A Cherry layout is a **tree of nodes**. The tree is deliberately loose — every node has the
+same shape — while the **catalogue** is the strong, typed contract each node is checked
+against. A layout only reaches your renderer if it satisfies the catalogue, so the model can
+compose freely without ever emitting a component, prop, or binding you did not declare.
+
+## A node
+
+Every node, at every depth, has the same four fields:
+
+```json
+{
+  "type": "card",
+  "props": { "size": "sm" },
+  "children": [
+    { "type": "text", "props": { "text": "Hello" } }
+  ]
+}
+```
+
+- **`type`** — a slug declared in the catalogue, or the reserved `CherryStore`.
+- **`props`** — named values, each matching a prop the catalogue declares for this slug.
+- **`bind`** *(optional)* — a prop name mapped to a store key; the client resolves the key's
+  value into that prop at render time (see [Stores](#stores)).
+- **`children`** — the node's positional children. There is no fixed root: the tree starts at
+  any node, by convention a `screen`.
+
+## Prop types
+
+Every prop in a catalogue is a `{ "description", "required", "type" }`. The type is one of:
+
+| Type | Shape | Use for |
+| --- | --- | --- |
+| `string` / `number` / `boolean` | `"string"` | A scalar leaf. |
+| `enum` | `{ "type": "enum", "values": ["sm", "lg"] }` | A scalar restricted to a fixed set. |
+| `node` | `"node"` | A single nested node — a named slot. |
+| `array` | `{ "type": "array", "items": <type> }` | A list whose members share one type. |
+| `object` | `{ "type": "object", "fields": { … } }` | A named-field record. |
+
+A layout is **checked against the catalogue** as it is read: an unknown component, an
+undeclared prop, a missing required prop, or a value of the wrong type is rejected, with the
+path to the problem. That is why a layout is either valid or absent — never half-valid.
+
+## Composing building blocks
+
+The schema has two ways to compose, and choosing between them is most of the design:
+
+- **`children` for regions and lists.** A container (a `card`, a `grid`, a `table`) receives
+  its content positionally. Order is the layout.
+- **`node` props for named singular slots.** When a component has exactly one child in a
+  named position — a card's `heading` — model it as a `node` prop so the slot is explicit.
+
+A leaf takes scalars; a container takes `children`. The same slug nests to any depth, so a
+small set of primitives composes into a whole interface. When you add a component, decide
+where it sits on that spectrum and describe its props in prose — the description is how the
+model learns what the building block is for.
+
+:::tip
+Keep the catalogue small and composable. The model discovers components through their
+descriptions, so a handful of well-described primitives beats a large, shallow set. See
+[Author a catalogue](/guides/author-a-catalogue/).
+:::
+
+## Stores
+
+Interactivity is **client state plus bindings** — the schema has no actions, no event
+handlers, and no expression language. Instead, the reserved `CherryStore` node declares a
+**scope**: its props are the scope's keys and their initial scalar values.
+
+```json
+{
+  "type": "CherryStore",
+  "props": { "query": "" },
+  "children": [
+    { "type": "input", "props": { "placeholder": "Search" }, "bind": { "value": "query" } },
+    { "type": "text", "props": { "text": "Results" }, "bind": { "text": "query" } }
+  ]
+}
+```
+
+- Each key in `props` is a piece of state. `CherryStore` has no catalogue entry of its own —
+  the host provides the built-in renderer.
+- A descendant's `bind` maps a **prop** to a **key declared by an enclosing store**. The
+  binding replaces the prop's static value with the live client value, so a component author
+  writes an ordinary controlled component and never sees the key.
+- Nested stores **inherit** their ancestors' keys, so inner nodes can bind to an outer scope.
+- Stores themselves cannot bind, and their props must be scalars.
+
+The [React SDK](/sdk/react/) ships the `CherryStore` renderer and the `useCherryStore` hook.
+
+## Events and app behaviour
+
+The schema wires **structure**, **local state**, and **filter vocabulary** — nothing else. A
+registered component is an ordinary component in your application, so it owns its behaviour:
+
+- **Events.** A click, a submit, a keystroke — the component decides what to do. There is no
+  action or handler in the layout, so events never appear in the tree.
+- **Global behaviour.** Navigation, mutations, dialogs, toasts, analytics, app-wide stores —
+  reach for whatever your host provides. Only **local** state lives in `CherryStore`.
+- **`bind` is local coordination, not a global store.** A scope shares values between the
+  components nested inside it; it carries no side effects and lives as long as its subtree.
+
+The built-in `filter` shows the pattern: the schema names the *intent* (a `param` a view can
+be filtered by) and the host supplies the *capability* (the React binders expose
+`useViewReload`). Cherry describes the interface; your components make it work.
+
+## Filter parameters
+
+A view's query is fixed when it compiles; what changes is the **parameters** it exposes. A
+component may declare `params` — the catalogue publishes their union — and a component with a
+`param` string prop selects exactly one:
+
+```json
+{ "type": "filter", "props": { "param": "search", "placeholder": "Search" } }
+```
+
+A `param` must name a declared parameter, and at generation that parameter must appear in the
+stored query as a bare `{{name}}` token. On read, a request supplies values for these tokens
+and they are bound safely as query parameters — which is how a filter reloads a saved view
+without recompiling it. See [Views & rendering](/concepts/views/) for the read side and the
+[HTTP API](/http-api/) for the shared conventions.
+
+## From tree to renderer
+
+The server checks the model's output against the **pinned catalogue version** and hands the
+client a typed tree. The client SDK represents it as a `PlanNode`: each value in `props` is
+tagged (`scalar`, `node`, `array`, or `object`) so a nested node is unambiguous, and `bind` is
+kept for the binder. You turn it into UI by mapping each `type` to a component — see
+[Embed the SDK](/guides/embed-the-sdk/) and the [React SDK](/sdk/react/).

@@ -1,0 +1,32 @@
+---
+title: Databases
+description: Register read-only Postgres connections that Cherry's agent can query.
+---
+
+A **database** is a named, read-only connection an organization registers so Cherry can
+discover its schema and run a safe query per view.
+
+## Registering a database
+
+Registering a database upserts it by name:
+
+```json
+{
+  "name": "warehouse",
+  "url": "postgres://readonly:secret@db.internal:5432/app",
+  "schema": "public",
+  "dialect": "POSTGRES"
+}
+```
+
+- `url` is stored encrypted at rest and is never returned over the API.
+- `schema` selects the namespace the agent introspects.
+- `dialect` accepts `POSTGRES`, the only supported backend today.
+
+## The connection is read-only by contract
+
+Cherry's agent only ever reads; it cannot mutate your data. Point `url` at a
+least-privilege read-only role so the database enforces it too.
+
+See the [HTTP API](/http-api/) for the shared conventions, and the server's OpenAPI reference
+for the routes.

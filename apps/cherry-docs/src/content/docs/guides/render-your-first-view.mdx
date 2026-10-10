@@ -1,0 +1,67 @@
+---
+title: Render your first view
+description: Drive the compile → render → read loop over the HTTP API.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+A view is created from a prompt, rendered in the background, then read back as a materialized
+plan. This guide drives the whole loop with `curl`.
+
+Set up your shell with an organization, an app, and a database you have registered:
+
+```sh
+export BASE=http://127.0.0.1:3000/v1
+export ORG=<organization-id>
+export APP=<app-id>
+```
+
+<Steps>
+
+1. **Create a view** — this is pure intent: a prompt and a database name. The response is a
+   `201` with the new view id in `data`.
+
+   ```sh
+   curl -sS -X POST "$BASE/apps/$APP/views" \
+     -H "X-Organization-Id: $ORG" \
+     -H 'content-type: application/json' \
+     -d '{"prompt": "list my recent orders", "database": "<database-name>"}'
+   ```
+
+2. **Render it** — validation is synchronous, then the engine runs in the background:
+
+   ```sh
+   curl -sS -X POST "$BASE/apps/$APP/views/$VIEW_ID/render" \
+     -H "X-Organization-Id: $ORG"
+   ```
+
+   The server responds `202 Accepted` immediately.
+
+3. **Read the layout** — poll until `layout` is no longer `null`:
+
+   ```sh
+   curl -sS "$BASE/apps/$APP/views/$VIEW_ID" \
+     -H "X-Organization-Id: $ORG"
+   ```
+
+</Steps>
+
+The response wraps everything in a `data` envelope:
+
+```json
+{
+  "data": {
+    "id": "…",
+    "prompt": "list my recent orders",
+    "version": 1,
+    "layout": { "type": "screen", "children": [ … ] }
+  }
+}
+```
+
+<Aside type="note">
+The `layout` is rebuilt from your data on every read. Saving a new catalogue version does not
+overwrite the plan — the view stays pinned to the version it was validated against.
+</Aside>
+
+Next: [Embed the SDK](/guides/embed-the-sdk/) to render this plan in your own app.
