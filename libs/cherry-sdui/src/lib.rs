@@ -39,7 +39,8 @@
 //!
 //! The authoritative catalogue contract is the JSON Schema returned by
 //! [`catalogue_schema_v1`] (`schema/catalogue.schema.v1.json`); the grammar
-//! above mirrors it.
+//! above mirrors it, and [`Catalogue::parse`] enforces the same constraints
+//! through its typed shape.
 //!
 //! A components may declare the view query `params` it supports; the catalogue
 //! exposes their union. A stored layout query references them with `{{name}}`

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `cherry-sdui catalogue validate <path>`: validate a catalogue document
-//! against the embedded catalogue JSON Schema.
+//! against the catalogue contract.
 
 use cherry_sdui::Catalogue;
 use clap::{Parser, Subcommand};
@@ -29,7 +29,7 @@ enum Command {
 /// Catalogue commands.
 #[derive(Debug, Subcommand)]
 enum CatalogueCommand {
-    /// Fail when a catalogue document violates the embedded catalogue schema.
+    /// Fail when a catalogue document violates the catalogue contract.
     Validate {
         /// Path to the catalogue JSON.
         path: std::path::PathBuf,

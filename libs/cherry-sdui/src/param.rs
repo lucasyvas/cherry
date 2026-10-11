@@ -46,8 +46,34 @@ pub struct ParamDefinition {
     #[serde(rename = "type")]
     pub ty: ParamType,
     /// The value bound when a request does not supply the parameter.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_default",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub default: Option<Scalar>,
+}
+
+/// Deserialize an optional default, rejecting an explicit `null` (the schema
+/// allows only a scalar) while leaving an absent one as `None`.
+fn deserialize_default<'de, D>(deserializer: D) -> Result<Option<Scalar>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Scalar::deserialize(deserializer).map(Some)
+}
+
+impl ParamDefinition {
+    /// Whether the declared default, if any, matches the declared type.
+    pub(crate) fn default_matches_type(&self) -> bool {
+        matches!(
+            (&self.ty, &self.default),
+            (_, None)
+                | (ParamType::String, Some(Scalar::String(_)))
+                | (ParamType::Number, Some(Scalar::Number(_)))
+                | (ParamType::Bool, Some(Scalar::Bool(_)))
+        )
+    }
 }
 
 #[cfg(test)]

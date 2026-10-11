@@ -5,6 +5,7 @@
 "aqua:google/addlicense" = "latest"
 "aqua:moonrepo/moon" = "latest"
 rust = "stable"
+"cargo:cargo-bloat" = "latest"
 "cargo:cargo-update" = "latest"
 "cargo:cargo-nextest" = "latest"
 "cargo:wasm-pack" = "latest"
@@ -216,6 +217,14 @@ git ls-files -z | xargs -0 bash .spdx/apply.sh
 description = "Run the API server"
 depends = ["db:up"]
 run = "mise run dev:exec 'moon run cherry-server:dev'"
+
+[tasks."cherry-server:build"]
+description = "Build the release server binary"
+run = "moon run cherry-server:build"
+
+[tasks."cherry-server:bloat"]
+description = "Analyze the release server binary's size"
+run = "moon run cherry-server:bloat"
 
 [tasks."cherry-docs:dev"]
 description = "Run the docs site"

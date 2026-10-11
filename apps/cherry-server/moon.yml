@@ -46,6 +46,22 @@ tasks:
       persistent: true
       envFile: true
 
+  build:
+    command: cargo build --release --no-default-features
+    inputs:
+      - src/**
+      - '@group(rust-manifest)'
+    options:
+      cache: false
+
+  bloat:
+    script: mise exec -- cargo bloat --profile bloat --no-default-features --bin cherry-server
+    inputs:
+      - src/**
+      - '@group(rust-manifest)'
+    options:
+      cache: false
+
   clean:
     script: cargo clean -p cherry-server
     options:

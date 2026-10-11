@@ -360,9 +360,10 @@ drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
   document — `{ "schemaVersion": "1", "components": {…} }` — one slug per renderable
   export (`CardHeader` → `card_header`, plus Cherry-native `screen`/`grid`/`filter`).
   Its contract is `cherry_sdui::catalogue_schema_v1()`, the JSON Schema embedded from
-  `libs/cherry-sdui/schema/catalogue.schema.v1.json`; `Catalogue::parse` validates every
-  catalogue against it before deserializing (unknown versions fail as
-  `UnsupportedSchemaVersion`). `cherry-sdui catalogue validate <path>` (task
+  `libs/cherry-sdui/schema/catalogue.schema.v1.json`; `Catalogue::parse` enforces it by
+  deserializing every catalogue into the typed shape (unknown versions fail as
+  `UnsupportedSchemaVersion`), with a dev-only test keeping the two in agreement.
+  `cherry-sdui catalogue validate <path>` (task
   `cherry-sdui:catalogue-check`) fails when the committed document drifts, and
   `cherry-ui`'s registry is typed against the same JSON so a slug without a renderer
   fails `tsc`.

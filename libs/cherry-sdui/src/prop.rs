@@ -90,7 +90,27 @@ impl<'de> Deserialize<'de> for PropType {
                 other => Err(D::Error::custom(format!("unknown prop type `{other}`"))),
             },
 
-            PropTypeWire::Enum(wire) => Ok(PropType::Enum(wire.values)),
+            PropTypeWire::Enum(wire) => {
+                let values = wire.values;
+
+                if values.is_empty() {
+                    return Err(D::Error::custom(
+                        "an enum prop type must declare at least one value",
+                    ));
+                }
+
+                let homogeneous = values.windows(2).all(|pair| {
+                    std::mem::discriminant(&pair[0]) == std::mem::discriminant(&pair[1])
+                });
+
+                if !homogeneous {
+                    return Err(D::Error::custom(
+                        "an enum prop type's values must share one scalar type",
+                    ));
+                }
+
+                Ok(PropType::Enum(values))
+            }
             PropTypeWire::Array(wire) => Ok(PropType::Array(wire.items)),
             PropTypeWire::Object(wire) => Ok(PropType::Object(wire.fields)),
         }

@@ -5,20 +5,19 @@
 //! checker [`crate::SduiNode`] trees are parsed against.
 //!
 //! The authoritative contract is the JSON Schema in
-//! `schema/catalogue.schema.v1.json` (draft 2020-12). [`Catalogue::parse`]
-//! reads the document's `schemaVersion` to pick the schema, validates the raw
-//! JSON against it, then deserializes into these types and applies the one
-//! semantic rule JSON Schema cannot express (query-parameter names are unique
-//! across the whole catalogue).
+//! `schema/catalogue.schema.v1.json` (draft 2020-12), published via
+//! [`catalogue_schema_v1`]. [`Catalogue::parse`] reads the document's
+//! `schemaVersion`, then deserializes into these types, which mirror the
+//! schema's shape; the few constraints serde cannot express are checked
+//! explicitly. A dev-only test keeps the typed parse and the schema in
+//! agreement.
 
-use jsonschema::Validator;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::str::FromStr;
-use std::sync::OnceLock;
 use strum::{EnumString, IntoStaticStr};
 
 use crate::error::Error;
@@ -74,33 +73,6 @@ impl<'de> Deserialize<'de> for SchemaVersion {
             serde::de::Error::custom(format!("unsupported catalogue schema version `{value}`"))
         })
     }
-}
-
-/// The compiled (and cached) validator for the embedded version-1 schema.
-fn catalogue_validator() -> Result<&'static Validator, Error> {
-    static VALIDATOR: OnceLock<Result<Validator, String>> = OnceLock::new();
-
-    VALIDATOR
-        .get_or_init(|| {
-            let schema: Value = serde_json::from_str(CATALOGUE_SCHEMA_V1)
-                .map_err(|error| format!("embedded catalogue schema is not valid JSON: {error}"))?;
-
-            jsonschema::validator_for(&schema)
-                .map_err(|error| format!("embedded catalogue schema does not compile: {error}"))
-        })
-        .as_ref()
-        .map_err(|detail| Error::InvalidCatalogue {
-            detail: detail.clone(),
-        })
-}
-
-/// Validate a raw catalogue against the embedded version-1 schema.
-fn validate_schema(value: &Value) -> Result<(), Error> {
-    catalogue_validator()?
-        .validate(value)
-        .map_err(|error| Error::InvalidCatalogue {
-            detail: error.to_string(),
-        })
 }
 
 /// A components name (a catalogue key). Validated at construction: non-empty,
@@ -244,14 +216,16 @@ pub struct Catalogue {
 }
 
 impl Catalogue {
-    /// Parse a catalogue from the JSON contract, validating the raw document
-    /// against the version-1 JSON Schema and then deserializing it.
+    /// Parse a catalogue from the JSON contract: read its `schemaVersion`,
+    /// deserialize the document into the typed shape, and apply the constraints
+    /// the typed shape does not express on its own.
     ///
     /// # Errors
     ///
     /// Returns [`Error::UnsupportedSchemaVersion`] when the document declares a
     /// version this crate does not know, and [`Error::InvalidCatalogue`] when
-    /// it fails schema validation, fails to deserialize, or declares a query
+    /// it fails to deserialize, declares no components, carries a query
+    /// parameter default that does not match its type, or declares a query
     /// parameter name more than once.
     pub fn parse(value: &Value) -> Result<Self, Error> {
         match value.get("schemaVersion").and_then(Value::as_str) {
@@ -263,22 +237,22 @@ impl Catalogue {
                 });
             }
 
-            // Not a document we recognize; let the schema emit the precise
-            // error (a non-object, or a missing `schemaVersion`).
             None => {
-                validate_schema(value)?;
-
                 return Err(Error::InvalidCatalogue {
                     detail: "the catalogue is missing a string `schemaVersion`".into(),
                 });
             }
         }
 
-        validate_schema(value)?;
-
         let wire = CatalogueWire::deserialize(value).map_err(|error| Error::InvalidCatalogue {
             detail: error.to_string(),
         })?;
+
+        if wire.components.is_empty() {
+            return Err(Error::InvalidCatalogue {
+                detail: "the catalogue must declare at least one component".into(),
+            });
+        }
 
         let mut params: BTreeMap<String, ParamDefinition> = BTreeMap::new();
 
@@ -287,6 +261,14 @@ impl Catalogue {
             .values()
             .flat_map(|definition| &definition.params)
         {
+            if !param.default_matches_type() {
+                return Err(Error::InvalidCatalogue {
+                    detail: format!(
+                        "query parameter `{name}` default does not match its declared type"
+                    ),
+                });
+            }
+
             if params.insert(name.clone(), param.clone()).is_some() {
                 return Err(Error::InvalidCatalogue {
                     detail: format!("duplicate query parameter `{name}`"),
@@ -431,5 +413,112 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(error, Error::InvalidCatalogue { .. }));
+    }
+
+    #[test]
+    fn empty_catalogue_is_rejected() {
+        assert!(matches!(
+            Catalogue::parse(&json!({ "schemaVersion": "1", "components": {} })).unwrap_err(),
+            Error::InvalidCatalogue { .. }
+        ));
+    }
+
+    #[test]
+    fn enum_values_must_be_non_empty_and_homogeneous() {
+        let empty = json!({ "schemaVersion": "1", "components": { "a": { "props": {
+            "e": { "type": { "type": "enum", "values": [] } } } } } });
+
+        let mixed = json!({ "schemaVersion": "1", "components": { "a": { "props": {
+            "e": { "type": { "type": "enum", "values": ["x", 1] } } } } } });
+
+        assert!(Catalogue::parse(&empty).is_err());
+        assert!(Catalogue::parse(&mixed).is_err());
+    }
+
+    #[test]
+    fn null_param_default_is_rejected() {
+        assert!(
+            Catalogue::parse(&json!({
+                "schemaVersion": "1",
+                "components": { "a": { "params": { "q": { "type": "string", "default": null } } } }
+            }))
+            .is_err()
+        );
+    }
+}
+
+#[cfg(test)]
+mod schema_agreement {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn validator() -> jsonschema::Validator {
+        let schema: Value = serde_json::from_str(catalogue_schema_v1()).unwrap();
+        jsonschema::validator_for(&schema).unwrap()
+    }
+
+    fn fixtures() -> Vec<Value> {
+        vec![
+            json!({
+                "schemaVersion": "1",
+                "components": { "screen": { "description": "root", "props": {} } }
+            }),
+            json!({
+                "schemaVersion": "1",
+                "components": {
+                    "a": {
+                        "props": {
+                            "n": { "type": "number" },
+                            "e": { "type": { "type": "enum", "values": ["x", "y"] } },
+                            "arr": { "type": { "type": "array", "items": "string" } },
+                            "obj": {
+                                "type": {
+                                    "type": "object",
+                                    "fields": { "f": { "type": "boolean" } }
+                                }
+                            }
+                        },
+                        "params": { "q": { "type": "string", "default": "z" } }
+                    }
+                }
+            }),
+            json!({ "schemaVersion": "1", "components": {} }),
+            json!({ "schemaVersion": "1", "components": { "a": { "props": {
+                "e": { "type": { "type": "enum", "values": [] } } } } } }),
+            json!({ "schemaVersion": "1", "components": { "a": { "props": {
+                "e": { "type": { "type": "enum", "values": ["x", 1] } } } } } }),
+            json!({ "schemaVersion": "1", "components": { "a": { "params": {
+                "q": { "type": "string", "default": 1 } } } } }),
+            json!({ "schemaVersion": "1", "components": { "a": { "params": {
+                "q": { "type": "string", "default": null } } } } }),
+            json!({ "schemaVersion": "1", "components": {
+                "a": { "description": "", "props": {}, "nope": 1 } } }),
+            json!({ "schemaVersion": "1", "components": {
+                "bad slug": { "description": "", "props": {} } } }),
+            json!({ "schemaVersion": "1", "components": {
+                "a": { "props": { "t": { "type": "unknown" } } } } }),
+            json!({ "schemaVersion": "1" }),
+            json!({ "components": {} }),
+            json!({ "schemaVersion": "2", "components": { "a": {} } }),
+            json!("not an object"),
+        ]
+    }
+
+    #[test]
+    fn typed_parse_agrees_with_the_published_schema() {
+        let validator = validator();
+
+        for fixture in fixtures() {
+            let by_schema = validator.validate(&fixture).is_ok();
+            let by_parse = Catalogue::parse(&fixture).is_ok();
+
+            assert_eq!(
+                by_schema, by_parse,
+                "schema and typed parse disagree for {fixture}"
+            );
+        }
     }
 }

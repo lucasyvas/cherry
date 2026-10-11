@@ -25,7 +25,7 @@ cherry-sdui = { path = "libs/cherry-sdui" }
 anyhow = "1"
 axum = "0.8"
 base64 = "0.23"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 config = "0.15"
 jsonschema = { version = "0.58", default-features = false }
 regex = "1"
@@ -68,4 +68,10 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+strip = "symbols"
+
+# Mirrors release but keeps the symbol table, which `cargo bloat` needs to
+# attribute size. Builds into its own `target/bloat` dir.
+[profile.bloat]
+inherits = "release"
 strip = "debuginfo"
