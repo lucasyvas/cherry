@@ -3,8 +3,8 @@
 
 pre-commit:
   commands:
-    # Skips files without a known comment style (eg. JSON, Markdown). Mirror in .zed/settings.json
     spdx:
+      # Skips files without a known comment style (eg. JSON, Markdown). Mirror in .zed/settings.json
       glob: "*.{rs,ts,tsx,js,jsx,mjs,cjs,css,sql,toml,yml,yaml,sh,bash,html}"
       run: mise run license:stamp -- {staged_files} && git add -- {staged_files}
 
