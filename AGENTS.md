@@ -333,8 +333,8 @@ wrapped immediately, exposed only at the sqlx connect), `CHERRY_ENCRYPTION_KEY`,
 `CHERRY_PG_ADMIN_USERNAME/PASSWORD` (admin creds). `.env.example` documents the app
 variables; `.env` is never committed; the superuser lives only in the moon
 `cherry-core:migrate` task. Log filtering is the one non-`CHERRY_*` knob: `RUST_LOG`
-drives `tracing_subscriber` (in-code default `info`); `.env.example` sets it to
-`debug`.
+drives `tracing_subscriber` (in-code default `info`); `.env.example` enables `debug`
+for the workspace crates (`cherry=debug`).
 
 ## Frontend & client SDK
 
