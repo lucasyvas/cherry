@@ -46,6 +46,7 @@ async fn appends_a_catalogue_version() {
 async fn updates_a_catalogue_name() {
     let harness = Harness::new().await;
     let mut session = harness.session().await;
+
     let catalogue = session.components().create_catalogue().await;
 
     let org = session.org;

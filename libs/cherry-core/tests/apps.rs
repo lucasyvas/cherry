@@ -20,8 +20,8 @@ use utils::Harness;
 async fn creates_an_app() {
     let harness = Harness::new().await;
     let mut session = harness.session().await;
-    let catalogue = session.components().create_catalogue().await;
 
+    let catalogue = session.components().create_catalogue().await;
     let app = session.apps().create_app(catalogue.components_id).await;
 
     assert_eq!(app.components_id, catalogue.components_id);
@@ -31,6 +31,7 @@ async fn creates_an_app() {
 async fn updates_an_app_name() {
     let harness = Harness::new().await;
     let mut session = harness.session().await;
+
     let catalogue = session.components().create_catalogue().await;
     let app = session.apps().create_app(catalogue.components_id).await;
 
@@ -58,6 +59,7 @@ async fn updates_an_app_name() {
 async fn rejects_creating_an_app_for_a_missing_catalogue() {
     let harness = Harness::new().await;
     let mut session = harness.session().await;
+
     let missing = ComponentsId::new();
 
     let org = session.org;
