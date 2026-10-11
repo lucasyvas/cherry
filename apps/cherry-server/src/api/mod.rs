@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#[cfg(feature = "openapi")]
+mod docs;
+
 pub mod v1;
 
 use axum::Router;
 use cherry_core::V1Services;
-use tower_http::cors::CorsLayer;
 
 pub fn router(services: V1Services) -> Router {
     let router = Router::<V1Services>::new()
@@ -13,7 +15,7 @@ pub fn router(services: V1Services) -> Router {
         .with_state(services);
 
     #[cfg(feature = "openapi")]
-    let router = router.merge(crate::docs::router());
+    let router = router.merge(docs::router());
 
-    router.layer(CorsLayer::permissive())
+    router
 }

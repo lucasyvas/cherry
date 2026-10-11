@@ -255,8 +255,8 @@ org id; an organization is soft-deleted only when it has no live dependents.
   versioned layout → 404; a stored layout that cannot be run or parsed against its
   pinned catalogue → 500 (an internal defect, not a conflict); anything else → 500,
   generic message, logged.
-- **Transport.** The API router carries `CorsLayer::permissive()`, and the whole app is
-  wrapped in `NormalizePathLayer::trim_trailing_slash()` so a trailing slash routes to the
+- **Transport.** The whole app is wrapped in
+  `NormalizePathLayer::trim_trailing_slash()` so a trailing slash routes to the
   same path.
 - **Observability.** A single `tower_http::TraceLayer` at the `Router` boundary opens an
   `http` span (`method`, `path`, `request_id` only — never the query string, bodies, or

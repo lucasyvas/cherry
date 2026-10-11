@@ -13,7 +13,7 @@ use axum::Router;
 use utoipa::OpenApi;
 use utoipa_scalar::{Scalar, Servable};
 
-use crate::api;
+use super::v1;
 
 /// The aggregated document: all API versions, one view.
 #[derive(OpenApi)]
@@ -23,7 +23,7 @@ use crate::api;
         description = "Server-driven UI compiler: manage organizations, databases, components catalogues, models, apps, and views.",
         license(name = "AGPL-3.0-or-later"),
     ),
-    nest((path = "/v1", api = api::v1::ApiDocV1))
+    nest((path = "/v1", api = v1::ApiDocV1))
 )]
 pub struct ApiDoc;
 

@@ -42,7 +42,7 @@ thiserror = "2"
 time = "0.3"
 tokio = "1"
 tower = "0.5"
-tower-http = { version = "0.7", features = ["cors", "normalize-path", "request-id", "trace"] }
+tower-http = { version = "0.7", features = ["normalize-path", "request-id", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
