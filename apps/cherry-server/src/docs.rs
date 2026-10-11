@@ -27,7 +27,9 @@ use crate::api;
 )]
 pub struct ApiDoc;
 
+const HTML: &str = include_str!("docs/scalar.html");
+
 /// Mount the Scalar UI (with the embedded spec) at `/api/docs`.
 pub fn router() -> Router {
-    Router::new().merge(Scalar::with_url("/api/docs", ApiDoc::openapi()))
+    Router::new().merge(Scalar::with_url("/api/docs", ApiDoc::openapi()).custom_html(HTML))
 }
