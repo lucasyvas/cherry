@@ -45,6 +45,22 @@ tasks:
     deps:
       - cherry-sdk-react:check
       - cherry-ui:check
+      - cherry-server:ready
+
+  ready:
+    deps:
+      - target: cherry-docs:dev
+        type: 'wait'
+    script: |
+      echo 'waiting for cherry-docs on :5173' >&2
+      until curl -fsL --max-time 2 -o /dev/null http://127.0.0.1:5173/ 2>/dev/null; do
+        sleep 1
+      done
+    options:
+      cache: false
+      internal: true
+      runInCI: false
+      outputStyle: 'stream'
 
   register-datasource:
     deps:

@@ -387,7 +387,8 @@ for the workspace crates (`cherry=debug`).
   code/config files, so a docs-only change skips the devcontainer); the full local gate is
   `moon run :check :clippy :test-unit :test-integration :test-e2e :build` plus `license:check`, all
   green. Pure system toolchain; tool versions pinned via mise (`rust` stable, node, pnpm,
-  `moon`, nextest, wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI — mise's
+  `moon` — `latest` must be ≥2.6 for the `:ready` tasks' `deps` `wait` type — nextest,
+  wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI; mise's
   `npm:` tools install via pnpm, selected by `[settings.npm] package_manager`).
 - **Lints:** `unsafe_code = forbid`, `missing_docs = warn`; clippy denies `unwrap_used`,
   `expect_used`, `await_holding_lock`, `await_holding_refcell_ref`. Edition 2024,
@@ -464,7 +465,9 @@ for the workspace crates (`cherry=debug`).
   Seeding is never in the frequent path. The `dev` tasks are run-only (they no longer
   migrate or seed): `moon run cherry-server:dev` serves
   `127.0.0.1:3000` and `moon run cherry-docs:dev` starts Astro, both assuming `db:seed`
-  has run.
+  has run. Each app also declares an internal `:ready` task that `wait`s on its own
+  `dev` task and polls its health endpoint, so depending on `:<app>:ready` brings the
+  app up and waits until it serves; `cherry-docs:dev` depends on `cherry-server:ready`.
 - **Dev container & mise tasks.** `.devcontainer/` builds Debian + PGDG `psql` + Docker CLI
   + mise, joins the shared `cherry` network (so `cherry-pg`/`cherry-docs-pg` resolve
   by service name — `containerEnv` overrides the DB host and the docs database URL, which win

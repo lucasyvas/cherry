@@ -46,6 +46,21 @@ tasks:
       persistent: true
       envFile: true
 
+  ready:
+    deps:
+      - target: cherry-server:dev
+        type: 'wait'
+    script: |
+      echo 'waiting for cherry-server on :3000' >&2
+      until curl -fs --max-time 2 -o /dev/null http://127.0.0.1:3000/health 2>/dev/null; do
+        sleep 1
+      done
+    options:
+      cache: false
+      internal: true
+      runInCI: false
+      outputStyle: 'stream'
+
   build:
     command: cargo build --release --no-default-features
     inputs:
