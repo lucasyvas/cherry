@@ -524,15 +524,14 @@ for the workspace crates (`cherry=debug`).
   hands it the TTY rather than capturing/prefixing its I/O.
 - **CI.** `.github/workflows/ci.yml` pre-builds the dev container and runs the gated
   suite inside it, reusing the same `.devcontainer/`. An `image` job builds the container
-  (Dockerfile + features) with `devcontainers/ci` over the `docker-container` buildx
-  driver (so the registry build cache can be exported), tags it by a hash of
-  `.devcontainer/**`, pushes it to GHCR and resolves the pushed digest; a `gate` job then
-  runs in that image
-  via `container:` (pinned by digest, running as the image's `dev` user) and runs
-  `deps:install` then `test:all --lcov`, uploading `target/llvm-cov/lcov.info`. Because
-  `container:` cannot read `devcontainer.json`, the gate re-applies only what it drops
-  (the tool-home env), derives `containerEnv` from `.devcontainer/devcontainer.json` at
-  run time, and materializes the rest of the app config from `.env.example`; the
+  (Dockerfile + features) with `devcontainers/ci`, tags it `sha-<hash of
+  .devcontainer/**>`, and pushes it to GHCR (the action pushes from its post step, so the
+  tag reaches the registry only once the job finishes); a `gate` job then runs in that
+  image via `container:` (pinned to that content tag, running as the image's `dev` user)
+  and runs `deps:install` then `test:all --lcov`, uploading `target/llvm-cov/lcov.info`.
+  Because `container:` cannot read `devcontainer.json`, the gate re-applies only what it
+  drops (the tool-home env), derives `containerEnv` from `.devcontainer/devcontainer.json`
+  at run time, and materializes the rest of the app config from `.env.example`; the
   datastores come from GitHub `services:` (no Docker socket), and `db:up` is a no-op when
   `CI` is set, so the gate never touches compose. External fork PRs are skipped — a
   read-only token can neither push nor read the private GHCR package.
