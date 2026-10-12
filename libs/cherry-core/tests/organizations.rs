@@ -13,6 +13,7 @@
 mod utils;
 
 use cherry_core::organizations::Name;
+use cherry_core::{OrgId, Pagination};
 use utils::Harness;
 
 #[tokio::test]
@@ -74,4 +75,47 @@ async fn creates_an_organization_in_admin_scope() {
         .unwrap();
 
     assert_eq!(created.name, "created-org");
+}
+
+#[tokio::test]
+async fn pages_organizations_by_id() {
+    let harness = Harness::new().await;
+    let mut session = harness.session().await;
+
+    let services = session.services;
+    let tx = &mut session.tx;
+
+    for suffix in ["a", "b", "c"] {
+        services
+            .organizations
+            .create(
+                Some(&mut tx.as_admin()),
+                Name::try_from(format!("page-org-{suffix}")).unwrap(),
+            )
+            .await
+            .unwrap();
+    }
+
+    let page = services
+        .organizations
+        .list(Some(&mut tx.as_admin()), Pagination::new(1, None).unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(page.items().len(), 1);
+    assert!(page.next_cursor().is_some());
+
+    let older: OrgId = page.items()[0].id;
+
+    let next = services
+        .organizations
+        .list(
+            Some(&mut tx.as_admin()),
+            Pagination::new(1, Some(older)).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(next.items().len(), 1);
+    assert_ne!(next.items()[0].id, older);
 }

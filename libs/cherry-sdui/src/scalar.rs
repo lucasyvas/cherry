@@ -61,3 +61,38 @@ pub(crate) fn json_type(value: &serde_json::Value) -> &'static str {
         serde_json::Value::Object(_) => "object",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_reads_every_scalar_kind() {
+        assert_eq!(
+            Scalar::parse(&json!("hi")).unwrap(),
+            Scalar::String("hi".into())
+        );
+        assert_eq!(Scalar::parse(&json!(1.5)).unwrap(), Scalar::Number(1.5));
+        assert_eq!(Scalar::parse(&json!(true)).unwrap(), Scalar::Bool(true));
+    }
+
+    #[test]
+    fn parse_rejects_non_scalars() {
+        for value in [json!(null), json!([1, 2]), json!({ "a": 1 })] {
+            assert!(Scalar::parse(&value).is_err());
+        }
+    }
+
+    #[test]
+    fn json_type_names_every_json_kind() {
+        assert_eq!(json_type(&json!(null)), "null");
+        assert_eq!(json_type(&json!(true)), "boolean");
+        assert_eq!(json_type(&json!(1)), "number");
+        assert_eq!(json_type(&json!("s")), "string");
+        assert_eq!(json_type(&json!([])), "array");
+        assert_eq!(json_type(&json!({})), "object");
+    }
+}

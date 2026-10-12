@@ -26,3 +26,19 @@ impl From<crate::db::Error> for SecretsError {
         Self::Error(Box::new(err))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::mocks::driver::no_sqlstate;
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn every_source_wraps_into_unexpected() {
+        assert!(matches!(
+            SecretsError::from(no_sqlstate()),
+            SecretsError::Error(_)
+        ));
+        assert!(matches!(SecretsError::from(tx()), SecretsError::Error(_)));
+    }
+}

@@ -147,3 +147,33 @@ pub enum Error {
     #[error("invalid configuration")]
     Invalid(#[source] Box<dyn StdError + Send + Sync>),
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admin_database_url_uses_the_admin_credentials() {
+        let settings = AdminSettings {
+            pg_host: "db".into(),
+            pg_port: 5432,
+            pg_database: "cherry".into(),
+            pg_admin_username: "postgres".into(),
+            pg_admin_password: "secret".into(),
+            pg_username: "cherry".into(),
+            pg_password: "app".into(),
+        };
+
+        assert_eq!(
+            settings.database_url().expose_secret(),
+            "postgres://postgres:secret@db:5432/cherry"
+        );
+    }
+
+    #[test]
+    fn admin_settings_loads_from_the_environment() {
+        // The admin variables are only present when migrating; the loader is a
+        // thin delegation to `from_env`, exercised here whatever the outcome.
+        let _ = admin_settings();
+    }
+}

@@ -13,7 +13,7 @@
 mod utils;
 
 use cherry_core::apps::Name as AppName;
-use cherry_core::{AppId, AppsError, ComponentsId};
+use cherry_core::{AppId, AppsError, ComponentsId, Pagination};
 use utils::Harness;
 
 #[tokio::test]
@@ -78,4 +78,49 @@ async fn rejects_creating_an_app_for_a_missing_catalogue() {
         .await;
 
     assert!(matches!(error, Err(AppsError::ComponentsNotFound(id)) if id == missing));
+}
+
+#[tokio::test]
+async fn pages_apps_by_id() {
+    let harness = Harness::new().await;
+    let mut session = harness.session().await;
+
+    let catalogue = session.components().create_catalogue().await;
+
+    session.apps().create_app(catalogue.components_id).await;
+    session.apps().create_app(catalogue.components_id).await;
+    let newest = session.apps().create_app(catalogue.components_id).await;
+
+    let org = session.org;
+    let services = session.services;
+    let tx = &mut session.tx;
+
+    let page = services
+        .apps
+        .list(
+            Some(&mut tx.as_org()),
+            org,
+            Pagination::new(1, None).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(page.items().len(), 1);
+    assert_eq!(page.items()[0].id, newest.id);
+    assert!(page.next_cursor().is_some());
+
+    let older = page.items()[0].id;
+
+    let next = services
+        .apps
+        .list(
+            Some(&mut tx.as_org()),
+            org,
+            Pagination::new(1, Some(older)).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(next.items().len(), 1);
+    assert_ne!(next.items()[0].id, older);
 }

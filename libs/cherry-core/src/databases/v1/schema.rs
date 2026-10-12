@@ -163,3 +163,48 @@ pub(crate) const DATABASES_COLUMNS: [Databases; 8] = [
     Databases::CreatedAt,
     Databases::UpdatedAt,
 ];
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+    use secrecy::ExposeSecret;
+
+    #[test]
+    fn a_valid_connection_url_is_accepted() {
+        let url = ConnectionUrl::try_from("postgres://user:pw@db:5432/cherry").unwrap();
+        let secret: SecretValue = url.into();
+
+        assert_eq!(secret.expose_secret(), "postgres://user:pw@db:5432/cherry");
+    }
+
+    #[test]
+    fn a_connection_url_is_validated() {
+        assert!(matches!(
+            ConnectionUrl::try_from("nonsense"),
+            Err(ConnectionUrlError::Parse(_))
+        ));
+        assert!(matches!(
+            ConnectionUrl::try_from("mysql://db"),
+            Err(ConnectionUrlError::Scheme(scheme)) if scheme == "mysql"
+        ));
+
+        let long = format!("postgres://db/{}", "a".repeat(CONNECTION_URL_MAX_LEN));
+
+        assert!(matches!(
+            ConnectionUrl::try_from(long.as_str()),
+            Err(ConnectionUrlError::TooLong(_))
+        ));
+        assert!(matches!(
+            ConnectionUrl::try_from(long),
+            Err(ConnectionUrlError::TooLong(_))
+        ));
+    }
+
+    #[test]
+    fn a_connection_url_deserializes() {
+        assert!(serde_json::from_str::<ConnectionUrl>("\"postgres://db\"").is_ok());
+        assert!(serde_json::from_str::<ConnectionUrl>("\"nonsense\"").is_err());
+    }
+}

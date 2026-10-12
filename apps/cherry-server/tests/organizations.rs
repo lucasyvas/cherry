@@ -8,7 +8,8 @@
 mod utils;
 
 use axum::http::StatusCode;
-use serde_json::Value;
+use cherry_core::OrgId;
+use serde_json::{Value, json};
 use utils::Harness;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -85,4 +86,81 @@ async fn rejects_a_malformed_cursor() {
         .await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn updates_an_organization() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let response = session
+        .organizations
+        .update(session.org, &json!({ "name": "org-renamed" }))
+        .send()
+        .await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn returns_not_found_for_an_unknown_organization() {
+    let harness = Harness::new().await;
+
+    assert_eq!(
+        harness
+            .client
+            .organizations
+            .get(OrgId::new())
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        harness
+            .client
+            .organizations
+            .update(OrgId::new(), &json!({ "name": "ghost" }))
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        harness
+            .client
+            .organizations
+            .delete(OrgId::new())
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_an_organization_without_a_name() {
+    let harness = Harness::new().await;
+
+    let response = harness.client.organizations.create(&json!({})).send().await;
+
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_deleting_an_organization_with_dependents() {
+    let harness = Harness::new().await;
+    let org = harness.new_org().await;
+    let scoped = harness.client.with_org(org);
+
+    let _: cherry_core::ComponentsId = scoped
+        .components
+        .create(&utils::catalogue("catalogue"))
+        .send()
+        .await
+        .created("components_id");
+
+    let response = harness.client.organizations.delete(org).send().await;
+
+    assert_eq!(response.status, StatusCode::CONFLICT);
 }

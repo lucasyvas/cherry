@@ -212,3 +212,18 @@ pub type HandlerResult<T> = Result<Response<T>, HandlerError>;
 /// A list handler result: a versioned list response, or an unexpected error
 /// (→ 500).
 pub type HandlerListResult<T> = Result<ResponseList<T>, HandlerError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handler_error_renders_a_generic_500() {
+        let error: HandlerError = anyhow::anyhow!("boom").into();
+
+        assert_eq!(
+            error.into_response().status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+}

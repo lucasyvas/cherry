@@ -102,3 +102,29 @@ pub fn trace(router: Router) -> Router {
 
     router.layer(layers)
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use axum::routing::get;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn logs_a_server_error_and_propagates_the_request_id() {
+        let app = trace(
+            Router::new().route("/boom", get(|| async { StatusCode::INTERNAL_SERVER_ERROR })),
+        );
+
+        let response = app
+            .oneshot(Request::builder().uri("/boom").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(response.headers().contains_key(REQUEST_ID_HEADER));
+    }
+}

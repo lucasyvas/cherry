@@ -414,4 +414,121 @@ mod tests {
 
         assert!(resolve("age", &definition, Some("old")).is_err());
     }
+
+    fn number_param(default: Option<Scalar>) -> ParamDefinition {
+        ParamDefinition {
+            description: String::new(),
+            ty: ParamType::Number,
+            default,
+        }
+    }
+
+    fn bool_param(default: Option<Scalar>) -> ParamDefinition {
+        ParamDefinition {
+            description: String::new(),
+            ty: ParamType::Bool,
+            default,
+        }
+    }
+
+    #[test]
+    fn resolves_supplied_values_by_declared_type() {
+        assert_eq!(
+            resolve("s", &string_param(None), Some("hello")).unwrap(),
+            ParamValue::String(Some("hello".into()))
+        );
+        assert_eq!(
+            resolve("n", &number_param(None), Some("42.5")).unwrap(),
+            ParamValue::Number(Some(42.5))
+        );
+
+        let boolean = bool_param(None);
+
+        for (raw, expected) in [("true", true), ("1", true), ("false", false), ("0", false)] {
+            assert_eq!(
+                resolve("b", &boolean, Some(raw)).unwrap(),
+                ParamValue::Bool(Some(expected))
+            );
+        }
+
+        assert!(resolve("b", &boolean, Some("yes")).is_err());
+    }
+
+    #[test]
+    fn missing_values_use_defaults_or_a_typed_null() {
+        assert_eq!(
+            resolve("s", &string_param(Some(Scalar::String("x".into()))), None).unwrap(),
+            ParamValue::String(Some("x".into()))
+        );
+        assert_eq!(
+            resolve("n", &number_param(Some(Scalar::Number(7.0))), None).unwrap(),
+            ParamValue::Number(Some(7.0))
+        );
+        assert_eq!(
+            resolve("b", &bool_param(Some(Scalar::Bool(true))), None).unwrap(),
+            ParamValue::Bool(Some(true))
+        );
+
+        assert_eq!(
+            resolve("n", &number_param(None), None).unwrap(),
+            ParamValue::Number(None)
+        );
+        assert_eq!(
+            resolve("b", &bool_param(None), None).unwrap(),
+            ParamValue::Bool(None)
+        );
+    }
+
+    #[test]
+    fn prepares_placeholders_values_and_rejects_unknown_params() {
+        let definitions = BTreeMap::from([
+            (
+                "a".to_owned(),
+                string_param(Some(Scalar::String("x".into()))),
+            ),
+            ("b".to_owned(), number_param(None)),
+            ("c".to_owned(), bool_param(None)),
+        ]);
+
+        let request = Params::from([("c".to_owned(), "true".to_owned())]);
+
+        let prepared = prepare(
+            "{{a}} {{b}} {{c}}",
+            Dialect::Postgres,
+            &definitions,
+            &request,
+        )
+        .unwrap();
+
+        assert_eq!(prepared.sql, "$1 $2 $3");
+        assert_eq!(
+            prepared.values,
+            vec![
+                ParamValue::String(Some("x".into())),
+                ParamValue::Number(None),
+                ParamValue::Bool(Some(true)),
+            ]
+        );
+
+        // Exercises `ParamValue::bind` for each declared type.
+        let _query = prepared.query();
+
+        assert!(
+            prepare(
+                "{{missing}}",
+                Dialect::Postgres,
+                &definitions,
+                &Params::new()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn prepare_rejects_a_supplied_value_that_does_not_parse() {
+        let definitions = BTreeMap::from([("n".to_owned(), number_param(None))]);
+        let request = Params::from([("n".to_owned(), "not-a-number".to_owned())]);
+
+        assert!(prepare("{{n}}", Dialect::Postgres, &definitions, &request).is_err());
+    }
 }

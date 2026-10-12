@@ -78,3 +78,54 @@ impl From<crate::pagination::CursorError> for DatabasesError {
         Self::Error(Box::new(err))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::mocks::driver::{no_sqlstate, sqlstate};
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn every_source_wraps_into_unexpected() {
+        assert!(matches!(
+            DatabasesError::from(no_sqlstate()),
+            DatabasesError::Error(_)
+        ));
+        assert!(matches!(
+            DatabasesError::from(tx()),
+            DatabasesError::Error(_)
+        ));
+        assert!(matches!(
+            DatabasesError::from(crate::secrets::SecretsError::from(no_sqlstate())),
+            DatabasesError::Error(_)
+        ));
+        assert!(matches!(
+            DatabasesError::from(crate::pagination::CursorError::Malformed),
+            DatabasesError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn write_maps_a_unique_collision_to_name_conflict() {
+        assert!(matches!(
+            DatabasesError::from_write(sqlstate("23505")),
+            DatabasesError::NameConflict
+        ));
+        assert!(matches!(
+            DatabasesError::from_write(no_sqlstate()),
+            DatabasesError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn delete_maps_a_restrict_to_has_views() {
+        assert!(matches!(
+            DatabasesError::from_delete(sqlstate("23001")),
+            DatabasesError::HasViews
+        ));
+        assert!(matches!(
+            DatabasesError::from_delete(no_sqlstate()),
+            DatabasesError::Error(_)
+        ));
+    }
+}

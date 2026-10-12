@@ -7,7 +7,11 @@
 //! subtree on drop.
 
 use cherry_core::db::default_org_id;
-use cherry_core::{OrgId, ServicesArgs, create_services};
+
+use cherry_core::{
+    ComponentsId, OrgId, ServicesArgs, V1Services, Version, ViewId, create_services,
+};
+
 use cherry_render::AiConfig;
 use cherry_server::state::AppState;
 use secrecy::ExposeSecret;
@@ -28,6 +32,12 @@ pub struct Harness {
     pub client: Client,
     /// The seeded `cherry` organization id.
     pub org: OrgId,
+    /// The app-role connection URL, so a test can register a reachable tenant
+    /// database.
+    pub app_database_url: String,
+    /// The composed services, so a test can seed rows the background render
+    /// would otherwise write.
+    pub services: V1Services,
     created: RefCell<Vec<OrgId>>,
 }
 
@@ -57,22 +67,32 @@ impl Harness {
         .v1;
 
         let org = default_org_id(&pool).await.expect("seeded org");
-        let client = Client::new(cherry_server::router(AppState { services }));
+
+        let client = Client::new(cherry_server::router(AppState {
+            services: services.clone(),
+        }));
 
         Self {
             pool,
             client,
             org,
+            app_database_url: config.core.database_url().expose_secret().to_string(),
+            services,
             created: RefCell::new(Vec::new()),
         }
     }
 
     /// Create a fresh organization and track it for cleanup on drop.
     pub async fn new_org(&self) -> OrgId {
+        self.new_org_named(&unique("org")).await
+    }
+
+    /// Create an organization with an explicit name and track it for cleanup.
+    pub async fn new_org_named(&self, name: &str) -> OrgId {
         let response = self
             .client
             .organizations
-            .create(&json!({ "name": unique("org") }))
+            .create(&json!({ "name": name }))
             .send()
             .await;
 
@@ -90,6 +110,31 @@ impl Harness {
             client: self.client.with_org(org),
             org,
         }
+    }
+
+    /// Seed a stored layout for `view_id`, pinning `query` to the catalogue's
+    /// latest version. Stored layouts are normally written by the background
+    /// render; seeding one lets the read path materialize without a provider.
+    pub async fn seed_layout(
+        &self,
+        org: OrgId,
+        view_id: ViewId,
+        components_id: ComponentsId,
+        query: &str,
+    ) -> anyhow::Result<()> {
+        let version = self
+            .services
+            .components
+            .get_version(None, org, components_id, Version::new(1)?)
+            .await?
+            .expect("a fresh catalogue has a first version");
+
+        self.services
+            .views
+            .upsert_layout(None, org, view_id, components_id, version.id, query)
+            .await?;
+
+        Ok(())
     }
 
     /// Tombstone every tracked org. Drop cannot await, so teardown blocks the

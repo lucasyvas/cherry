@@ -65,3 +65,50 @@ impl From<crate::pagination::CursorError> for OrganizationsError {
         Self::Error(Box::new(err))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::mocks::driver::{no_sqlstate, sqlstate};
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn every_source_wraps_into_unexpected() {
+        assert!(matches!(
+            OrganizationsError::from(no_sqlstate()),
+            OrganizationsError::Error(_)
+        ));
+        assert!(matches!(
+            OrganizationsError::from(tx()),
+            OrganizationsError::Error(_)
+        ));
+        assert!(matches!(
+            OrganizationsError::from(crate::pagination::CursorError::Malformed),
+            OrganizationsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn insert_maps_a_unique_collision_to_already_exists() {
+        assert!(matches!(
+            OrganizationsError::from_insert(sqlstate("23505")),
+            OrganizationsError::AlreadyExists
+        ));
+        assert!(matches!(
+            OrganizationsError::from_insert(no_sqlstate()),
+            OrganizationsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn delete_maps_a_restrict_to_has_dependents() {
+        assert!(matches!(
+            OrganizationsError::from_delete(sqlstate("23001")),
+            OrganizationsError::HasDependents
+        ));
+        assert!(matches!(
+            OrganizationsError::from_delete(no_sqlstate()),
+            OrganizationsError::Error(_)
+        ));
+    }
+}

@@ -375,6 +375,45 @@ mod tests {
     }
 
     #[test]
+    fn schema_version_deserialization_rejects_unknown_versions() {
+        let error = serde_json::from_value::<SchemaVersion>(json!("2")).unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported catalogue schema version")
+        );
+    }
+
+    #[test]
+    fn slug_conversions_normalize_and_reject() {
+        let slug = ComponentsSlug::try_from("screen").unwrap();
+
+        assert_eq!(
+            ComponentsSlug::try_from(String::from("screen")).unwrap(),
+            slug
+        );
+        assert_eq!(&*slug, "screen");
+        assert!(matches!(
+            ComponentsSlug::try_from("bad slug").unwrap_err(),
+            Error::InvalidSlug { .. }
+        ));
+    }
+
+    #[test]
+    fn catalogue_exposes_its_components() {
+        let catalogue = Catalogue::parse(&json!({
+            "schemaVersion": "1",
+            "components": { "screen": { "description": "root" } }
+        }))
+        .unwrap();
+
+        assert_eq!(catalogue.iter().count(), 1);
+        assert!(!catalogue.is_empty());
+        assert!(catalogue.contains_key(&ComponentsSlug::new("screen").unwrap()));
+    }
+
+    #[test]
     fn schema_and_serde_agree_across_shapes() {
         let value = json!({
             "schemaVersion": "1",

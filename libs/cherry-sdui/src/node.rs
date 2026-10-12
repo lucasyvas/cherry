@@ -468,6 +468,10 @@ mod tests {
                             }
                         }
                     }
+                },
+                "toggle": {
+                    "description": "A switch",
+                    "props": { "on": { "description": "Whether on", "required": true, "type": "boolean" } }
                 }
             }
         }))
@@ -495,11 +499,10 @@ mod tests {
         assert_eq!(node.components.as_str(), "screen");
         assert_eq!(node.children.len(), 1);
 
-        let PropValue::Node(heading) = &node.children[0].props["heading"] else {
-            panic!("expected a node-valued heading prop");
-        };
-
-        assert_eq!(heading.components.as_str(), "text");
+        assert!(matches!(
+            &node.children[0].props["heading"],
+            PropValue::Node(heading) if heading.components.as_str() == "text"
+        ));
     }
 
     #[test]
@@ -511,11 +514,10 @@ mod tests {
             }))
             .unwrap();
 
-        let PropValue::Array(rows) = &node.props["rows"] else {
-            panic!("expected an array");
-        };
-
-        assert_eq!(rows.len(), 2);
+        assert!(matches!(
+            &node.props["rows"],
+            PropValue::Array(rows) if rows.len() == 2
+        ));
     }
 
     #[test]
@@ -555,6 +557,72 @@ mod tests {
             .unwrap_err();
 
         assert!(matches!(error, Error::TypeMismatch { found, .. } if found == "string"));
+    }
+
+    #[test]
+    fn a_non_object_or_typeless_node_is_rejected() {
+        assert!(matches!(
+            catalogue().parse_node(&json!(1)).unwrap_err(),
+            Error::TypeMismatch { expected, .. } if expected == "object"
+        ));
+        assert!(matches!(
+            catalogue().parse_node(&json!({ "props": {} })).unwrap_err(),
+            Error::TypeMismatch { expected, .. } if expected == "string"
+        ));
+    }
+
+    #[test]
+    fn a_string_prop_rejects_a_non_string() {
+        let error = catalogue()
+            .parse_node(&json!({ "type": "screen", "props": { "title": 5 } }))
+            .unwrap_err();
+
+        assert!(matches!(error, Error::TypeMismatch { expected, .. } if expected == "string"));
+    }
+
+    #[test]
+    fn a_bool_prop_parses_and_rejects() {
+        assert!(
+            catalogue()
+                .parse_node(&json!({ "type": "toggle", "props": { "on": true } }))
+                .is_ok()
+        );
+
+        let error = catalogue()
+            .parse_node(&json!({ "type": "toggle", "props": { "on": "yes" } }))
+            .unwrap_err();
+
+        assert!(matches!(error, Error::TypeMismatch { expected, .. } if expected == "boolean"));
+    }
+
+    #[test]
+    fn object_fields_reject_unknown_and_missing() {
+        let unknown = catalogue()
+            .parse_node(&json!({
+                "type": "list",
+                "props": { "rows": [{ "label": "a", "nope": 1 }] }
+            }))
+            .unwrap_err();
+
+        assert!(matches!(unknown, Error::UnknownProp { path } if path.ends_with("nope")));
+
+        let missing = catalogue()
+            .parse_node(&json!({
+                "type": "list",
+                "props": { "rows": [{ "value": 1 }] }
+            }))
+            .unwrap_err();
+
+        assert!(matches!(missing, Error::MissingProp { path } if path.ends_with("label")));
+    }
+
+    #[test]
+    fn a_store_without_props_declares_an_empty_scope() {
+        let node = catalogue()
+            .parse_node(&json!({ "type": CHERRY_STORE }))
+            .unwrap();
+
+        assert_eq!(node.components.as_str(), CHERRY_STORE);
     }
 
     #[test]

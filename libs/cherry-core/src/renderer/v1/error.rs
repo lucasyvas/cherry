@@ -73,3 +73,14 @@ impl From<crate::db::Error> for RendererError {
         Self::Error(Box::new(err))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RendererError;
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn a_transaction_failure_wraps_into_unexpected() {
+        assert!(matches!(RendererError::from(tx()), RendererError::Error(_)));
+    }
+}

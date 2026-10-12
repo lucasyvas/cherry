@@ -191,3 +191,60 @@ pub(crate) const MODELS_COLUMNS: [Models; 7] = [
     Models::CreatedAt,
     Models::UpdatedAt,
 ];
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn a_valid_url_is_parsed() {
+        let url = OpenAiUrl::try_from("https://api.example.com/v1").unwrap();
+
+        assert_eq!(url.as_str(), "https://api.example.com/v1");
+        assert_eq!(url.into_inner(), "https://api.example.com/v1");
+    }
+
+    #[test]
+    fn a_url_is_validated() {
+        assert!(matches!(
+            OpenAiUrl::try_from("not a url"),
+            Err(OpenAiUrlError::Parse(_))
+        ));
+        assert!(matches!(
+            OpenAiUrl::try_from("ftp://example.com"),
+            Err(OpenAiUrlError::Scheme(scheme)) if scheme == "ftp"
+        ));
+
+        let long = format!("https://example.com/{}", "a".repeat(OPEN_AI_URL_MAX_LEN));
+
+        assert!(matches!(
+            OpenAiUrl::try_from(long.as_str()),
+            Err(OpenAiUrlError::TooLong(_))
+        ));
+        assert!(matches!(
+            OpenAiUrl::try_from(long),
+            Err(OpenAiUrlError::TooLong(_))
+        ));
+    }
+
+    #[test]
+    fn a_url_round_trips_through_json() {
+        let url = OpenAiUrl::try_from("https://api.example.com").unwrap();
+        let json = serde_json::to_string(&url).unwrap();
+
+        assert_eq!(
+            serde_json::from_str::<OpenAiUrl>(&json).unwrap().as_str(),
+            url.as_str()
+        );
+    }
+
+    #[test]
+    fn a_url_is_a_postgres_text() {
+        use sqlx::{Postgres, Type};
+
+        let info = <OpenAiUrl as Type<Postgres>>::type_info();
+        assert!(<OpenAiUrl as Type<Postgres>>::compatible(&info));
+    }
+}

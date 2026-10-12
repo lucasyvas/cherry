@@ -317,3 +317,22 @@ pub enum PropTypeObjectTag {
     #[serde(rename = "object")]
     Object,
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn scalar_prop_types_serialize_to_their_wire_names() {
+        assert_eq!(
+            serde_json::to_value(PropType::Bool).unwrap(),
+            serde_json::json!("boolean")
+        );
+        assert_eq!(
+            serde_json::to_value(PropType::Node).unwrap(),
+            serde_json::json!("node")
+        );
+    }
+}

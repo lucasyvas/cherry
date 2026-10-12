@@ -29,6 +29,12 @@ pub fn database(name: &str) -> Value {
     })
 }
 
+/// A database register body pointing at the live test database, so a stored
+/// layout's query can actually be materialized.
+pub fn reachable_database(name: &str, url: &str) -> Value {
+    json!({ "name": name, "url": url, "schema": "public", "dialect": "POSTGRES" })
+}
+
 /// A model create body.
 pub fn model(name: &str) -> Value {
     json!({

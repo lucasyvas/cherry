@@ -64,3 +64,33 @@ fn plan_value(value: &PropValue) -> PlanValue {
         ),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn plan_value_tags_arrays_and_objects() {
+        let array = PropValue::Array(vec![
+            PropValue::Scalar(Scalar::Bool(true)),
+            PropValue::Scalar(Scalar::Number(2.0)),
+        ]);
+
+        let object = PropValue::Object(BTreeMap::from([(
+            "label".to_owned(),
+            PropValue::Scalar(Scalar::String("hi".to_owned())),
+        )]));
+
+        let array = serde_json::to_value(plan_value(&array)).unwrap();
+        assert_eq!(array["kind"], "array");
+        assert_eq!(array["value"][0]["value"], true);
+        assert_eq!(array["value"][1]["value"], 2.0);
+
+        let object = serde_json::to_value(plan_value(&object)).unwrap();
+        assert_eq!(object["kind"], "object");
+        assert_eq!(object["value"]["label"]["kind"], "scalar");
+        assert_eq!(object["value"]["label"]["value"], "hi");
+    }
+}

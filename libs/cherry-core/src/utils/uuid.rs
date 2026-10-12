@@ -252,3 +252,80 @@ fn is_uuid_v7(uuid: Uuid) -> bool {
     uuid.get_version() == Some(uuid::Version::SortRand)
         && uuid.get_variant() == uuid::Variant::RFC4122
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    // A concrete id newtype, so every generated accessor has an instantiation.
+    newtype!(TestId);
+
+    #[test]
+    fn uuid_v7_round_trips_through_its_helpers() {
+        let generated = UuidV7::now();
+        assert_eq!(generated.into_inner(), generated.as_uuid());
+
+        let uuid = Uuid::now_v7();
+        let id = UuidV7::try_from(uuid).unwrap();
+
+        assert_eq!(*id, uuid);
+        assert_eq!(id, uuid);
+        assert_eq!(id.to_string(), uuid.to_string());
+
+        let json = serde_json::to_string(&id).unwrap();
+        assert_eq!(serde_json::from_str::<UuidV7>(&json).unwrap(), id);
+    }
+
+    #[test]
+    fn uuid_v7_rejects_other_versions() {
+        assert!(UuidV7::try_from(Uuid::new_v4()).is_err());
+        assert!("not-a-uuid".parse::<UuidV7>().is_err());
+    }
+
+    #[test]
+    fn the_id_newtype_forwards_every_accessor() {
+        let id = TestId::new();
+        let _default = TestId::default();
+
+        // Deref and `PartialEq<Uuid>`.
+        assert_eq!(id, id.as_uuid());
+        assert_eq!(*id, id.as_uuid());
+
+        // Display, `FromStr`, and the two string conversions.
+        let text = id.to_string();
+
+        assert_eq!(text.parse::<TestId>().unwrap().as_uuid(), id.as_uuid());
+        assert_eq!(
+            TestId::try_from(text.as_str()).unwrap().as_uuid(),
+            id.as_uuid()
+        );
+        assert_eq!(TestId::try_from(text).unwrap().as_uuid(), id.as_uuid());
+
+        // `TryFrom<Uuid>`, `From<UuidV7>`, and `into_inner`.
+        assert_eq!(
+            TestId::try_from(id.as_uuid()).unwrap().as_uuid(),
+            id.as_uuid()
+        );
+
+        let inner = id.into_inner();
+        assert_eq!(TestId::from(inner).as_uuid(), id.as_uuid());
+
+        // serde.
+        let json = serde_json::to_string(&id).unwrap();
+        assert_eq!(
+            serde_json::from_str::<TestId>(&json).unwrap().as_uuid(),
+            id.as_uuid()
+        );
+    }
+
+    #[test]
+    fn the_id_newtype_is_a_postgres_uuid() {
+        use sqlx::{Postgres, Type};
+
+        let _ = <UuidV7 as Type<Postgres>>::type_info();
+        let info = <TestId as Type<Postgres>>::type_info();
+        assert!(<Uuid as Type<Postgres>>::compatible(&info));
+    }
+}

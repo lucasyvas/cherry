@@ -42,3 +42,44 @@ async fn trims_trailing_slashes() {
 
     assert_eq!(response.status, StatusCode::OK);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_a_missing_or_malformed_org_header() {
+    let harness = Harness::new().await;
+
+    assert_eq!(
+        harness.client.get("/v1/components").send().await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        harness
+            .client
+            .get("/v1/components")
+            .header("x-organization-id", "not-a-uuid")
+            .send()
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_malformed_path_and_query() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    assert_eq!(
+        session.get("/v1/components/not-a-uuid").send().await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        session
+            .components
+            .list()
+            .query(&[("limit", "0")])
+            .send()
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+}

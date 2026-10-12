@@ -270,6 +270,13 @@ impl Organizations {
             .request(Method::GET, format!("/v1/organizations/{id}"))
     }
 
+    /// `PATCH /v1/organizations/{id}`.
+    pub fn update<T: Serialize + ?Sized>(&self, id: OrgId, body: &T) -> RequestBuilder {
+        self.0
+            .request(Method::PATCH, format!("/v1/organizations/{id}"))
+            .json(body)
+    }
+
     /// `DELETE /v1/organizations/{id}`.
     pub fn delete(&self, id: OrgId) -> RequestBuilder {
         self.0
@@ -328,6 +335,20 @@ impl ComponentsVersions {
             .json(body)
     }
 
+    /// `GET /v1/components/{id}/versions`.
+    pub fn list(&self) -> RequestBuilder {
+        self.0
+            .request(Method::GET, format!("/v1/components/{}/versions", self.1))
+    }
+
+    /// `GET /v1/components/{id}/versions/{version}`.
+    pub fn get(&self, version: u32) -> RequestBuilder {
+        self.0.request(
+            Method::GET,
+            format!("/v1/components/{}/versions/{version}", self.1),
+        )
+    }
+
     /// `DELETE /v1/components/{id}/versions/{version}`.
     pub fn delete(&self, version: u32) -> RequestBuilder {
         self.0.request(
@@ -380,11 +401,31 @@ impl Apps {
 pub struct Views(Arc<Inner>, AppId);
 
 impl Views {
+    /// `GET /v1/apps/{app_id}/views`.
+    pub fn list(&self) -> RequestBuilder {
+        self.0
+            .request(Method::GET, format!("/v1/apps/{}/views", self.1))
+    }
+
     /// `POST /v1/apps/{app_id}/views`.
     pub fn create<T: Serialize + ?Sized>(&self, body: &T) -> RequestBuilder {
         self.0
             .request(Method::POST, format!("/v1/apps/{}/views", self.1))
             .json(body)
+    }
+
+    /// `GET /v1/apps/{app_id}/views/{view_id}`.
+    pub fn get(&self, view_id: ViewId) -> RequestBuilder {
+        self.0
+            .request(Method::GET, format!("/v1/apps/{}/views/{view_id}", self.1))
+    }
+
+    /// `GET /v1/apps/{app_id}/views/{view_id}/{version}`.
+    pub fn get_version(&self, view_id: ViewId, version: u32) -> RequestBuilder {
+        self.0.request(
+            Method::GET,
+            format!("/v1/apps/{}/views/{view_id}/{version}", self.1),
+        )
     }
 
     /// `PATCH /v1/apps/{app_id}/views/{view_id}`.
@@ -402,6 +443,22 @@ impl Views {
         self.0.request(
             Method::DELETE,
             format!("/v1/apps/{}/views/{view_id}", self.1),
+        )
+    }
+
+    /// `POST /v1/apps/{app_id}/views/{view_id}/render`.
+    pub fn render(&self, view_id: ViewId) -> RequestBuilder {
+        self.0.request(
+            Method::POST,
+            format!("/v1/apps/{}/views/{view_id}/render", self.1),
+        )
+    }
+
+    /// `POST /v1/apps/{app_id}/views/{view_id}/{version}/render`.
+    pub fn render_version(&self, view_id: ViewId, version: u32) -> RequestBuilder {
+        self.0.request(
+            Method::POST,
+            format!("/v1/apps/{}/views/{view_id}/{version}/render", self.1),
         )
     }
 }

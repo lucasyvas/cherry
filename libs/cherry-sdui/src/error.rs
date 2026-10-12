@@ -149,3 +149,97 @@ impl Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_reports_the_offending_data() {
+        let cases = vec![
+            (
+                Error::InvalidCatalogue {
+                    detail: "unknown type tag".into(),
+                },
+                "unknown type tag",
+            ),
+            (
+                Error::UnsupportedSchemaVersion { found: "9".into() },
+                "unsupported catalogue schema version `9`",
+            ),
+            (
+                Error::InvalidSlug {
+                    slug: "Bad Slug".into(),
+                },
+                "invalid components name `Bad Slug`",
+            ),
+            (
+                Error::UnknownComponents {
+                    components: "ghost".into(),
+                },
+                "unknown components `ghost`",
+            ),
+            (
+                Error::MissingProp {
+                    path: "node.text".into(),
+                },
+                "missing required property `node.text`",
+            ),
+            (
+                Error::UnknownProp {
+                    path: "node.extra".into(),
+                },
+                "unknown property `node.extra`",
+            ),
+            (
+                Error::UnknownParam {
+                    path: "node.param".into(),
+                    param: "q".into(),
+                },
+                "`node.param` references undeclared query parameter `q`",
+            ),
+            (
+                Error::TypeMismatch {
+                    path: "node.text".into(),
+                    expected: "string".into(),
+                    found: "number".into(),
+                },
+                "`node.text` expected string, found number",
+            ),
+            (
+                Error::EnumMismatch {
+                    path: "node.size".into(),
+                    allowed: vec![Scalar::String("sm".into())],
+                    found: Scalar::String("xl".into()),
+                },
+                "`node.size` is not an allowed enum value",
+            ),
+            (
+                Error::InvalidBind {
+                    path: "node.bind".into(),
+                },
+                "`node.bind` is not a valid binding",
+            ),
+            (
+                Error::UnknownStoreKey {
+                    path: "node.bind".into(),
+                    key: "query".into(),
+                },
+                "`node.bind` references undeclared store key `query`",
+            ),
+        ];
+
+        for (error, expected) in cases {
+            assert_eq!(error.detail(), expected);
+        }
+    }
+
+    #[test]
+    fn display_is_the_static_message() {
+        let error = Error::UnknownComponents {
+            components: "ghost".into(),
+        };
+
+        assert_eq!(error.to_string(), "unknown components");
+    }
+}

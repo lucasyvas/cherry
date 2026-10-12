@@ -126,5 +126,7 @@ mod tests {
 
         assert_eq!(output.name(), "Thing");
         assert_eq!(output.schema()["type"], "object");
+        assert!(output.parse(r#"{"name":"x"}"#, &[]).is_ok());
+        assert!(output.parse("not json", &[]).is_err());
     }
 }

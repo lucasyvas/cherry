@@ -230,3 +230,15 @@ pub(crate) const COMPONENTS_VERSIONS_INSERT_COLUMNS: [ComponentsVersions; 4] = [
     ComponentsVersions::ComponentsId,
     ComponentsVersions::Catalogue,
 ];
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn version_displays_its_number() {
+        assert_eq!(Version::new(7).unwrap().to_string(), "7");
+    }
+}

@@ -49,3 +49,41 @@ impl DbSchema {
         Self { tables }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn new_wraps_the_tables() {
+        let schema = DbSchema::new(vec![Table {
+            name: "people".into(),
+            columns: vec![Column {
+                name: "id".into(),
+                data_type: "uuid".into(),
+            }],
+            foreign_keys: vec![],
+        }]);
+
+        assert_eq!(schema.tables.len(), 1);
+        assert_eq!(schema.tables[0].name, "people");
+    }
+
+    #[test]
+    fn a_table_round_trips_through_json() {
+        let table = Table {
+            name: "people".into(),
+            columns: vec![],
+            foreign_keys: vec![ForeignKey {
+                column: "org_id".into(),
+                references_table: "organizations".into(),
+                references_column: "id".into(),
+            }],
+        };
+
+        let json = serde_json::to_string(&table).unwrap();
+        assert_eq!(serde_json::from_str::<Table>(&json).unwrap(), table);
+    }
+}

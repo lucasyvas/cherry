@@ -54,3 +54,47 @@ impl From<cherry_ai::Error<Error>> for Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use cherry_ai::Error as AiError;
+
+    #[test]
+    fn a_parser_failure_keeps_its_typed_error() {
+        let ai: AiError<Error> = AiError::NoOutput {
+            attempts: 3,
+            source: Error::UnknownParam { param: "q".into() },
+        };
+
+        assert!(matches!(
+            Error::from(ai),
+            Error::UnknownParam { param } if param == "q"
+        ));
+    }
+
+    #[test]
+    fn provider_and_tool_failures_map_to_their_variants() {
+        assert!(matches!(
+            Error::from(AiError::<Error>::Provider("boom".into())),
+            Error::Ai(message) if message == "boom"
+        ));
+        assert!(matches!(
+            Error::from(AiError::<Error>::Tool("nope".into())),
+            Error::Tool(message) if message == "nope"
+        ));
+    }
+
+    #[test]
+    fn sdui_failures_convert_and_display() {
+        let error = Error::from(cherry_sdui::Error::UnknownComponents {
+            components: "ghost".into(),
+        });
+
+        assert!(matches!(error, Error::Sdui(_)));
+        assert_eq!(
+            error.to_string(),
+            "the tree did not satisfy the components catalogue"
+        );
+    }
+}

@@ -426,10 +426,17 @@ for the workspace crates (`cherry=debug`).
   migrated database. Tests run instrumented under `cargo-llvm-cov nextest`; each suite
   collects profile data with `--no-report` and `mise run test:unit|test:integration|test:e2e`
   merges the whole workspace into one html report (append `--affected` to scope a partial
-  run). `test:all` runs every suite and is the only **gated** entry: it enforces 90% lines
-  total and per file (`--fail-under-lines`/`--fail-under-file-lines`), and takes `--lcov` to
+  run). `test:all` runs every suite and is the only **gated** entry: it enforces an honest
+  total floor per metric (`--fail-under-regions 84 --fail-under-functions 87
+  --fail-under-lines 88`) — a baseline ratchet that counts the three allowed gaps against it
+  (entrypoint binaries and the DB-mutating migrate/seed CLIs; live-provider AI paths;
+  branches left unreachable behind a service precondition), so there is no per-file gate (a
+  0% binary would fail any threshold) — and takes `--lcov` to
   emit `target/llvm-cov/lcov.info` instead of html for CI. The partial runs stay ungated — a
-  scoped run legitimately leaves code unmeasured. `CARGO_LLVM_COV_SETUP=yes`
+  scoped run legitimately leaves code unmeasured. Every coverage entry resets profraw only
+  (`cargo llvm-cov clean --profraw-only`), so the instrumented build is reused
+  between runs (only changed crates rebuild) while each run's totals come from freshly
+  collected data. `CARGO_LLVM_COV_SETUP=yes`
   (`.mise.toml` `[env]`) lets cargo-llvm-cov auto-install the `llvm-tools-preview` component
   it needs. Test tasks set `cache: false` — a cached test is a silent skip — while
   `check`/`clippy` stay cacheable

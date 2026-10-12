@@ -134,3 +134,55 @@ macro_rules! newtype {
 }
 
 pub(crate) use newtype;
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    // A concrete string newtype, so every generated accessor has an instantiation.
+    newtype!(Name, 6);
+
+    #[test]
+    fn a_newtype_forwards_every_accessor() {
+        let name = Name::try_from("cherry").unwrap();
+        let text = "cherry";
+
+        assert_eq!(name.as_str(), text);
+        assert_eq!(&*name, text);
+        assert_eq!(name.to_string(), text);
+        assert_eq!(name, text);
+        assert!(name == *text);
+        assert_eq!(name.clone().into_inner(), text.to_owned());
+        assert_eq!(Name::try_from(text.to_owned()).unwrap(), name);
+    }
+
+    #[test]
+    fn a_newtype_counts_characters_not_bytes() {
+        // Six two-byte characters: within the bound of six characters.
+        assert!(Name::try_from("éééééé").is_ok());
+        assert!(matches!(
+            Name::try_from("cherry!"),
+            Err(LengthExceeded { max: 6, len: 7, .. })
+        ));
+    }
+
+    #[test]
+    fn a_newtype_round_trips_through_json() {
+        let name = Name::try_from("cherry").unwrap();
+
+        let json = serde_json::to_string(&name).unwrap();
+        assert_eq!(serde_json::from_str::<Name>(&json).unwrap(), name);
+        assert!(serde_json::from_str::<Name>("\"toolong!\"").is_err());
+    }
+
+    #[test]
+    fn a_newtype_is_a_postgres_text() {
+        use sqlx::{Postgres, Type};
+
+        let info = <Name as Type<Postgres>>::type_info();
+        assert!(<Name as Type<Postgres>>::compatible(&info));
+        assert!(<String as Type<Postgres>>::compatible(&info));
+    }
+}

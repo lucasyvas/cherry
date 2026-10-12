@@ -63,3 +63,39 @@ impl From<crate::pagination::CursorError> for ModelsError {
         Self::Error(Box::new(err))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::mocks::driver::{no_sqlstate, sqlstate};
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn every_source_wraps_into_unexpected() {
+        assert!(matches!(
+            ModelsError::from(no_sqlstate()),
+            ModelsError::Error(_)
+        ));
+        assert!(matches!(ModelsError::from(tx()), ModelsError::Error(_)));
+        assert!(matches!(
+            ModelsError::from(crate::secrets::SecretsError::from(no_sqlstate())),
+            ModelsError::Error(_)
+        ));
+        assert!(matches!(
+            ModelsError::from(crate::pagination::CursorError::Malformed),
+            ModelsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn the_live_app_guard_maps_to_bound() {
+        assert!(matches!(
+            ModelsError::from_delete(sqlstate("23001")),
+            ModelsError::Bound
+        ));
+        assert!(matches!(
+            ModelsError::from_delete(no_sqlstate()),
+            ModelsError::Error(_)
+        ));
+    }
+}

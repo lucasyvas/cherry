@@ -111,3 +111,72 @@ impl ComponentsError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+    use crate::db::mocks::driver::{no_sqlstate, sqlstate};
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn every_source_wraps_into_unexpected() {
+        assert!(matches!(
+            ComponentsError::from(no_sqlstate()),
+            ComponentsError::Error(_)
+        ));
+        assert!(matches!(
+            ComponentsError::from(serde_json::from_str::<serde_json::Value>("{").unwrap_err()),
+            ComponentsError::Error(_)
+        ));
+        assert!(matches!(
+            ComponentsError::from(tx()),
+            ComponentsError::Error(_)
+        ));
+        assert!(matches!(
+            ComponentsError::from(crate::pagination::CursorError::Malformed),
+            ComponentsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn insert_guards_map_their_sqlstates() {
+        assert!(matches!(
+            ComponentsError::from_components_insert(sqlstate("23505")),
+            ComponentsError::NameConflict
+        ));
+        assert!(matches!(
+            ComponentsError::from_components_insert(no_sqlstate()),
+            ComponentsError::Error(_)
+        ));
+        assert!(matches!(
+            ComponentsError::from_version_insert(sqlstate("23503")),
+            ComponentsError::NotFound
+        ));
+        assert!(matches!(
+            ComponentsError::from_version_insert(no_sqlstate()),
+            ComponentsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn delete_guards_map_their_sqlstates() {
+        assert!(matches!(
+            ComponentsError::from_delete(sqlstate("23001")),
+            ComponentsError::Bound
+        ));
+        assert!(matches!(
+            ComponentsError::from_delete(no_sqlstate()),
+            ComponentsError::Error(_)
+        ));
+        assert!(matches!(
+            ComponentsError::from_version_delete(sqlstate("23001")),
+            ComponentsError::VersionPinned
+        ));
+        assert!(matches!(
+            ComponentsError::from_version_delete(no_sqlstate()),
+            ComponentsError::Error(_)
+        ));
+    }
+}

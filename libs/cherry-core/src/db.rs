@@ -526,4 +526,106 @@ mod tests {
         assert!(OrgId::from_str(&v4.to_string()).is_err());
         assert!(OrgId::try_from(v4).is_err());
     }
+
+    #[test]
+    fn a_driver_error_becomes_an_unexpected_error() {
+        let error = Error::from(sqlx::Error::RowNotFound);
+
+        assert!(matches!(error, Error::Unexpected(_)));
+    }
+}
+
+/// Test-only mocks, so the domain error mappers' SQLSTATE branches can be
+/// exercised without a database. Never part of the product build.
+#[cfg(test)]
+pub(crate) mod mocks {
+    /// A mock Postgres driver error.
+    pub(crate) mod driver {
+        use std::borrow::Cow;
+        use std::fmt;
+
+        /// A driver error carrying a SQLSTATE.
+        #[derive(Debug)]
+        struct PgError {
+            code: String,
+        }
+
+        impl fmt::Display for PgError {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(formatter, "postgres error {}", self.code)
+            }
+        }
+
+        impl std::error::Error for PgError {}
+
+        impl sqlx::error::DatabaseError for PgError {
+            fn kind(&self) -> sqlx::error::ErrorKind {
+                sqlx::error::ErrorKind::Other
+            }
+
+            fn code(&self) -> Option<Cow<'_, str>> {
+                Some(Cow::Borrowed(&self.code))
+            }
+
+            fn message(&self) -> &str {
+                "test database error"
+            }
+
+            fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+                self
+            }
+
+            fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+                self
+            }
+
+            fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+                self
+            }
+        }
+
+        /// A database error carrying the given SQLSTATE (e.g. `"23505"`).
+        pub(crate) fn sqlstate(code: &str) -> sqlx::Error {
+            sqlx::Error::Database(Box::new(PgError {
+                code: code.to_owned(),
+            }))
+        }
+
+        /// A non-database driver error (never a constraint violation).
+        pub(crate) fn no_sqlstate() -> sqlx::Error {
+            sqlx::Error::RowNotFound
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use sqlx::error::DatabaseError;
+
+            use super::*;
+
+            #[test]
+            fn the_mock_implements_the_database_error_contract() {
+                let mut error = PgError {
+                    code: "23505".into(),
+                };
+
+                assert_eq!(error.kind(), sqlx::error::ErrorKind::Other);
+                assert_eq!(error.code().as_deref(), Some("23505"));
+                assert_eq!(error.message(), "test database error");
+                assert_eq!(error.to_string(), "postgres error 23505");
+                assert!(error.as_error().downcast_ref::<PgError>().is_some());
+                assert!(error.as_error_mut().downcast_ref::<PgError>().is_some());
+
+                let boxed = Box::new(PgError {
+                    code: "23505".into(),
+                });
+
+                assert!(boxed.into_error().downcast_ref::<PgError>().is_some());
+            }
+        }
+    }
+
+    /// A transaction-layer error.
+    pub(crate) fn tx() -> super::Error {
+        super::Error::Unexpected(Box::new(std::io::Error::other("boom")))
+    }
 }

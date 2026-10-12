@@ -294,6 +294,14 @@ mod tests {
     }
 
     #[test]
+    fn consuming_a_page_yields_its_rows() {
+        let page = Page::from_overfetch(vec![1, 2], 5, |_| unreachable!()).unwrap();
+
+        assert_eq!(page.items(), &[1, 2]);
+        assert_eq!(page.into_items(), vec![1, 2]);
+    }
+
+    #[test]
     fn rejects_a_limit_outside_the_range() {
         assert!(Pagination::<IdKeyset>::new(0, None).is_err());
         assert!(Pagination::<IdKeyset>::new(MAX_LIMIT + 1, None).is_err());

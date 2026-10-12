@@ -90,3 +90,62 @@ impl From<crate::pagination::CursorError> for AppsError {
         Self::Error(Box::new(err))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::mocks::driver::{no_sqlstate, sqlstate};
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn every_source_wraps_into_unexpected() {
+        assert!(matches!(
+            AppsError::from(no_sqlstate()),
+            AppsError::Error(_)
+        ));
+        assert!(matches!(AppsError::from(tx()), AppsError::Error(_)));
+        assert!(matches!(
+            AppsError::from(crate::components::ComponentsError::from(no_sqlstate())),
+            AppsError::Error(_)
+        ));
+        assert!(matches!(
+            AppsError::from(crate::pagination::CursorError::Malformed),
+            AppsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn foreign_key_failures_name_the_missing_row() {
+        let components = ComponentsId::new();
+        assert!(matches!(
+            AppsError::from((sqlstate("23503"), components)),
+            AppsError::ComponentsNotFound(id) if id == components
+        ));
+        assert!(matches!(
+            AppsError::from((no_sqlstate(), components)),
+            AppsError::Error(_)
+        ));
+
+        let model = ModelId::new();
+        assert!(matches!(
+            AppsError::from((sqlstate("23503"), model)),
+            AppsError::ModelNotFound(id) if id == model
+        ));
+        assert!(matches!(
+            AppsError::from((no_sqlstate(), model)),
+            AppsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn the_live_views_guard_maps_to_has_views() {
+        assert!(matches!(
+            AppsError::from_delete(sqlstate("23001")),
+            AppsError::HasViews
+        ));
+        assert!(matches!(
+            AppsError::from_delete(no_sqlstate()),
+            AppsError::Error(_)
+        ));
+    }
+}

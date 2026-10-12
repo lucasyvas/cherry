@@ -330,6 +330,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_builder_missing_a_tool_is_rejected() {
+        let error = Toolset::builder()
+            .get_db_schema(async || Ok("schema".into()))
+            .get_ui_components_index(async || Ok("index".into()))
+            .get_ui_component(async |name| Ok(format!("component {name}")))
+            .build()
+            .err()
+            .unwrap();
+
+        assert!(matches!(error, Error::Tool(message) if message.contains("query_db")));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn async_accessors_drive_tool_results() {
         let tools = toolset();

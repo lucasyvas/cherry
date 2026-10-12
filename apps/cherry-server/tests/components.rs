@@ -8,7 +8,7 @@
 mod utils;
 
 use axum::http::StatusCode;
-use cherry_core::AppId;
+use cherry_core::{AppId, ComponentsId};
 use serde_json::json;
 use utils::{Harness, catalogue, catalogue_document};
 
@@ -156,4 +156,229 @@ async fn last_version_deletes_cannot_race() {
             "round {round}: {statuses:?}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_and_gets_catalogues() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let cid = session
+        .components
+        .create(&catalogue("catalogue"))
+        .send()
+        .await
+        .created("components_id");
+
+    assert_eq!(
+        session.components.list().send().await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        session.components.get(cid).send().await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        session
+            .components
+            .get(ComponentsId::new())
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_and_gets_catalogue_versions() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let cid = session
+        .components
+        .create(&catalogue("catalogue"))
+        .send()
+        .await
+        .created("components_id");
+
+    assert_eq!(
+        session.components.versions(cid).list().send().await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        session.components.versions(cid).get(1).send().await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        session.components.versions(cid).get(99).send().await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deletes_a_catalogue_version() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let cid = session
+        .components
+        .create(&catalogue("catalogue"))
+        .send()
+        .await
+        .created("components_id");
+
+    assert_eq!(
+        session
+            .components
+            .versions(cid)
+            .create(&json!({ "catalogue": catalogue_document() }))
+            .send()
+            .await
+            .status,
+        StatusCode::CREATED
+    );
+
+    assert_eq!(
+        session
+            .components
+            .versions(cid)
+            .delete(1)
+            .send()
+            .await
+            .status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_unknown_catalogues_and_versions() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let cid = session
+        .components
+        .create(&catalogue("catalogue"))
+        .send()
+        .await
+        .created("components_id");
+
+    assert_eq!(
+        session
+            .components
+            .update(ComponentsId::new(), &json!({ "name": "ghost" }))
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        session
+            .components
+            .delete(ComponentsId::new())
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        session
+            .components
+            .versions(ComponentsId::new())
+            .create(&json!({ "catalogue": catalogue_document() }))
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        session
+            .components
+            .versions(cid)
+            .delete(99)
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_duplicate_names_and_malformed_catalogues() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let _: ComponentsId = session
+        .components
+        .create(&catalogue("duplicated"))
+        .send()
+        .await
+        .created("components_id");
+
+    assert_eq!(
+        session
+            .components
+            .create(&catalogue("duplicated"))
+            .send()
+            .await
+            .status,
+        StatusCode::CONFLICT
+    );
+
+    assert_eq!(
+        session
+            .components
+            .create(&json!({ "name": "malformed", "catalogue": { "schemaVersion": "1" } }))
+            .send()
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+
+    let cid = session
+        .components
+        .create(&catalogue("versioned"))
+        .send()
+        .await
+        .created("components_id");
+
+    assert_eq!(
+        session
+            .components
+            .versions(cid)
+            .create(&json!({ "catalogue": { "schemaVersion": "1" } }))
+            .send()
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_a_duplicate_name_on_rename() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let _: ComponentsId = session
+        .components
+        .create(&catalogue("first-name"))
+        .send()
+        .await
+        .created("components_id");
+
+    let second = session
+        .components
+        .create(&catalogue("second-name"))
+        .send()
+        .await
+        .created("components_id");
+
+    assert_eq!(
+        session
+            .components
+            .update(second, &json!({ "name": "first-name" }))
+            .send()
+            .await
+            .status,
+        StatusCode::CONFLICT
+    );
 }

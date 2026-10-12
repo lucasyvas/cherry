@@ -183,3 +183,21 @@ fn layout_json(rows: &[AnyRow]) -> Option<String> {
 
     serde_json::to_string(&value).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_select_accepts_one_read_only_statement() {
+        assert!(validate_select("SELECT 1").is_ok());
+        assert!(validate_select("  select * from t;").is_ok());
+    }
+
+    #[test]
+    fn validate_select_rejects_non_selects_and_extra_statements() {
+        assert!(validate_select("DELETE FROM t").is_err());
+        assert!(validate_select("SELECT 1; SELECT 2").is_err());
+        assert!(validate_select("SELECT * FROM t WHERE a = ?").is_err());
+    }
+}

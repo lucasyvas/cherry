@@ -68,3 +68,15 @@ impl<'r> sqlx::Decode<'r, sqlx::Postgres> for Dialect {
         Ok(value.parse()?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::{Postgres, Type};
+
+    #[test]
+    fn a_dialect_is_a_postgres_text() {
+        let info = <Dialect as Type<Postgres>>::type_info();
+        assert!(<Dialect as Type<Postgres>>::compatible(&info));
+    }
+}

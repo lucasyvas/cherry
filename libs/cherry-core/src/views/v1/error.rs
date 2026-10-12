@@ -65,3 +65,36 @@ impl From<crate::pagination::CursorError> for ViewsError {
         Self::Error(Box::new(err))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::mocks::driver::{no_sqlstate, sqlstate};
+    use crate::db::mocks::tx;
+
+    #[test]
+    fn every_source_wraps_into_unexpected() {
+        assert!(matches!(
+            ViewsError::from(no_sqlstate()),
+            ViewsError::Error(_)
+        ));
+        assert!(matches!(ViewsError::from(tx()), ViewsError::Error(_)));
+        assert!(matches!(
+            ViewsError::from(crate::pagination::CursorError::Malformed),
+            ViewsError::Error(_)
+        ));
+    }
+
+    #[test]
+    fn a_foreign_key_failure_names_the_missing_app() {
+        let app = AppId::new();
+        assert!(matches!(
+            ViewsError::from((sqlstate("23503"), app)),
+            ViewsError::AppNotFound(id) if id == app
+        ));
+        assert!(matches!(
+            ViewsError::from((no_sqlstate(), app)),
+            ViewsError::Error(_)
+        ));
+    }
+}

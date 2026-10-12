@@ -26,5 +26,5 @@ mod harness;
 mod purge;
 
 pub use client::{Client, RequestBuilder, Response};
-pub use fixtures::{app, catalogue, catalogue_document, database, model, view};
+pub use fixtures::{app, catalogue, catalogue_document, database, model, reachable_database, view};
 pub use harness::{Harness, Session};

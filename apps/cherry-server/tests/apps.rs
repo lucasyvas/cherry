@@ -8,9 +8,9 @@
 mod utils;
 
 use axum::http::StatusCode;
-use cherry_core::{AppId, DatabaseId, ViewId};
+use cherry_core::{AppId, ComponentsId, DatabaseId, ModelId, ViewId};
 use serde_json::json;
-use utils::{Harness, app, catalogue, database, view};
+use utils::{Harness, app, catalogue, database, model, view};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn lists_apps() {
@@ -149,4 +149,88 @@ async fn rejects_deleting_an_app_with_a_view() {
     let response = session.apps.delete(aid).send().await;
 
     assert_eq!(response.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn handles_missing_apps() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    assert_eq!(
+        session.apps.get(AppId::new()).send().await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        session
+            .apps
+            .update(AppId::new(), &json!({ "name": "ghost" }))
+            .send()
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        session.apps.delete(AppId::new()).send().await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rejects_creating_an_app_for_a_missing_catalogue() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let response = session
+        .apps
+        .create(&app("app", ComponentsId::new()))
+        .send()
+        .await;
+
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn binds_a_model_and_rejects_an_unknown_one() {
+    let harness = Harness::new().await;
+    let session = harness.session().await;
+
+    let cid = session
+        .components
+        .create(&catalogue("catalogue"))
+        .send()
+        .await
+        .created("components_id");
+
+    let aid = session
+        .apps
+        .create(&app("app", cid))
+        .send()
+        .await
+        .created("id");
+
+    let mid: ModelId = session
+        .models
+        .create(&model("model"))
+        .send()
+        .await
+        .created("id");
+
+    assert_eq!(
+        session
+            .apps
+            .update(aid, &json!({ "model_id": mid }))
+            .send()
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        session
+            .apps
+            .update(aid, &json!({ "model_id": ModelId::new() }))
+            .send()
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
 }

@@ -101,3 +101,24 @@ async fn updates_a_secret_value() {
 
     assert_eq!(stored.value.expose_secret(), "new-value");
 }
+
+#[tokio::test]
+async fn rejects_updating_an_unknown_secret() {
+    let harness = Harness::new().await;
+    let mut session = harness.session().await;
+
+    let services = session.services;
+    let tx = &mut session.tx;
+    let mut admin = tx.as_admin();
+
+    let missing = services
+        .secrets
+        .update_value(
+            Some(&mut admin),
+            SecretId::new(),
+            SecretValue::from("value".to_owned()),
+        )
+        .await;
+
+    assert!(missing.is_err());
+}
