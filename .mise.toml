@@ -21,7 +21,6 @@ package_manager = "pnpm"
 [env]
 SPDX_HOLDER = "Lucas Vasilakopoulos"
 SPDX_YEAR = "2026"
-CARGO_LLVM_COV_SETUP = "yes"
 
 [tasks."check:host"]
 description = "Assert this runs on the host, with the devcontainer CLI available"
@@ -90,7 +89,7 @@ exec devcontainer exec --workspace-folder . -- mise exec -- bash -lc "${usage_co
 
 [tasks."deps:install"]
 description = "Install workspace dependencies"
-run = "mise run dev:exec 'mise install && lefthook install && pnpm install --frozen-lockfile && cargo fetch'"
+run = "mise run dev:exec 'mise install && rustup component add llvm-tools-preview && lefthook install && pnpm install --frozen-lockfile && cargo fetch'"
 
 [tasks."deps:update"]
 description = "Update the toolchain and all workspace dependencies"

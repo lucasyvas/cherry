@@ -436,9 +436,8 @@ for the workspace crates (`cherry=debug`).
   scoped run legitimately leaves code unmeasured. Every coverage entry resets profraw only
   (`cargo llvm-cov clean --profraw-only`), so the instrumented build is reused
   between runs (only changed crates rebuild) while each run's totals come from freshly
-  collected data. `CARGO_LLVM_COV_SETUP=yes`
-  (`.mise.toml` `[env]`) lets cargo-llvm-cov auto-install the `llvm-tools-preview` component
-  it needs. Test tasks set `cache: false` — a cached test is a silent skip — while
+  collected data. `deps:install` installs the `llvm-tools-preview` rustup component
+  cargo-llvm-cov needs. Test tasks set `cache: false` — a cached test is a silent skip — while
   `check`/`clippy` stay cacheable
   (deterministic), and every Rust task pulls in the workspace `rust-manifest` file group
   (`.moon/tasks/all.yml`: the crate and workspace manifests plus `/Cargo.lock`) so a
