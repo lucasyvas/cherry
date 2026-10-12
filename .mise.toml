@@ -276,9 +276,21 @@ depends = ["db:up"]
 run = "mise run dev:exec 'moon run cherry-docs:dev'"
 
 [tasks."db:up"]
-description = "Start the compose datastores"
-depends = ["docker:network"]
-run = "docker compose up -d --wait"
+description = "Ensure the datastores are running (compose locally, provided by the runner in CI)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+# In CI the runner provides the datastores (GitHub services) and there is no Docker
+# daemon, so provisioning them through compose would only fail.
+if [ -n "${CI:-}" ]; then
+  echo "db:up: CI detected; datastores are provided by the runner" >&2
+  exit 0
+fi
+
+mise run docker:network
+docker compose up -d --wait
+'''
 
 [tasks."db:seed"]
 description = "Migrate and seed every datastore (tenant zero + docs demo)"

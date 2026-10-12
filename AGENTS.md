@@ -521,6 +521,18 @@ for the workspace crates (`cherry=debug`).
   on `cherry-core:migrate`; `dev:exec`,
   `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
   hands it the TTY rather than capturing/prefixing its I/O.
+- **CI.** `.github/workflows/ci.yml` pre-builds the dev container and runs the gated
+  suite inside it, reusing the same `.devcontainer/`. An `image` job builds the container
+  (Dockerfile + features) with `devcontainers/ci`, tags it by a hash of `.devcontainer/**`,
+  pushes it to GHCR and resolves the pushed digest; a `gate` job then runs in that image
+  via `container:` (pinned by digest, as the non-root `dev` user) and runs `deps:install`
+  then `test:all --lcov`, uploading `target/llvm-cov/lcov.info`. Because `container:`
+  cannot read `devcontainer.json`, the gate re-applies only what it drops (the tool-home
+  env and the `--user`), derives `containerEnv` from `.devcontainer/devcontainer.json` at
+  run time, and materializes the rest of the app config from `.env.example`; the
+  datastores come from GitHub `services:` (no Docker socket), and `db:up` is a no-op when
+  `CI` is set, so the gate never touches compose. External fork PRs are skipped — a
+  read-only token can neither push nor read the private GHCR package.
 
 ## Deferred / known gaps
 

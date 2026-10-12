@@ -1,0 +1,187 @@
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Pre-build the dev container (Dockerfile + features) and push it, so the gate job runs
+  # inside the exact environment local development uses without rebuilding it per job.
+  image:
+    name: Build devcontainer image
+    # A fork PR gets a read-only token, which can neither push nor read a private GHCR
+    # package, so skip forks cleanly instead of failing the run.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      digest: ${{ steps.digest.outputs.digest }}
+      remote_user: ${{ steps.meta.outputs.remote_user }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The tag hashes the devcontainer contents, so it is a stable label for a given
+      # container while remaining distinct per revision.
+      - name: Derive image reference and container user
+        id: meta
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/devcontainer"
+          tag="devcontainer-$(find .devcontainer -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
+          remote_user="$(jq -r '.remoteUser // .containerUser // "root"' .devcontainer/devcontainer.json)"
+          {
+            echo "image=$image"
+            echo "tag=$tag"
+            echo "remote_user=$remote_user"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the devcontainer image
+        uses: devcontainers/ci@v0.3
+        with:
+          imageName: ${{ steps.meta.outputs.image }}
+          imageTag: ${{ steps.meta.outputs.tag }}
+          platform: linux/amd64
+          push: always
+          cacheFrom: ${{ steps.meta.outputs.image }}:buildcache
+          cacheTo: ${{ steps.meta.outputs.image }}:buildcache
+
+      # devcontainers/ci exposes no image digest, so resolve the pushed manifest.
+      - name: Resolve the pushed digest
+        id: digest
+        run: |
+          digest="$(docker buildx imagetools inspect "${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}" --format '{{.Manifest.Digest}}')"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # Run the gated suite inside that image. `container:` carries the image and the Docker
+  # CLI, but not devcontainer.json's runtime configuration, so the pieces it needs are
+  # re-applied below and the rest is derived from devcontainer.json at run time.
+  gate:
+    name: Test with coverage
+    needs: image
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.image.outputs.image }}@${{ needs.image.outputs.digest }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      # The runner mounts its own Node for JavaScript actions, so actions/cache needs no
+      # node in the image; pin the tool homes so the cache paths below stay stable. CI is
+      # set explicitly because db:up keys off it to skip compose.
+      env:
+        CI: "true"
+        CARGO_HOME: /home/dev/.cargo
+        RUSTUP_HOME: /home/dev/.rustup
+        MISE_DATA_DIR: /home/dev/.local/share/mise
+        XDG_DATA_HOME: /home/dev/.local/share
+        CHERRY_AI_API_KEY: ci-not-used
+      options: --user ${{ needs.image.outputs.remote_user }}
+    # The runner provides the datastores here; their names are their hostnames, so the
+    # database hosts in containerEnv resolve unchanged. No Docker socket is needed.
+    services:
+      cherry-pg:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cherry
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      cherry-docs-pg:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cherry_docs
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # The image does not install tools (deps:install does), so cache the toolchains and
+      # the build tree to keep (re)installs and compiles incremental.
+      - name: Cache toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            /home/dev/.local/share/mise
+            /home/dev/.cargo/bin
+            /home/dev/.cargo/registry
+            /home/dev/.cargo/git
+            /home/dev/.rustup
+          key: toolchain-${{ runner.os }}-${{ hashFiles('.mise.toml', '.devcontainer/**') }}
+          restore-keys: |
+            toolchain-${{ runner.os }}-
+
+      - name: Cache build output
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: target-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            target-${{ runner.os }}-
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: /home/dev/.local/share/pnpm
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      # `.env` is gitignored, and `container:` cannot replay containerEnv, so materialize
+      # the app config from .env.example and re-export containerEnv into later steps the
+      # same way it overrides .env locally (the database host overrides among them).
+      - name: Materialize the CI environment
+        run: |
+          cp .env.example .env
+          jq -r '.containerEnv // {} | to_entries[] | "\(.key)=\(.value)"' .devcontainer/devcontainer.json >> "$GITHUB_ENV"
+
+      - name: Trust the mise config
+        run: mise trust
+
+      - name: Install dependencies
+        run: mise run deps:install
+
+      - name: Run the gated test suite
+        run: mise run test:all --lcov
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: target/llvm-cov/lcov.info
+          if-no-files-found: ignore
