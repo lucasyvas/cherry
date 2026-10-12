@@ -13,7 +13,7 @@ tasks:
     command: pnpm exec astro check
     inputs:
       - src/**
-      - astro.config.mjs
+      - astro.config.ts
       - tsconfig.json
       - '@group(pnpm-manifest)'
     deps:
@@ -26,7 +26,7 @@ tasks:
     command: pnpm exec astro build
     inputs:
       - src/**
-      - astro.config.mjs
+      - astro.config.ts
       - tsconfig.json
       - '@group(pnpm-manifest)'
     deps:
