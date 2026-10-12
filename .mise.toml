@@ -94,7 +94,7 @@ run = "mise run dev:exec 'mise install && lefthook install && pnpm install --fro
 
 [tasks."deps:update"]
 description = "Update the toolchain and all workspace dependencies"
-run = "mise run dev:exec 'mise self-update && mise upgrade && lefthook install && cargo update && pnpm update'"
+run = "mise run dev:exec 'mise self-update -y && mise upgrade && lefthook install && cargo update && pnpm update'"
 
 [tasks."test:unit"]
 description = "Run unit tests with coverage"
