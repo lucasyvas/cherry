@@ -52,7 +52,6 @@ fi
 
 if ! docker info >/dev/null 2>&1; then
   echo "check:docker: cannot reach the Docker daemon" >&2
-  echo "  on the host, start Docker; inside the devcontainer, mount /var/run/docker.sock" >&2
   exit 1
 fi
 '''

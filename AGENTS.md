@@ -483,11 +483,13 @@ for the workspace crates (`cherry=debug`).
   has run. Each app also declares an internal `:ready` task that `wait`s on its own
   `dev` task and polls its health endpoint, so depending on `:<app>:ready` brings the
   app up and waits until it serves; `cherry-docs:dev` depends on `cherry-server:ready`.
-- **Dev container & mise tasks.** `.devcontainer/` builds Debian + PGDG `psql` + Docker CLI
-  + mise, joins the shared `cherry` network (so `cherry-pg`/`cherry-docs-pg` resolve
+- **Dev container & mise tasks.** `.devcontainer/` builds Debian + PGDG `psql` + mise as a
+  non-root `dev` user (uid 1001, matching GitHub-hosted runners, with passwordless sudo), joins
+  the shared `cherry` network (so `cherry-pg`/`cherry-docs-pg` resolve
   by service name — `containerEnv` overrides the DB host and the docs database URL, which win
-  over `.env`), and mounts
-  the host Docker socket so compose runs from either side, and publishes 3000/5173 to the
+  over `.env`), and takes the Docker CLI + host socket from the `docker-outside-of-docker`
+  feature so compose runs from either side without touching the host socket's permissions, and
+  publishes 3000/5173 to the
   host (`runArgs`; Astro binds `0.0.0.0` by default and runs on port 5173). `.mise.toml` owns the toolchain
   (Rust, Node, pnpm, `moon`, nextest, wasm-pack, cargo-llvm-cov, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
   namespaced `area:action`; `dev:exec` is the one isomorphic wrapper — inside the container

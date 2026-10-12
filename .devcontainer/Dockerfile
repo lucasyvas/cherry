@@ -3,10 +3,14 @@
 
 FROM debian:trixie-slim
 
+ARG USER_UID=1001
+ARG USER_GID=1001
 ARG DEBIAN_FRONTEND=noninteractive
 ARG POSTGRES_VERSION=18
 
-# Base toolchain plus the Postgres client, which mise cannot provide.
+# Base toolchain plus the Postgres client, which mise cannot provide. The Docker CLI and
+# compose come from the docker-outside-of-docker feature, which also wires the host
+# socket to the non-root user below.
 RUN apt-get update && apt-get install -y --no-install-recommends \
   build-essential \
   ca-certificates \
@@ -36,24 +40,24 @@ RUN install -d /usr/share/postgresql-common/pgdg && \
     postgresql-client-${POSTGRES_VERSION} \
   && rm -rf /var/lib/apt/lists/*
 
-# Docker CLI + compose plugin: drives the host daemon through the mounted socket,
-# so compose tasks run the same inside the container and on the host.
-RUN install -m 0755 -d /etc/apt/keyrings && \
-  curl -fsSL https://download.docker.com/linux/debian/gpg \
-    -o /etc/apt/keyrings/docker.asc && \
-  chmod a+r /etc/apt/keyrings/docker.asc && \
-  . /etc/os-release && \
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian ${VERSION_CODENAME} stable" \
-    > /etc/apt/sources.list.d/docker.list && \
-  apt-get update && apt-get install -y --no-install-recommends \
-    docker-ce-cli \
-    docker-compose-plugin \
-  && rm -rf /var/lib/apt/lists/*
+# Non-root user whose uid matches GitHub-hosted runners (so CI-build files stay
+# host-readable) with passwordless sudo, so the docker-outside-of-docker entrypoint and
+# lifecycle commands never prompt. Docker Desktop reports the bind-mounted workspace as
+# root-owned, so git needs it declared safe for this user.
+RUN groupadd --gid "$USER_GID" dev \
+  && useradd --uid "$USER_UID" --gid "$USER_GID" -m -s /bin/bash dev \
+  && echo "dev ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/dev \
+  && chmod 0440 /etc/sudoers.d/dev \
+  && mkdir -p /cherry && chown dev:dev /cherry \
+  && git config --system --add safe.directory /cherry
+
+ENV HOME=/home/dev
+ENV PATH=/home/dev/.local/bin:$PATH
 
 # mise owns the toolchain (Rust, Node, pnpm, moon, nextest, wasm-pack, cargo-llvm-cov,
 # lefthook, addlicense, the devcontainer CLI); postStartCommand runs `deps:install`, so
 # tool/dependency changes reach existing containers.
+USER dev
 RUN curl -fsSL https://mise.run | sh
-ENV PATH=/root/.local/bin:$PATH
 
 WORKDIR /cherry
