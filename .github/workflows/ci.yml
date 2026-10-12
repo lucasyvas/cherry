@@ -32,6 +32,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The devcontainer CLI builds with the OCI exporter, which the default docker
+      # driver does not support; the docker-container driver does.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       # The tag hashes the devcontainer contents, so it is a stable label for a given
       # container while remaining distinct per revision.
       - name: Derive image reference and tag

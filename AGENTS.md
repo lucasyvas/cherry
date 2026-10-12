@@ -524,7 +524,8 @@ for the workspace crates (`cherry=debug`).
   hands it the TTY rather than capturing/prefixing its I/O.
 - **CI.** `.github/workflows/ci.yml` pre-builds the dev container and runs the gated
   suite inside it, reusing the same `.devcontainer/`. An `image` job builds the container
-  (Dockerfile + features) with `devcontainers/ci`, tags it `sha-<hash of
+  (Dockerfile + features) with `devcontainers/ci` over the `docker-container` buildx
+  driver (its OCI exporter needs it), tags it `sha-<hash of
   .devcontainer/**>`, and pushes it to GHCR (the action pushes from its post step, so the
   tag reaches the registry only once the job finishes); a `gate` job then runs in that
   image via `container:` (pinned to that content tag, running as the image's `dev` user)
