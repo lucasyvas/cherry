@@ -18,8 +18,19 @@ tasks:
       - tests/**
       - '@group(rust-manifest)'
 
+  test-doc:
+    command: mise exec -- cargo test --doc --all-features
+    inputs:
+      - src/**
+      - tests/**
+      - '@group(rust-manifest)'
+    options:
+      cache: false
+
   test-unit:
-    script: mise exec -- cargo nextest run -E 'not kind(test)' --all-features && mise exec -- cargo test --doc --all-features
+    deps:
+      - test-doc
+    command: mise exec -- cargo llvm-cov nextest -E 'not kind(test)' --all-features
     inputs:
       - src/**
       - tests/**
@@ -30,7 +41,7 @@ tasks:
   test-e2e:
     deps:
       - cherry-core:migrate
-    script: mise exec -- cargo nextest run -E 'kind(test)' --all-features
+    command: mise exec -- cargo llvm-cov nextest -E 'kind(test)' --all-features
     inputs:
       - src/**
       - tests/**

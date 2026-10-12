@@ -410,9 +410,11 @@ for the workspace crates (`cherry=debug`).
   Zed runs the same task on save via `.zed/settings.json` + `.zed/spdx-format.sh`, passing
   the real buffer path so a permissive file keeps its license.
 - **Testing:** nextest (`mise exec --`) with `.config/nextest.toml` (both suites run in
-  parallel under READ COMMITTED; no serial test group). Every crate has `test-unit` (which
-  also runs `cargo test --doc`); the DB-backed suites add `test-integration` (cherry-core's
-  service-level rollback tests) and `test-e2e` (cherry-server's real-router smoke). Shared
+  parallel under READ COMMITTED; no serial test group). Every Rust crate has `test-unit`
+  (a coverage run that `deps` on `test-doc`, which runs `cargo test --doc` separately —
+  doctests are never part of coverage); the DB-backed suites add `test-integration`
+  (cherry-core's service-level rollback tests) and `test-e2e` (cherry-server's real-router
+  smoke). Shared
   harnesses live in `tests/utils`; the e2e harness hands out a
   `reqwest`-shaped client whose subdomain endpoints are properties (`session.apps.get(id)`),
   tracks the orgs it mints, and tombstones their subtrees on drop — one admin transaction of
@@ -421,9 +423,16 @@ for the workspace crates (`cherry=debug`).
   behavior each. Domain logic belongs at the **service level**: `cherry-core` integration
   tests exercise it through a `ScopedTx` that is never committed (so each test rolls back),
   and `cherry-server` e2e stays a thin status-code smoke test of routing/wiring over the
-  migrated database. `mise run test:unit|test:integration|test:e2e|test:all` drive these
-  through moon; append `--affected` to scope to changed projects. Test tasks set
-  `cache: false` — a cached test is a silent skip — while `check`/`clippy` stay cacheable
+  migrated database. Tests run instrumented under `cargo-llvm-cov nextest`; each suite
+  collects profile data with `--no-report` and `mise run test:unit|test:integration|test:e2e`
+  merges the whole workspace into one html report (append `--affected` to scope a partial
+  run). `test:all` runs every suite and is the only **gated** entry: it enforces 90% lines
+  total and per file (`--fail-under-lines`/`--fail-under-file-lines`), and takes `--lcov` to
+  emit `target/llvm-cov/lcov.info` instead of html for CI. The partial runs stay ungated — a
+  scoped run legitimately leaves code unmeasured. `CARGO_LLVM_COV_SETUP=yes`
+  (`.mise.toml` `[env]`) lets cargo-llvm-cov auto-install the `llvm-tools-preview` component
+  it needs. Test tasks set `cache: false` — a cached test is a silent skip — while
+  `check`/`clippy` stay cacheable
   (deterministic), and every Rust task pulls in the workspace `rust-manifest` file group
   (`.moon/tasks/all.yml`: the crate and workspace manifests plus `/Cargo.lock`) so a
   dependency bump marks its crates affected. Host runs need
@@ -474,7 +483,7 @@ for the workspace crates (`cherry=debug`).
   over `.env`), and mounts
   the host Docker socket so compose runs from either side, and publishes 3000/5173 to the
   host (`runArgs`; Astro binds `0.0.0.0` by default and runs on port 5173). `.mise.toml` owns the toolchain
-  (Rust, Node, pnpm, `moon`, nextest, wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
+  (Rust, Node, pnpm, `moon`, nextest, wasm-pack, cargo-llvm-cov, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
   namespaced `area:action`; `dev:exec` is the one isomorphic wrapper — inside the container
   it runs tasks under `mise exec` (the container has no mise activation, so this is what puts
   `pnpm`/`moon`/etc. on `PATH`), and on the host it starts the container and runs the same

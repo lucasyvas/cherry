@@ -4,14 +4,15 @@
 [tools]
 "aqua:google/addlicense" = "latest"
 "aqua:moonrepo/moon" = "latest"
+lefthook = "latest"
 rust = "stable"
 "cargo:cargo-bloat" = "latest"
 "cargo:cargo-update" = "latest"
 "cargo:cargo-nextest" = "latest"
+"cargo:cargo-llvm-cov" = "latest"
 "cargo:wasm-pack" = "latest"
 node = "latest"
 pnpm = "latest"
-lefthook = "latest"
 "npm:@devcontainers/cli" = "latest"
 
 [settings.npm]
@@ -20,6 +21,7 @@ package_manager = "pnpm"
 [env]
 SPDX_HOLDER = "Lucas Vasilakopoulos"
 SPDX_YEAR = "2026"
+CARGO_LLVM_COV_SETUP = "yes"
 
 [tasks."check:host"]
 description = "Assert this runs on the host, with the devcontainer CLI available"
@@ -92,49 +94,84 @@ run = "mise run dev:exec 'mise install && lefthook install && pnpm install --fro
 
 [tasks."deps:update"]
 description = "Update the toolchain and all workspace dependencies"
-run = "mise run dev:exec 'mise upgrade && lefthook install && cargo update && pnpm update'"
+run = "mise run dev:exec 'mise self-update && mise upgrade && lefthook install && cargo update && pnpm update'"
 
 [tasks."test:unit"]
-description = "Run unit test suites (add --affected to scope to changed projects)"
-usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+description = "Run unit tests with coverage"
+usage = '''
+arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"
+flag "--lcov" help="Emit an lcov report instead of html (for CI)"
+'''
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-exec mise run dev:exec "moon run :test-unit ${usage_flags:-}"
+if [ "${usage_lcov:-false}" = "true" ]; then
+  artifacts="--lcov --output-path target/llvm-cov/lcov.info"
+else
+  artifacts="--html"
+fi
+
+exec mise run dev:exec "cargo llvm-cov clean --workspace && moon run :test-unit ${usage_flags:-} -- --no-report && cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace"
 '''
 
 [tasks."test:integration"]
-description = "Run integration test suites (add --affected to scope to changed projects)"
-usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+description = "Run integration tests with coverage"
+usage = '''
+arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"
+flag "--lcov" help="Emit an lcov report instead of html (for CI)"
+'''
 depends = ["db:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-exec mise run dev:exec "moon run :test-integration ${usage_flags:-}"
+if [ "${usage_lcov:-false}" = "true" ]; then
+  artifacts="--lcov --output-path target/llvm-cov/lcov.info"
+else
+  artifacts="--html"
+fi
+
+exec mise run dev:exec "cargo llvm-cov clean --workspace && moon run :test-integration ${usage_flags:-} -- --no-report && cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace"
 '''
 
 [tasks."test:e2e"]
-description = "Run e2e test suites (add --affected to scope to changed projects)"
-usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+description = "Run e2e tests with coverage"
+usage = '''
+arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"
+flag "--lcov" help="Emit an lcov report instead of html (for CI)"
+'''
 depends = ["db:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-exec mise run dev:exec "moon run :test-e2e ${usage_flags:-}"
+if [ "${usage_lcov:-false}" = "true" ]; then
+  artifacts="--lcov --output-path target/llvm-cov/lcov.info"
+else
+  artifacts="--html"
+fi
+
+exec mise run dev:exec "cargo llvm-cov clean --workspace && moon run :test-e2e ${usage_flags:-} -- --no-report && cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace"
 '''
 
 [tasks."test:all"]
-description = "Run all test suites (add --affected to scope to changed projects)"
-usage = 'arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"'
+description = "Run every test suite with enforced coverage"
+usage = '''
+flag "--lcov" help="Emit an lcov report instead of html (for CI)"
+'''
 depends = ["db:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-exec mise run dev:exec "moon run :test-unit :test-integration :test-e2e ${usage_flags:-}"
+if [ "${usage_lcov:-false}" = "true" ]; then
+  artifacts="--lcov --output-path target/llvm-cov/lcov.info"
+else
+  artifacts="--html"
+fi
+
+exec mise run dev:exec "cargo llvm-cov clean --workspace && moon run :test-unit :test-integration :test-e2e -- --no-report && cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-lines 90 --fail-under-file-lines 90"
 '''
 
 [tasks."cherry-sdui:clean"]

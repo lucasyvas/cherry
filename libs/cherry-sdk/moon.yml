@@ -19,8 +19,18 @@ tasks:
       - src/**
       - '@group(rust-manifest)'
 
+  test-doc:
+    command: mise exec -- cargo test --doc --all-features
+    inputs:
+      - src/**
+      - '@group(rust-manifest)'
+    options:
+      cache: false
+
   test-unit:
-    script: mise exec -- cargo nextest run --all-features && mise exec -- cargo test --doc --all-features
+    deps:
+      - test-doc
+    command: mise exec -- cargo llvm-cov nextest --all-features
     inputs:
       - src/**
       - '@group(rust-manifest)'

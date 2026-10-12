@@ -50,9 +50,9 @@ RUN install -m 0755 -d /etc/apt/keyrings && \
     docker-compose-plugin \
   && rm -rf /var/lib/apt/lists/*
 
-# mise owns the toolchain (Rust, Node, pnpm, moon, nextest, wasm-pack, lefthook, addlicense,
-# the devcontainer CLI); postStartCommand runs `deps:install`, so tool/dependency changes
-# reach existing containers.
+# mise owns the toolchain (Rust, Node, pnpm, moon, nextest, wasm-pack, cargo-llvm-cov,
+# lefthook, addlicense, the devcontainer CLI); postStartCommand runs `deps:install`, so
+# tool/dependency changes reach existing containers.
 RUN curl -fsSL https://mise.run | sh
 ENV PATH=/root/.local/bin:$PATH
 
