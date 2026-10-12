@@ -14,7 +14,6 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
 use cherry_core::databases::Name;
 use cherry_core::views::{PromptText, View, ViewId, ViewsService};
 
@@ -36,7 +35,7 @@ use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
-use crate::api::v1::responses::{HandlerError, HandlerResult, Response, ResponseList};
+use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 use crate::extractors::RequestId;
 
 /// A view to create: the intent prompt and the database it runs against.
@@ -129,18 +128,17 @@ pub(crate) async fn list_views(
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidQuery(pagination): ValidQuery<Pagination<ViewId>>,
-) -> axum::response::Response {
+) -> HandlerListResult<View> {
     match views.list(None, org_id, app_id, pagination).await {
-        Ok(found) => ResponseList::page(found).into_response(),
+        Ok(found) => Ok(ResponseList::page(found)),
 
-        Err(ViewsError::AppNotFound(app_id)) => Response::<View>::error(
+        Err(ViewsError::AppNotFound(app_id)) => Ok(ResponseList::error(
             StatusCode::NOT_FOUND,
             "app not found",
             Some(json!({ "app_id": app_id })),
-        )
-        .into_response(),
+        )),
 
-        Err(err) => HandlerError::from(err).into_response(),
+        Err(err) => Err(err.into()),
     }
 }
 

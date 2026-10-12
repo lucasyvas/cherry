@@ -60,13 +60,16 @@ where
     }
 }
 
-/// A list response: `{"data": [...], "meta": {"next_cursor"}}` on success.
+/// A versioned list response: `{"data": [...], "meta": {...}}` on success and
+/// `{"error": {...}}` on an expected failure.
 pub enum ResponseList<T>
 where
     T: Serialize,
 {
     /// `{"data": [...], "meta": {"next_cursor": <cursor|null>}}`.
     Success(StatusCode, Vec<T>, ListMeta),
+    /// `{"error": {"message", "context"}}` with the given status.
+    Error(StatusCode, ResponseError),
 }
 
 /// A list's pagination metadata.
@@ -147,6 +150,18 @@ where
         let (items, next_cursor) = page.into_parts();
         ResponseList::Success(StatusCode::OK, items, ListMeta { next_cursor })
     }
+
+    /// An error envelope: a static message plus optional machine-readable
+    /// context, rendered with the given status.
+    pub fn error(status: StatusCode, message: &str, context: Option<ErrorContext>) -> Self {
+        ResponseList::Error(
+            status,
+            ResponseError {
+                message: message.to_string(),
+                context,
+            },
+        )
+    }
 }
 
 impl<T> IntoResponse for ResponseList<T>
@@ -161,9 +176,11 @@ where
                     "data": data,
                     "meta": { "next_cursor": meta.next_cursor },
                 })),
-            )
-                .into_response(),
+            ),
+
+            ResponseList::Error(status, error) => (status, Json(json!({ "error": error }))),
         }
+        .into_response()
     }
 }
 
@@ -225,5 +242,17 @@ mod tests {
             error.into_response().status(),
             StatusCode::INTERNAL_SERVER_ERROR
         );
+    }
+
+    #[test]
+    fn a_list_error_renders_its_status() {
+        let response = ResponseList::<u8>::error(
+            StatusCode::NOT_FOUND,
+            "app not found",
+            Some(json!({ "app_id": "x" })),
+        )
+        .into_response();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }
