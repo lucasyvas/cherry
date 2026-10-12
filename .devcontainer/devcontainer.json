@@ -14,8 +14,6 @@
       "moby": false
     }
   },
-  "containerUser": "dev",
-  "remoteUser": "dev",
   "workspaceMount": "source=${localWorkspaceFolder},target=/cherry,type=bind",
   "workspaceFolder": "/cherry",
   "forwardPorts": [3000, 5173],

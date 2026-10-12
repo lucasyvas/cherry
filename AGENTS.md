@@ -484,7 +484,8 @@ for the workspace crates (`cherry=debug`).
   `dev` task and polls its health endpoint, so depending on `:<app>:ready` brings the
   app up and waits until it serves; `cherry-docs:dev` depends on `cherry-server:ready`.
 - **Dev container & mise tasks.** `.devcontainer/` builds Debian + PGDG `psql` + mise as a
-  non-root `dev` user (uid 1001, matching GitHub-hosted runners, with passwordless sudo), joins
+  non-root `dev` user (uid 1001, matching GitHub-hosted runners, with passwordless sudo) —
+  the image's final `USER`, so neither `devcontainer.json` nor CI sets a user — joins
   the shared `cherry` network (so `cherry-pg`/`cherry-docs-pg` resolve
   by service name — `containerEnv` overrides the DB host and the docs database URL, which win
   over `.env`), and takes the Docker CLI + host socket from the `docker-outside-of-docker`
@@ -523,12 +524,14 @@ for the workspace crates (`cherry=debug`).
   hands it the TTY rather than capturing/prefixing its I/O.
 - **CI.** `.github/workflows/ci.yml` pre-builds the dev container and runs the gated
   suite inside it, reusing the same `.devcontainer/`. An `image` job builds the container
-  (Dockerfile + features) with `devcontainers/ci`, tags it by a hash of `.devcontainer/**`,
-  pushes it to GHCR and resolves the pushed digest; a `gate` job then runs in that image
-  via `container:` (pinned by digest, as the non-root `dev` user) and runs `deps:install`
-  then `test:all --lcov`, uploading `target/llvm-cov/lcov.info`. Because `container:`
-  cannot read `devcontainer.json`, the gate re-applies only what it drops (the tool-home
-  env and the `--user`), derives `containerEnv` from `.devcontainer/devcontainer.json` at
+  (Dockerfile + features) with `devcontainers/ci` over the `docker-container` buildx
+  driver (so the registry build cache can be exported), tags it by a hash of
+  `.devcontainer/**`, pushes it to GHCR and resolves the pushed digest; a `gate` job then
+  runs in that image
+  via `container:` (pinned by digest, running as the image's `dev` user) and runs
+  `deps:install` then `test:all --lcov`, uploading `target/llvm-cov/lcov.info`. Because
+  `container:` cannot read `devcontainer.json`, the gate re-applies only what it drops
+  (the tool-home env), derives `containerEnv` from `.devcontainer/devcontainer.json` at
   run time, and materializes the rest of the app config from `.env.example`; the
   datastores come from GitHub `services:` (no Docker socket), and `db:up` is a no-op when
   `CI` is set, so the gate never touches compose. External fork PRs are skipped — a

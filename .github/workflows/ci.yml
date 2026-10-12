@@ -30,22 +30,24 @@ jobs:
     outputs:
       image: ${{ steps.meta.outputs.image }}
       digest: ${{ steps.digest.outputs.digest }}
-      remote_user: ${{ steps.meta.outputs.remote_user }}
     steps:
       - uses: actions/checkout@v4
 
+      # The default docker driver cannot export registry cache; the docker-container
+      # driver can, which is what the cacheTo below needs.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       # The tag hashes the devcontainer contents, so it is a stable label for a given
       # container while remaining distinct per revision.
-      - name: Derive image reference and container user
+      - name: Derive image reference and tag
         id: meta
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}/devcontainer"
           tag="devcontainer-$(find .devcontainer -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
-          remote_user="$(jq -r '.remoteUser // .containerUser // "root"' .devcontainer/devcontainer.json)"
           {
             echo "image=$image"
             echo "tag=$tag"
-            echo "remote_user=$remote_user"
           } >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR
@@ -98,7 +100,6 @@ jobs:
         MISE_DATA_DIR: /home/dev/.local/share/mise
         XDG_DATA_HOME: /home/dev/.local/share
         CHERRY_AI_API_KEY: ci-not-used
-      options: --user ${{ needs.image.outputs.remote_user }}
     # The runner provides the datastores here; their names are their hostnames, so the
     # database hosts in containerEnv resolve unchanged. No Docker socket is needed.
     services:

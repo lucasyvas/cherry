@@ -54,10 +54,13 @@ RUN groupadd --gid "$USER_GID" dev \
 ENV HOME=/home/dev
 ENV PATH=/home/dev/.local/bin:$PATH
 
+# Keep dev as the image's final USER: that makes it the container's default user, so
+# neither the dev container nor CI needs to set containerUser/remoteUser or a --user.
+USER dev
+
 # mise owns the toolchain (Rust, Node, pnpm, moon, nextest, wasm-pack, cargo-llvm-cov,
 # lefthook, addlicense, the devcontainer CLI); postStartCommand runs `deps:install`, so
 # tool/dependency changes reach existing containers.
-USER dev
 RUN curl -fsSL https://mise.run | sh
 
 WORKDIR /cherry
