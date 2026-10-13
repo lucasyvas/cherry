@@ -68,6 +68,6 @@ RUN curl -fsSL https://mise.run | sh
 
 WORKDIR /cherry
 
-COPY .mise.toml mise.lock /cherry/
+COPY --chmod=0644 .mise.toml mise.lock /cherry/
 
 RUN mise trust && mise install --locked && mise exec -- rustup component add llvm-tools-preview
