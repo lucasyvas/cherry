@@ -32,7 +32,7 @@ what we want to eliminate.
 - `.devcontainer/Dockerfile:55` sets `ENV PATH=/home/dev/.local/bin:$PATH`, and mise is
   installed with the official installer (`curl -fsSL https://mise.run | sh`) → **`mise` is
   on `PATH` for any process in the container**, including a non-login `docker exec`.
-  `mise exec -- …` then puts the tool shims (Rust, Node, moon, actionlint, …) on `PATH`.
+  `mise exec -- …` then puts the tool shims (Rust, Node, moon, …) on `PATH`.
 - `.devcontainer/devcontainer.json` uses a **fixed container name** and a bind mount:
   `runArgs: ["--init", "--name=cherry_devcontainer", "--network=cherry", …]`,
   `workspaceMount: source=${localWorkspaceFolder},target=/cherry,type=bind`,
@@ -91,9 +91,6 @@ pre-commit:
     fmt:
       glob: "*.rs"
       run: scripts/container-exec.sh mise exec -- cargo fmt --all -- --check
-    actionlint:
-      glob: ".github/workflows/*.{yml,yaml}"
-      run: scripts/container-exec.sh mise exec -- actionlint {staged_files}
     check:
       glob: "*.{rs,toml,lock,ts,tsx,js,jsx,json,sql,yml,yaml,sh,astro,mdx,css}"
       run: scripts/container-exec.sh mise run dev:exec 'moon run :check :clippy --affected --status=staged'
@@ -106,7 +103,7 @@ pre-commit:
 ### Shape B — one container entrypoint
 
 Fold the checks into a single mise task (e.g. `gate:precommit`: stamp+re-stage, `cargo fmt`,
-`actionlint`, affected `moon run :check :clippy`) that computes staged files itself, and make
+affected `moon run :check :clippy`) that computes staged files itself, and make
 `lefthook.yml` a one-line dispatch:
 
 ```yaml
@@ -141,14 +138,14 @@ pre-commit:
 ## Validation checklist (once a shape is chosen)
 
 - `docker exec cherry_devcontainer mise --version` resolves (confirms non-login `PATH`).
-- `docker exec cherry_devcontainer mise exec -- actionlint --version` resolves tool shims.
-- A host `git commit` touching a `.rs` file runs `spdx` + `fmt` + `actionlint` + `check` and
+- `docker exec cherry_devcontainer mise exec -- moon --version` resolves tool shims.
+- A host `git commit` touching a `.rs` file runs `spdx` + `fmt` + `check` and
   passes; the `spdx` re-stage (`git add`) updates the host index through the bind mount.
 - Staged paths containing spaces survive the dispatch boundary.
 - Container stopped → wrapper starts it; container absent → clear guidance.
 - `core.hooksPath`/`lefthook install` behaviour is deterministic on the host (no
   container-baked paths — fixes the `.git/hooks/pre-commit` smell above).
-- `pnpm-lock`-only change skips `fmt`/`actionlint` per globs as today.
+- `pnpm-lock`-only change skips `fmt` per globs as today.
 
 ## Risks / trade-offs
 

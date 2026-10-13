@@ -535,7 +535,7 @@ for the workspace crates (`cherry=debug`).
 ## Next up
 
 - **Container-owned git hooks.** The host should need only `git` + `docker` + `lefthook`:
-  every pre-commit check (`spdx`, `fmt`, `actionlint`, `check`/`clippy`) and `tools:update`
+  every pre-commit check (`spdx`, `fmt`, `check`/`clippy`) and `tools:update`
   should run inside the devcontainer, so the host carries no mise or toolchain and
   `mise.lock` stays `linux-x64`/`linux-arm64` only. Design, options, and open decisions are
   tabled in [`docs/plans/container-owned-hooks.md`](docs/plans/container-owned-hooks.md).
