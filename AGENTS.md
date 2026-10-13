@@ -411,10 +411,11 @@ for the workspace crates (`cherry=debug`).
   the real buffer path so a permissive file keeps its license.
 - **Testing:** nextest (`mise exec --`) with `.config/nextest.toml` (both suites run in
   parallel under READ COMMITTED; no serial test group). Every Rust crate has `test-unit`
-  (a coverage run that `deps` on `test-doc`, which runs `cargo test --doc` into the same
-  `target/llvm-cov-target` tree — doctests are never part of coverage, so they build
-  uninstrumented; the coverage tasks pass `--no-cfg-coverage` so the dependency artifacts
-  the two share compile once instead of into two trees); the DB-backed suites add `test-integration`
+  (a coverage run that `deps` on `test-doc`, which sources `cargo llvm-cov show-env
+  --no-cfg-coverage` and runs `cargo test --doc` against the same instrumented
+  `target/llvm-cov-target` build the coverage tasks use — `LLVM_PROFILE_FILE=/dev/null`
+  keeps doctests out of the profile, and because every build in the tree carries the same
+  wrapper flags the two compile once and cannot clobber each other); the DB-backed suites add `test-integration`
   (cherry-core's service-level rollback tests) and `test-e2e` (cherry-server's real-router
   smoke). Shared
   harnesses live in `tests/utils`; the e2e harness hands out a

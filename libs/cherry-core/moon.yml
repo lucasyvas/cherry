@@ -23,7 +23,9 @@ tasks:
       - '@group(rust-manifest)'
 
   test-doc:
-    script: mise exec -- cargo test --doc --all-features --target-dir "$workspaceRoot/target/llvm-cov-target"
+    script: |
+      eval "$(cargo llvm-cov show-env --sh --no-cfg-coverage)"
+      LLVM_PROFILE_FILE=/dev/null cargo test --doc --all-features --target-dir "$workspaceRoot/target/llvm-cov-target"
     inputs:
       - src/**
       - tests/**
