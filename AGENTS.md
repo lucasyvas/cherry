@@ -411,8 +411,10 @@ for the workspace crates (`cherry=debug`).
   the real buffer path so a permissive file keeps its license.
 - **Testing:** nextest (`mise exec --`) with `.config/nextest.toml` (both suites run in
   parallel under READ COMMITTED; no serial test group). Every Rust crate has `test-unit`
-  (a coverage run that `deps` on `test-doc`, which runs `cargo test --doc` separately —
-  doctests are never part of coverage); the DB-backed suites add `test-integration`
+  (a coverage run that `deps` on `test-doc`, which runs `cargo test --doc` into the same
+  `target/llvm-cov-target` tree — doctests are never part of coverage, so they build
+  uninstrumented; the coverage tasks pass `--no-cfg-coverage` so the dependency artifacts
+  the two share compile once instead of into two trees); the DB-backed suites add `test-integration`
   (cherry-core's service-level rollback tests) and `test-e2e` (cherry-server's real-router
   smoke). Shared
   harnesses live in `tests/utils`; the e2e harness hands out a
@@ -548,6 +550,14 @@ for the workspace crates (`cherry=debug`).
   socket), and `db:up` is a no-op when `CI` is set, so the gate never touches compose.
   External fork PRs are skipped — a read-only token can neither push nor read the private
   GHCR package.
+
+## Next up
+
+- **Container-owned git hooks.** The host should need only `git` + `docker` + `lefthook`:
+  every pre-commit check (`spdx`, `fmt`, `actionlint`, `check`/`clippy`) and `tools:update`
+  should run inside the devcontainer, so the host carries no mise or toolchain and
+  `mise.lock` stays `linux-x64`/`linux-arm64` only. Design, options, and open decisions are
+  tabled in [`docs/plans/container-owned-hooks.md`](docs/plans/container-owned-hooks.md).
 
 ## Deferred / known gaps
 

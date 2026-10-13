@@ -20,7 +20,7 @@ tasks:
       - '@group(rust-manifest)'
 
   test-doc:
-    command: mise exec -- cargo test --doc --all-features
+    script: mise exec -- cargo test --doc --all-features --target-dir "$workspaceRoot/target/llvm-cov-target"
     inputs:
       - src/**
       - '@group(rust-manifest)'
@@ -30,7 +30,7 @@ tasks:
   test-unit:
     deps:
       - test-doc
-    command: mise exec -- cargo llvm-cov nextest --all-features
+    command: mise exec -- cargo llvm-cov nextest --no-cfg-coverage --all-features
     inputs:
       - src/**
       - '@group(rust-manifest)'

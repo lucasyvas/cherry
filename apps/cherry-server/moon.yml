@@ -19,7 +19,7 @@ tasks:
       - '@group(rust-manifest)'
 
   test-doc:
-    command: mise exec -- cargo test --doc --all-features
+    script: mise exec -- cargo test --doc --all-features --target-dir "$workspaceRoot/target/llvm-cov-target"
     inputs:
       - src/**
       - tests/**
@@ -30,7 +30,7 @@ tasks:
   test-unit:
     deps:
       - test-doc
-    command: mise exec -- cargo llvm-cov nextest -E 'not kind(test)' --all-features
+    command: mise exec -- cargo llvm-cov nextest --no-cfg-coverage -E 'not kind(test)' --all-features
     inputs:
       - src/**
       - tests/**
@@ -41,7 +41,7 @@ tasks:
   test-e2e:
     deps:
       - cherry-core:migrate
-    command: mise exec -- cargo llvm-cov nextest -E 'kind(test)' --all-features
+    command: mise exec -- cargo llvm-cov nextest --no-cfg-coverage -E 'kind(test)' --all-features
     inputs:
       - src/**
       - tests/**
