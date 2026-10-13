@@ -496,7 +496,8 @@ for the workspace crates (`cherry=debug`).
   namespaced `area:action`. The dev container image bakes the toolchain in (`tools:install`
   runs `mise install --locked` at build — `build.context` is the repo root so the image can
   read `.mise.toml` and `mise.lock`), so `deps:*` cover only application packages and
-  `tools:update` bumps the toolchain and refreshes `mise.lock`. That lock pins the resolved
+  `tools:update` bumps the toolchain and refreshes `mise.lock` (`update:all` runs both update
+  tasks). That lock pins the resolved
   versions for both `linux-x64` (CI/deploy arch) and `linux-arm64` (local) so `--locked`
   works on either and a tool bump invalidates the image. `dev:exec` is the one isomorphic wrapper — inside the container
   it runs tasks under `mise exec` with a **non-login** `bash -c` (the container has no mise

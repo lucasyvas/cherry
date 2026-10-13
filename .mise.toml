@@ -104,6 +104,16 @@ run = "mise run dev:exec 'lefthook install && pnpm install --frozen-lockfile && 
 description = "Update workspace application dependencies"
 run = "mise run dev:exec 'pnpm update && cargo update'"
 
+[tasks."update:all"]
+description = "Update the development toolchain and workspace application dependencies"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run tools:update
+mise run deps:update
+'''
+
 [tasks."test:unit"]
 description = "Run unit tests with coverage"
 usage = '''
