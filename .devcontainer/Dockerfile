@@ -59,8 +59,13 @@ ENV PATH=/home/dev/.local/bin:$PATH
 USER dev
 
 # mise owns the toolchain (Rust, Node, pnpm, moon, nextest, wasm-pack, cargo-llvm-cov,
-# lefthook, addlicense, the devcontainer CLI); postStartCommand runs `deps:install`, so
-# tool/dependency changes reach existing containers.
+# lefthook, addlicense, the devcontainer CLI). Install it into the image so tests and the
+# dev container start with it: `tools:install`/`tools:update` own the toolchain, and app
+# dependencies (`deps:*`) are installed separately. `mise.lock` pins the resolved versions
+# (both linux arches), so `--locked` is reproducible and any tool bump invalidates the
+# image. `mise trust` records the config path, which the runtime bind mount reproduces.
 RUN curl -fsSL https://mise.run | sh
 
 WORKDIR /cherry
+COPY .mise.toml mise.lock /cherry/
+RUN mise trust && mise install --locked && mise exec -- rustup component add llvm-tools-preview

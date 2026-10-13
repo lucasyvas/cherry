@@ -7,13 +7,15 @@
 lefthook = "latest"
 rust = "stable"
 "cargo:cargo-bloat" = "latest"
-"cargo:cargo-update" = "latest"
 "cargo:cargo-nextest" = "latest"
 "cargo:cargo-llvm-cov" = "latest"
 "cargo:wasm-pack" = "latest"
 node = "latest"
 pnpm = "latest"
 "npm:@devcontainers/cli" = "latest"
+
+[settings]
+lockfile_platforms = ["linux-x64", "linux-arm64"]
 
 [settings.npm]
 package_manager = "pnpm"
@@ -74,7 +76,7 @@ run = '''
 set -euo pipefail
 
 if [ "${CHERRY_IN_CONTAINER:-}" = "1" ]; then
-  exec mise exec -- bash -lc "${usage_command?}"
+  exec mise exec -- bash -c "${usage_command?}"
 fi
 
 command -v devcontainer >/dev/null 2>&1 || {
@@ -83,16 +85,24 @@ command -v devcontainer >/dev/null 2>&1 || {
 }
 
 devcontainer up --workspace-folder . >/dev/null
-exec devcontainer exec --workspace-folder . -- mise exec -- bash -lc "${usage_command?}"
+exec devcontainer exec --workspace-folder . -- mise exec -- bash -c "${usage_command?}"
 '''
 
+[tasks."tools:install"]
+description = "Install the development toolchain"
+run = "mise run dev:exec 'mise install --locked && rustup component add llvm-tools-preview'"
+
+[tasks."tools:update"]
+description = "Update the development toolchain to the latest releases"
+run = "mise run dev:exec 'mise self-update -y && mise upgrade && mise lock --platform linux-x64,linux-arm64 && rustup component add llvm-tools-preview'"
+
 [tasks."deps:install"]
-description = "Install workspace dependencies"
-run = "mise run dev:exec 'mise install && rustup component add llvm-tools-preview && lefthook install && pnpm install --frozen-lockfile && cargo fetch'"
+description = "Install workspace application dependencies"
+run = "mise run dev:exec 'lefthook install && pnpm install --frozen-lockfile && cargo fetch'"
 
 [tasks."deps:update"]
-description = "Update the toolchain and all workspace dependencies"
-run = "mise run dev:exec 'mise self-update -y && mise upgrade && lefthook install && cargo update && pnpm update'"
+description = "Update workspace application dependencies"
+run = "mise run dev:exec 'pnpm update && cargo update'"
 
 [tasks."test:unit"]
 description = "Run unit tests with coverage"

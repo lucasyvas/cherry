@@ -436,7 +436,7 @@ for the workspace crates (`cherry=debug`).
   scoped run legitimately leaves code unmeasured. Every coverage entry resets profraw only
   (`cargo llvm-cov clean --profraw-only`), so the instrumented build is reused
   between runs (only changed crates rebuild) while each run's totals come from freshly
-  collected data. `deps:install` installs the `llvm-tools-preview` rustup component
+  collected data. `tools:install` installs the `llvm-tools-preview` rustup component
   cargo-llvm-cov needs. Test tasks set `cache: false` — a cached test is a silent skip — while
   `check`/`clippy` stay cacheable
   (deterministic), and every Rust task pulls in the workspace `rust-manifest` file group
@@ -493,11 +493,17 @@ for the workspace crates (`cherry=debug`).
   publishes 3000/5173 to the
   host (`runArgs`; Astro binds `0.0.0.0` by default and runs on port 5173). `.mise.toml` owns the toolchain
   (Rust, Node, pnpm, `moon`, nextest, wasm-pack, cargo-llvm-cov, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
-  namespaced `area:action`; `dev:exec` is the one isomorphic wrapper — inside the container
-  it runs tasks under `mise exec` (the container has no mise activation, so this is what puts
-  `pnpm`/`moon`/etc. on `PATH`), and on the host it starts the container and runs the same
-  through `devcontainer exec`. `postStartCommand` re-runs `deps:install` on every start, so
-  tools, git hooks, and dependencies reach existing containers. `deps:install`, `deps:update`,
+  namespaced `area:action`. The dev container image bakes the toolchain in (`tools:install`
+  runs `mise install --locked` at build — `build.context` is the repo root so the image can
+  read `.mise.toml` and `mise.lock`), so `deps:*` cover only application packages and
+  `tools:update` bumps the toolchain and refreshes `mise.lock`. That lock pins the resolved
+  versions for both `linux-x64` (CI/deploy arch) and `linux-arm64` (local) so `--locked`
+  works on either and a tool bump invalidates the image. `dev:exec` is the one isomorphic wrapper — inside the container
+  it runs tasks under `mise exec` with a **non-login** `bash -c` (the container has no mise
+  activation, so this is what puts `pnpm`/`moon`/etc. on `PATH`; a login shell would reset
+  `PATH` via Debian's `/etc/profile`), and on the host it starts the container and runs the
+  same through `devcontainer exec`. `postStartCommand` re-runs
+  `deps:install` (app packages + git hooks) on every start. `tools:*`, `deps:*`,
   and the project run tasks (as well as the lefthook `moon run :check :clippy` pre-commit)
   route through `dev:exec`. `stack:init` (one-time
   bootstrap: deps + `db:seed`) and `stack:up`/`stack:down` (frequent: devcontainer +
@@ -520,22 +526,27 @@ for the workspace crates (`cherry=debug`).
   actually need Postgres depend on `db:up` (`cherry-server:dev`, `cherry-docs:dev`,
   `dev:up`, `dev:shell`), and the DB-backed suites (`test-integration`, `test-e2e`) depend
   on `cherry-core:migrate`; `dev:exec`,
-  `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
+  `tools:*`, `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
   hands it the TTY rather than capturing/prefixing its I/O.
 - **CI.** `.github/workflows/ci.yml` pre-builds the dev container and runs the gated
   suite inside it, reusing the same `.devcontainer/`. An `image` job builds the container
-  (Dockerfile + features) with `devcontainers/ci` over the `docker-container` buildx
-  driver (its OCI exporter needs it), tags it `sha-<hash of
-  .devcontainer/**>`, and pushes it to GHCR (the action pushes from its post step, so the
-  tag reaches the registry only once the job finishes); a `gate` job then runs in that
-  image via `container:` (pinned to that content tag, running as the image's `dev` user)
-  and runs `deps:install` then `test:all --lcov`, uploading `target/llvm-cov/lcov.info`.
-  Because `container:` cannot read `devcontainer.json`, the gate re-applies only what it
-  drops (the tool-home env), derives `containerEnv` from `.devcontainer/devcontainer.json`
-  at run time, and materializes the rest of the app config from `.env.example`; the
-  datastores come from GitHub `services:` (no Docker socket), and `db:up` is a no-op when
-  `CI` is set, so the gate never touches compose. External fork PRs are skipped — a
-  read-only token can neither push nor read the private GHCR package.
+  (Dockerfile + features, toolchain included) with `devcontainers/ci` over the
+  `docker-container` buildx driver (its OCI exporter needs it), tags it `sha-<hash of
+  .devcontainer/** + .mise.toml + mise.lock>`, and pushes it to GHCR (the action pushes
+  from its post step, so the tag reaches the registry only once the job finishes). Because the tag is a
+  content hash, the job probes GHCR first and skips the build entirely when the image
+  already exists, and a `:buildcache` tag carries the registry build cache for the apt +
+  toolchain layers when it does rebuild. A `gate` job then runs in that image via
+  `container:` (pinned to that content tag, running as the image's `dev` user); the
+  toolchain is already baked in, so the gate only restores the app-dependency caches,
+  runs `deps:install` (app packages) then `test:all --lcov`, and uploads
+  `target/llvm-cov/lcov.info`. Because `container:` cannot read `devcontainer.json`, the
+  gate re-applies only what it drops (the tool-home env), derives `containerEnv` from
+  `.devcontainer/devcontainer.json` at run time, and materializes the rest of the app
+  config from `.env.example`; the datastores come from GitHub `services:` (no Docker
+  socket), and `db:up` is a no-op when `CI` is set, so the gate never touches compose.
+  External fork PRs are skipped — a read-only token can neither push nor read the private
+  GHCR package.
 
 ## Deferred / known gaps
 

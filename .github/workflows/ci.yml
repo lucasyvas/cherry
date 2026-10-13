@@ -37,13 +37,14 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # The tag hashes the devcontainer contents, so it is a stable label for a given
-      # container while remaining distinct per revision.
+      # The tag hashes the devcontainer config plus the toolchain manifest and lock, so it
+      # is a stable label for a given image while remaining distinct per revision (and a
+      # tool bump recorded in mise.lock invalidates it).
       - name: Derive image reference and tag
         id: meta
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}/devcontainer"
-          tag="sha-$(find .devcontainer -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
+          tag="sha-$( { find .devcontainer -type f; printf '%s\n' .mise.toml mise.lock; } | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)"
           {
             echo "image=$image"
             echo "tag=$tag"
@@ -57,13 +58,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # A content-hash tag makes the image reusable: when it already exists, the gate can
+      # pull it and the (apt + toolchain) build is skipped entirely.
+      - name: Check for an existing image
+        id: probe
+        run: |
+          if docker buildx imagetools inspect "${{ steps.meta.outputs.ref }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push the devcontainer image
+        if: steps.probe.outputs.exists != 'true'
         uses: devcontainers/ci@v0.3
         with:
           imageName: ${{ steps.meta.outputs.image }}
           imageTag: ${{ steps.meta.outputs.tag }}
           platform: linux/amd64
           push: always
+          cacheFrom: ${{ steps.meta.outputs.image }}:buildcache
+          cacheTo: ${{ steps.meta.outputs.image }}:buildcache
 
   # Run the gated suite inside that image. `container:` carries the image and the Docker
   # CLI, but not devcontainer.json's runtime configuration, so the pieces it needs are
@@ -122,20 +137,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The image does not install tools (deps:install does), so cache the toolchains and
-      # the build tree to keep (re)installs and compiles incremental.
-      - name: Cache toolchain
+      # The toolchain is baked into the image, so only the app dependency caches and the
+      # build tree are restored here.
+      - name: Cache app dependencies
         uses: actions/cache@v4
         with:
           path: |
-            /home/dev/.local/share/mise
-            /home/dev/.cargo/bin
             /home/dev/.cargo/registry
             /home/dev/.cargo/git
-            /home/dev/.rustup
-          key: toolchain-${{ runner.os }}-${{ hashFiles('.mise.toml', '.devcontainer/**') }}
+            /home/dev/.local/share/pnpm
+          key: appdeps-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'pnpm-lock.yaml') }}
           restore-keys: |
-            toolchain-${{ runner.os }}-
+            appdeps-${{ runner.os }}-
 
       - name: Cache build output
         uses: actions/cache@v4
@@ -144,14 +157,6 @@ jobs:
           key: target-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             target-${{ runner.os }}-
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: /home/dev/.local/share/pnpm
-          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-${{ runner.os }}-
 
       # `.env` is gitignored, and `container:` cannot replay containerEnv, so materialize
       # the app config from .env.example and re-export containerEnv into later steps the

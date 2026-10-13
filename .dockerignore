@@ -1,0 +1,11 @@
+# The dev container build context is the repo root (devcontainer.json sets
+# `build.context` to the parent directory). Ignore everything and allow only what the
+# image build reads: `.mise.toml` + `mise.lock` (COPY'd by the Dockerfile) and the
+# `.devcontainer` config. A denylist would still ship the whole tree; this keeps the
+# context minimal.
+
+*
+!/.mise.toml
+!/mise.lock
+!/.devcontainer
+!/.devcontainer/**

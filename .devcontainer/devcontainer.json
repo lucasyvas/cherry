@@ -1,6 +1,9 @@
 {
   "name": "cherry",
-  "dockerFile": "Dockerfile",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
   "initializeCommand": "docker network create cherry >/dev/null 2>&1 || true",
   "runArgs": [
     "--init",
