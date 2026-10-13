@@ -1,3 +1,65 @@
+# Plan — GitHub Actions CI
+
+**Status:** designed and previously implemented in `.github/workflows/ci.yml`. The workflow
+has been **removed from the tree** and preserved here so it can be recreated; re-adding it
+means restoring the file verbatim (below) and nothing else.
+
+## Goal
+
+Run the gated suite in CI inside the **same dev container** local development uses, without
+rebuilding it per job: pre-build the image (Dockerfile + features + the baked toolchain) in
+one job, push it to GHCR, then run `test:all --lcov` inside it in a second job.
+
+## Design
+
+### `image` — build and push the dev container
+
+- Builds `.devcontainer/` with `devcontainers/ci@v0.3` (`platform: linux/amd64`).
+- Uses the **`docker-container` buildx driver** (`docker/setup-buildx-action@v3`): the
+  devcontainer CLI builds with the **OCI exporter**, which the default `docker` driver does
+  not support.
+- Tags the image `sha-<hash>`, where the hash covers `.devcontainer/**` + `.mise.toml` +
+  `mise.lock`. A content hash is a stable label for a given image while staying distinct per
+  revision — and a tool bump recorded in `mise.lock` invalidates it.
+- **Probes GHCR first** (`docker buildx imagetools inspect`) and **skips the build entirely**
+  when the tag already exists; a `:buildcache` tag carries the registry build cache for the
+  apt + toolchain layers when it does rebuild.
+- Pushes to GHCR. **Fork PRs are skipped** — a read-only `GITHUB_TOKEN` can neither push nor
+  read a private GHCR package. (`devcontainers/ci` pushes from its post step, so the tag
+  reaches the registry only once the job finishes — hence the `gate` job `needs` it and reads
+  the ref from an output, not from a digest.)
+
+### `gate` — run the gated suite in that image
+
+- `container:` pinned to the content tag, running as the image's `dev` user.
+- `container:` cannot read `devcontainer.json`, so the job re-applies only what it drops:
+  - the tool-home env (`CARGO_HOME`, `RUSTUP_HOME`, `MISE_DATA_DIR`, `XDG_DATA_HOME`) so the
+    cache paths stay stable, plus `CI=true` (which makes `db:up` a no-op);
+  - **derives `containerEnv` from `.devcontainer/devcontainer.json` at run time** (`jq` →
+    `$GITHUB_ENV`), the same way it overrides `.env` locally (the database hosts among them);
+  - **materializes `.env` from `.env.example`** (`.env` is gitignored).
+- **Datastores come from GitHub `services:`** (two `postgres:18-alpine`); no Docker socket
+  exists in a `container:` job, and a service name is its hostname, so `containerEnv`'s DB
+  hosts resolve unchanged.
+- Caches only what the image doesn't bake: app deps (cargo registry/git, pnpm) and the build
+  tree.
+- Runs `mise trust` → `mise run deps:install` → `mise run test:all --lcov`, then uploads
+  `target/llvm-cov/lcov.info`.
+
+## Known limitations
+
+- **Runner disk.** GitHub-hosted `ubuntu-latest` gives ~14 GB of free disk regardless of
+  repo visibility (private: 2 vCPU / 8 GB, public: 4 vCPU / 16 GB). A cold build plus an
+  instrumented test tree is tight, and disk-freeing actions don't work in a `container:` job
+  (steps run inside the container). Larger runners are paid and org/enterprise-only. A future
+  option is building the release image on a host runner, or self-hosting.
+- **External fork PRs are skipped** (see above).
+
+## Recreation
+
+The workflow, verbatim:
+
+```yaml
 # SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -182,3 +244,11 @@ jobs:
           name: coverage-lcov
           path: target/llvm-cov/lcov.info
           if-no-files-found: ignore
+```
+
+## References
+
+- `.devcontainer/Dockerfile`, `.devcontainer/devcontainer.json` — the image and its runtime
+  config.
+- `.mise.toml` — `deps:install`, `test:all`, and the `db:up` CI guard.
+- `mise.lock` — part of the image tag hash.

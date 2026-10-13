@@ -531,25 +531,6 @@ for the workspace crates (`cherry=debug`).
   on `cherry-core:migrate`; `dev:exec`,
   `tools:*`, `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
   hands it the TTY rather than capturing/prefixing its I/O.
-- **CI.** `.github/workflows/ci.yml` pre-builds the dev container and runs the gated
-  suite inside it, reusing the same `.devcontainer/`. An `image` job builds the container
-  (Dockerfile + features, toolchain included) with `devcontainers/ci` over the
-  `docker-container` buildx driver (its OCI exporter needs it), tags it `sha-<hash of
-  .devcontainer/** + .mise.toml + mise.lock>`, and pushes it to GHCR (the action pushes
-  from its post step, so the tag reaches the registry only once the job finishes). Because the tag is a
-  content hash, the job probes GHCR first and skips the build entirely when the image
-  already exists, and a `:buildcache` tag carries the registry build cache for the apt +
-  toolchain layers when it does rebuild. A `gate` job then runs in that image via
-  `container:` (pinned to that content tag, running as the image's `dev` user); the
-  toolchain is already baked in, so the gate only restores the app-dependency caches,
-  runs `deps:install` (app packages) then `test:all --lcov`, and uploads
-  `target/llvm-cov/lcov.info`. Because `container:` cannot read `devcontainer.json`, the
-  gate re-applies only what it drops (the tool-home env), derives `containerEnv` from
-  `.devcontainer/devcontainer.json` at run time, and materializes the rest of the app
-  config from `.env.example`; the datastores come from GitHub `services:` (no Docker
-  socket), and `db:up` is a no-op when `CI` is set, so the gate never touches compose.
-  External fork PRs are skipped — a read-only token can neither push nor read the private
-  GHCR package.
 
 ## Next up
 
@@ -561,6 +542,10 @@ for the workspace crates (`cherry=debug`).
 
 ## Deferred / known gaps
 
+- **GitHub Actions CI.** Designed and previously implemented, but not currently shipped: an
+  `image` job pre-built the dev-container image and a `gate` job ran the gated coverage suite
+  inside it. The full workflow and its rationale are preserved in
+  [`docs/plans/github-actions-ci.md`](docs/plans/github-actions-ci.md) for recreation.
 - **User authentication.** `app.user_id` is always the admin sentinel, so the audit
   triggers attribute every write to the seeded system user. A trusted user header would
   set it.
