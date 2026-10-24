@@ -4,6 +4,14 @@
 $schema: https://moonrepo.dev/schemas/project.json
 
 tasks:
+  precommit:
+    deps:
+      - clippy
+    inputs:
+      - '**/*'
+      - '*'
+      - '@group(rust-manifest)'
+
   check:
     command: cargo check --all-targets --all-features
     inputs:

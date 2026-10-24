@@ -383,8 +383,9 @@ for the workspace crates (`cherry=debug`).
 ## Tooling & conventions
 
 - **Gate:** the `lefthook` pre-commit runs spdx stamp → `cargo fmt --all -- --check` →
-  `moon run :check :clippy --affected --status=staged` (the `check` command is glob-gated to
-  code/config files, so a docs-only change skips the devcontainer); the full local gate is
+  `moon run :precommit --affected --status=staged` (each project's `precommit` picks its
+  gate — Rust `clippy`, JS `check` — and the hook is glob-gated to code/config files, so a
+  docs-only change skips the devcontainer); the full local gate is
   `moon run :check :clippy :test-unit :test-integration :test-e2e :build` plus `license:check`, all
   green. Pure system toolchain; tool versions pinned via mise (`rust` stable, node, pnpm,
   `moon` — `latest` must be ≥2.6 for the `:ready` tasks' `deps` `wait` type — nextest,
@@ -508,7 +509,7 @@ for the workspace crates (`cherry=debug`).
   `PATH` via Debian's `/etc/profile`), and on the host it starts the container and runs the
   same through `devcontainer exec`. `postStartCommand` re-runs
   `deps:install` (app packages + git hooks) on every start. `tools:*`, `deps:*`,
-  and the project run tasks (as well as the lefthook `moon run :check :clippy` pre-commit)
+  and the project run tasks (as well as the lefthook `moon run :precommit` pre-commit)
   route through `dev:exec`. `stack:init` (one-time
   bootstrap: deps + `db:seed`) and `stack:up`/`stack:down` (frequent: devcontainer +
   datastores + every app's `dev` task) are the defaults; all app processes run in the

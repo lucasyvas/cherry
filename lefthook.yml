@@ -17,4 +17,4 @@ pre-commit:
       # (and the devcontainer spin-up). `--status=staged` scopes affectedness to
       # the index so unrelated unstaged edits don't pull extra projects in.
       glob: "*.{rs,toml,lock,ts,tsx,js,jsx,json,sql,yml,yaml,sh,astro,mdx,css}"
-      run: mise run dev:exec 'moon run :check :clippy --affected --status=staged'
+      run: mise run dev:exec 'moon run :precommit --affected --status=staged'

@@ -4,6 +4,14 @@
 $schema: https://moonrepo.dev/schemas/project.json
 
 tasks:
+  precommit:
+    deps:
+      - check
+    inputs:
+      - '**/*'
+      - '*'
+      - '@group(pnpm-manifest)'
+
   check:
     command: pnpm exec tsc -p tsconfig.json --pretty false
     inputs:

@@ -4,6 +4,14 @@
 $schema: https://moonrepo.dev/schemas/project.json
 
 tasks:
+  precommit:
+    deps:
+      - check
+    inputs:
+      - '**/*'
+      - '*'
+      - '@group(pnpm-manifest)'
+
   install:
     command: pnpm install
     options:
