@@ -9,9 +9,10 @@
 
 use cherry_sdui::ParamDefinition;
 use secrecy::{ExposeSecret, SecretString};
-use sqlx::any::AnyRow;
+use sqlx::any::{AnyPoolOptions, AnyRow};
 use sqlx::{AnyPool, Column, Row};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use crate::config::Dialect;
 use crate::error::Error;
@@ -27,7 +28,9 @@ const JSON_TEXT_TYPES: [&str; 3] = ["TEXT", "JSON", "JSONB"];
 pub(crate) async fn connect(database_url: &SecretString) -> Result<AnyPool> {
     sqlx::any::install_default_drivers();
 
-    AnyPool::connect(database_url.expose_secret())
+    AnyPoolOptions::new()
+        .acquire_timeout(Duration::from_secs(5))
+        .connect(database_url.expose_secret())
         .await
         .map_err(|err| Error::Tool(format!("failed to connect to database: {err}")))
 }
