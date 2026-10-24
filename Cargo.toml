@@ -27,7 +27,7 @@ axum = "0.8"
 base64 = "0.23"
 clap = { version = "4", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 config = "0.15"
-jsonschema = { version = "0.59", default-features = false }
+jsonschema = { version = "0.60", default-features = false }
 regex = "1"
 reqwest = { version = "0.13", default-features = false }
 schemars = { version = "1", features = ["derive"] }

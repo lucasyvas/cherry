@@ -90,11 +90,22 @@ exec devcontainer exec --workspace-folder . -- mise exec -- bash -c "${usage_com
 
 [tasks."tools:install"]
 description = "Install the development toolchain"
-run = "mise run dev:exec 'mise install --locked && rustup component add llvm-tools-preview'"
+run = "mise run dev:exec 'export RUSTUP_PERMIT_COPY_RENAME=1 && mise install --locked && rustup component add llvm-tools-preview'"
 
 [tasks."tools:update"]
 description = "Update the development toolchain to the latest releases"
-run = "mise run dev:exec 'mise self-update -y && mise upgrade && mise lock --platform linux-x64,linux-arm64 && rustup component add llvm-tools-preview'"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+# `devcontainer upgrade` is host-side; inside the container the isomorphic `dev:exec`
+# below runs locally, so only bump the feature lock from the host.
+if [ "${CHERRY_IN_CONTAINER:-}" != "1" ]; then
+  devcontainer upgrade --workspace-folder .
+fi
+
+mise run dev:exec 'export RUSTUP_PERMIT_COPY_RENAME=1 && mise self-update -y && mise upgrade && mise lock --platform linux-x64,linux-arm64 && rustup component add llvm-tools-preview'
+'''
 
 [tasks."deps:install"]
 description = "Install workspace application dependencies"
