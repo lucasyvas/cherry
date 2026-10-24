@@ -439,8 +439,9 @@ for the workspace crates (`cherry=debug`).
   emit `target/llvm-cov/lcov.info` instead of html for CI. The partial runs stay ungated — a
   scoped run legitimately leaves code unmeasured. Every coverage entry resets profraw only
   (`cargo llvm-cov clean --profraw-only`), so the instrumented build is reused
-  between runs (only changed crates rebuild) while each run's totals come from freshly
-  collected data. `tools:install` installs the `llvm-tools-preview` rustup component
+  between runs (only changed crates rebuild), and the coverage tasks share a `coverage`
+  mutex so moon serializes them instead of racing on the shared target dir. Each run's
+  totals come from freshly collected data. `tools:install` installs the `llvm-tools-preview` rustup component
   cargo-llvm-cov needs. Test tasks set `cache: false` — a cached test is a silent skip — while
   `check`/`clippy` stay cacheable
   (deterministic), and every Rust task pulls in the workspace `rust-manifest` file group

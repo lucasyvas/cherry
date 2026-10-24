@@ -33,6 +33,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   test-unit:
     deps:
@@ -43,6 +44,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   clean:
     script: cargo clean -p cherry-ai

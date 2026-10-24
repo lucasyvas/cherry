@@ -40,6 +40,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   test-unit:
     deps:
@@ -51,6 +52,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   test-integration:
     deps:
@@ -64,6 +66,7 @@ tasks:
     options:
       cache: false
       envFile: true
+      mutex: coverage
 
   migrate:
     env:

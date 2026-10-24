@@ -200,15 +200,12 @@ else
   artifacts="--html"
 fi
 
-# A baseline ratchet, not an aspiration: only three categories are allowed to
-# stay uncovered — the entrypoint binaries and DB-mutating migrate/seed CLIs,
-# the live-provider AI paths, and branches that are unreachable behind a
-# service precondition (defensive `?`/catch-all arms). Everything else is
-# covered. The floor is set per metric (regions 84, functions 87, lines 88);
-# raise them as those exclusions shrink.
+# Baseline ratchet: only the entrypoint/migrate/seed CLIs, live-provider AI,
+# and defensive branches behind a service precondition stay uncovered; raise
+# the 84/87/88 floors as those gaps shrink.
 #
-# `--profraw-only` resets the coverage data but keeps the instrumented build,
-# so consecutive runs are incremental while the merged total stays honest.
+# The coverage tasks share a `coverage` mutex, so moon serializes them and the
+# `--profraw-only` clean keeps the instrumented build incremental.
 exec mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :test-integration :test-e2e -- --no-report && cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 84 --fail-under-functions 87 --fail-under-lines 88"
 '''
 

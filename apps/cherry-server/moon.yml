@@ -36,6 +36,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   test-unit:
     deps:
@@ -47,6 +48,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   test-e2e:
     deps:
@@ -59,6 +61,7 @@ tasks:
     options:
       cache: false
       envFile: true
+      mutex: coverage
 
   dev:
     command: cargo run

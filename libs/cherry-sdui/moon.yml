@@ -33,6 +33,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   test-unit:
     deps:
@@ -43,6 +44,7 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
+      mutex: coverage
 
   catalogue-check:
     command: cargo run --quiet --features cli --bin cherry-sdui -- catalogue validate ../cherry-ui/catalogue.json
