@@ -365,7 +365,21 @@ run = "devcontainer up --workspace-folder . >/dev/null && exec devcontainer exec
 
 [tasks."stack:apps"]
 description = "Run every app's dev task in the devcontainer"
-run = "mise run dev:exec 'moon run :dev'"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+status=0
+trap 'status=130' INT
+mise run dev:exec 'moon run :dev' || status=$?
+
+# Ctrl-C is the normal way to stop the stack, not a task failure.
+if [ "$status" -eq 130 ]; then
+  exit 0
+fi
+
+exit "$status"
+'''
 
 [tasks."stack:init"]
 description = "Initialize a fresh checkout (deps + migrate/seed), then bring the stack up"

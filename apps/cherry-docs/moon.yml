@@ -18,7 +18,9 @@ tasks:
       cache: false
 
   check:
-    command: pnpm exec astro check
+    script: |
+      mkdir -p .astro
+      pnpm exec astro check
     inputs:
       - src/**
       - astro.config.ts
@@ -31,7 +33,9 @@ tasks:
       envFile: true
 
   build:
-    command: pnpm exec astro build
+    script: |
+      mkdir -p .astro
+      pnpm exec astro build
     inputs:
       - src/**
       - astro.config.ts
@@ -44,7 +48,9 @@ tasks:
       envFile: true
 
   dev:
-    command: pnpm exec astro dev
+    script: |
+      mkdir -p .astro
+      pnpm exec astro dev
     options:
       cache: false
       persistent: true
