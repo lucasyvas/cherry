@@ -59,13 +59,14 @@ The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the docs site s
 Tests run through moon via mise (nextest for Rust; see [`.config/nextest.toml`](.config/nextest.toml)):
 
 ```sh
+mise run test:doc           # doctests only
 mise run test:unit          # fast: no datastore
 mise run test:integration   # cherry-core service-level rollback tests (Postgres)
 mise run test:e2e           # cherry-server real-router smoke tests (Postgres)
-mise run test:all           # everything
+mise run test:all           # everything (gated)
 ```
 
-Each task accepts moon flags to scope by changed projects, e.g. `mise run test:all --affected`.
+The partial tasks accept moon flags to scope by changed projects, e.g. `mise run test:unit --affected`.
 The DB-backed suites depend on `cherry-core:migrate` and start the compose datastores. Test
 tasks set `cache: false` — a cached test is a silent skip — while `check`/`clippy` stay
 cacheable. Every Rust task pulls in the workspace `rust-manifest` file group so a dependency

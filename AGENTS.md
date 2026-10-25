@@ -386,9 +386,9 @@ for the workspace crates (`cherry=debug`).
   `moon run :precommit --affected --status=staged` (each project's `precommit` picks its
   gate — Rust `clippy`, JS `check` — and the hook is glob-gated to code/config files, so a
   docs-only change skips the devcontainer); the full local gate is
-  `moon run :check :clippy :test-unit :test-integration :test-e2e :build` plus `license:check`, all
-  green. Pure system toolchain; tool versions pinned via mise (`rust` stable, node, pnpm,
-  `moon` — `latest` must be ≥2.6 for the `:ready` tasks' `deps` `wait` type — nextest,
+  `moon run :check :clippy :test-doc :test-unit :test-integration :test-e2e :build` plus
+  `license:check`, all green. Pure system toolchain; tool versions pinned via mise (`rust`
+  stable, node, pnpm, `moon` — `latest` must be ≥2.6 for the `:ready` tasks' `deps` `wait` type — nextest,
   wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI; mise's
   `npm:` tools install via pnpm, selected by `[settings.npm] package_manager`).
 - **Lints:** `unsafe_code = forbid`, `missing_docs = warn`; clippy denies `unwrap_used`,
@@ -411,12 +411,14 @@ for the workspace crates (`cherry=debug`).
   Zed runs the same task on save via `.zed/settings.json` + `.zed/spdx-format.sh`, passing
   the real buffer path so a permissive file keeps its license.
 - **Testing:** nextest (`mise exec --`) with `.config/nextest.toml` (both suites run in
-  parallel under READ COMMITTED; no serial test group). Every Rust crate has `test-unit`
-  (a coverage run that `deps` on `test-doc`, which sources `cargo llvm-cov show-env
-  --no-cfg-coverage` and runs `cargo test --doc` against the same instrumented
-  `target/llvm-cov-target` build the coverage tasks use — `LLVM_PROFILE_FILE=/dev/null`
-  keeps doctests out of the profile, and because every build in the tree carries the same
-  wrapper flags the two compile once and cannot clobber each other); the DB-backed suites add `test-integration`
+  parallel under READ COMMITTED; no serial test group). Every Rust crate has `test-doc`
+  (which sources `cargo llvm-cov show-env --no-cfg-coverage` and runs `cargo test --doc`
+  against the same instrumented `target/llvm-cov-target` build the coverage tasks use —
+  `LLVM_PROFILE_FILE=/dev/null` keeps doctests out of the profile) and `test-unit` (a
+  coverage run); `mise run test:doc` runs every `test-doc` once before the coverage
+  fan-out, so `test-unit` no longer depends on it, and because all builds in the tree
+  carry the same wrapper flags they compile once and cannot clobber each other. The
+  DB-backed suites add `test-integration`
   (cherry-core's service-level rollback tests) and `test-e2e` (cherry-server's real-router
   smoke). Shared
   harnesses live in `tests/utils`; the e2e harness hands out a
@@ -430,18 +432,20 @@ for the workspace crates (`cherry=debug`).
   migrated database. Tests run instrumented under `cargo-llvm-cov nextest`; each suite
   collects profile data with `--no-report` and `mise run test:unit|test:integration|test:e2e`
   merges the whole workspace into one html report (append `--affected` to scope a partial
-  run). `test:all` runs every suite and is the only **gated** entry: it enforces an honest
-  total floor per metric (`--fail-under-regions 84 --fail-under-functions 87
+  run). `test:all` runs `mise run test:doc` first, then every coverage suite, and is the
+  only **gated** entry: it enforces an honest total floor per metric
+  (`--fail-under-regions 84 --fail-under-functions 87
   --fail-under-lines 88`) — a baseline ratchet that counts the three allowed gaps against it
   (entrypoint binaries and the DB-mutating migrate/seed CLIs; live-provider AI paths;
   branches left unreachable behind a service precondition), so there is no per-file gate (a
   0% binary would fail any threshold) — and takes `--lcov` to
   emit `target/llvm-cov/lcov.info` instead of html for CI. The partial runs stay ungated — a
   scoped run legitimately leaves code unmeasured. Every coverage entry resets profraw only
-  (`cargo llvm-cov clean --profraw-only`), so the instrumented build is reused
-  between runs (only changed crates rebuild), and the coverage tasks share a `coverage`
-  mutex so moon serializes them instead of racing on the shared target dir. Each run's
-  totals come from freshly collected data. `tools:install` installs the `llvm-tools-preview` rustup component
+  (`cargo llvm-cov clean --profraw-only`), so the instrumented build is reused between runs
+  (only changed crates rebuild). The `test-doc` tasks share a `doctests` mutex so the doc
+  phase serializes; the coverage tasks fan out concurrently after it, on the same tree and
+  with the same wrapper flags. Each run's totals come from freshly collected data.
+  `tools:install` installs the `llvm-tools-preview` rustup component
   cargo-llvm-cov needs. Test tasks set `cache: false` — a cached test is a silent skip — while
   `check`/`clippy` stay cacheable
   (deterministic), and every Rust task pulls in the workspace `rust-manifest` file group

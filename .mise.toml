@@ -184,6 +184,10 @@ fi
 exec mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-e2e ${usage_flags:-} -- --no-report && cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace"
 '''
 
+[tasks."test:doc"]
+description = "Run all doctests against the coverage build tree"
+run = "exec mise run dev:exec 'moon run :test-doc'"
+
 [tasks."test:all"]
 description = "Run every test suite with enforced coverage"
 usage = '''
@@ -200,13 +204,16 @@ else
   artifacts="--html"
 fi
 
+# Doctests run once in their own phase, serialized by the `doctests` mutex.
+mise run test:doc
+
+# `--profraw-only` keeps the instrumented build incremental.
+mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :test-integration :test-e2e -- --no-report"
+
 # Baseline ratchet: only the entrypoint/migrate/seed CLIs, live-provider AI,
 # and defensive branches behind a service precondition stay uncovered; raise
 # the 84/87/88 floors as those gaps shrink.
-#
-# The coverage tasks share a `coverage` mutex, so moon serializes them and the
-# `--profraw-only` clean keeps the instrumented build incremental.
-exec mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :test-integration :test-e2e -- --no-report && cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 84 --fail-under-functions 87 --fail-under-lines 88"
+exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 84 --fail-under-functions 87 --fail-under-lines 88"
 '''
 
 [tasks."cherry-sdui:clean"]

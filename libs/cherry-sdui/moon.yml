@@ -33,18 +33,15 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
-      mutex: coverage
+      mutex: doctests
 
   test-unit:
-    deps:
-      - test-doc
     command: mise exec -- cargo llvm-cov nextest --no-cfg-coverage --all-features
     inputs:
       - src/**
       - '@group(rust-manifest)'
     options:
       cache: false
-      mutex: coverage
 
   catalogue-check:
     command: cargo run --quiet --features cli --bin cherry-sdui -- catalogue validate ../cherry-ui/catalogue.json

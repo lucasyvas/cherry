@@ -36,11 +36,9 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
-      mutex: coverage
+      mutex: doctests
 
   test-unit:
-    deps:
-      - test-doc
     command: mise exec -- cargo llvm-cov nextest --no-cfg-coverage -E 'not kind(test)' --all-features
     inputs:
       - src/**
@@ -48,7 +46,6 @@ tasks:
       - '@group(rust-manifest)'
     options:
       cache: false
-      mutex: coverage
 
   test-integration:
     deps:
@@ -61,7 +58,6 @@ tasks:
     options:
       cache: false
       envFile: true
-      mutex: coverage
 
   clean:
     script: cargo clean -p cherry-render
