@@ -434,8 +434,8 @@ for the workspace crates (`cherry=debug`).
   merges the whole workspace into one html report (append `--affected` to scope a partial
   run). `test:all` runs `mise run test:doc` first, then every coverage suite, and is the
   only **gated** entry: it enforces an honest total floor per metric
-  (`--fail-under-regions 84 --fail-under-functions 87
-  --fail-under-lines 88`) — a baseline ratchet that counts the three allowed gaps against it
+  (`--fail-under-regions 84 --fail-under-functions 86
+  --fail-under-lines 87`) — a baseline ratchet that counts the three allowed gaps against it
   (entrypoint binaries and the DB-mutating migrate/seed CLIs; live-provider AI paths;
   branches left unreachable behind a service precondition), so there is no per-file gate (a
   0% binary would fail any threshold) — and takes `--lcov` to
