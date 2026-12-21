@@ -49,8 +49,6 @@ tasks:
       - src/**
       - /libs/cherry-ui/catalogue.json
       - '@group(rust-manifest)'
-    options:
-      cache: false
 
   clean:
     script: cargo clean -p cherry-sdui
