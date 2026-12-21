@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pre-commit dispatch. The gate itself lives in `.mise.toml` (`gate:precommit`),
+# so the same checks run whether the commit starts on the host or in the
+# devcontainer. A host commit uses the devcontainer CLI to bring the container
+# up if needed, then runs the gate inside it.
+set -euo pipefail
+
+repo="$(git rev-parse --show-toplevel)"
+
+cd "$repo"
+
+if [ "${CHERRY_IN_CONTAINER:-}" = "1" ]; then
+  exec mise exec -- mise run gate:precommit
+fi
+
+if ! command -v devcontainer >/dev/null 2>&1; then
+  echo "pre-commit: 'devcontainer' CLI not found; install it or run the commit from the devcontainer." >&2
+  exit 1
+fi
+
+if ! up_output="$(devcontainer up --workspace-folder "$repo" 2>&1)"; then
+  printf '%s\n' "$up_output" >&2
+  exit 1
+fi
+
+exec devcontainer exec --workspace-folder "$repo" -- mise exec -- mise run gate:precommit

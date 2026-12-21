@@ -54,6 +54,10 @@ mise run stack:reset  # destructive: wipe the devcontainer, DB volumes, and netw
 The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the docs site serves
 `127.0.0.1:5173`.
 
+Commits run `.githooks/pre-commit` inside the devcontainer; `stack:init` (or a container
+start) sets `core.hooksPath`. Host commits need Docker and the `devcontainer` CLI
+(installed by `mise`).
+
 ## Testing
 
 Tests run through moon via mise (nextest for Rust; see [`.config/nextest.toml`](.config/nextest.toml)):

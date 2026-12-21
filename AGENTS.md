@@ -382,14 +382,18 @@ for the workspace crates (`cherry=debug`).
 
 ## Tooling & conventions
 
-- **Gate:** the `lefthook` pre-commit runs spdx stamp → `cargo fmt --all -- --check` →
+- **Gate:** `.githooks/pre-commit` runs `gate:precommit` inside the devcontainer: on the
+  host it ensures the container via `devcontainer up` and runs `devcontainer exec`; inside
+  the container it runs `mise exec -- mise run gate:precommit` directly. The task filters
+  staged files by the same extension sets, stamps SPDX and re-stages, runs
+  `cargo fmt --all -- --check` for Rust, then
   `moon run :precommit --affected --status=staged` (each project's `precommit` picks its
-  gate — Rust `clippy`, JS `check` — and the hook is glob-gated to code/config files, so a
-  docs-only change skips the devcontainer); the full local gate is
+  gate — Rust `clippy`, JS `check`); docs-only changes skip the checks, although a host
+  commit still ensures the container is up. The full local gate is
   `moon run :check :clippy :test-doc :test-unit :test-integration :test-e2e :build` plus
   `license:check`, all green. Pure system toolchain; tool versions pinned via mise (`rust`
   stable, node, pnpm, `moon` — `latest` must be ≥2.6 for the `:ready` tasks' `deps` `wait` type — nextest,
-  wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI; mise's
+  wasm-pack, `addlicense`, the `devcontainer` CLI; mise's
   `npm:` tools install via pnpm, selected by `[settings.npm] package_manager`).
 - **Lints:** `unsafe_code = forbid`, `missing_docs = warn`; clippy denies `unwrap_used`,
   `expect_used`, `await_holding_lock`, `await_holding_refcell_ref`. Edition 2024,
@@ -404,9 +408,9 @@ for the workspace crates (`cherry=debug`).
   license already covering the files they change.
 - **SPDX headers:** every tracked source file carries a header (`2026 Lucas Vasilakopoulos`).
   `.spdx/apply.sh` picks the template from `.spdx/permissive-paths`
-  (`.spdx/header.tmpl` vs `.spdx/header.permissive.tmpl`); the `lefthook` `spdx` pre-commit
-  stamps changed files and re-stages them, `license:annotate` rewrites all tracked files,
-  and `license:check` verifies the expected license per path.
+  (`.spdx/header.tmpl` vs `.spdx/header.permissive.tmpl`); `gate:precommit` stamps changed
+  files and re-stages them, `license:annotate` rewrites all tracked files, and
+  `license:check` verifies the expected license per path.
   Files with no comment syntax (JSON, Markdown) are skipped and `pnpm-lock.yaml` is ignored.
   Zed runs the same task on save via `.zed/settings.json` + `.zed/spdx-format.sh`, passing
   the real buffer path so a permissive file keeps its license.
@@ -501,7 +505,7 @@ for the workspace crates (`cherry=debug`).
   feature so compose runs from either side without touching the host socket's permissions, and
   publishes 3000/5173 to the
   host (`runArgs`; Astro binds `0.0.0.0` by default and runs on port 5173). `.mise.toml` owns the toolchain
-  (Rust, Node, pnpm, `moon`, nextest, wasm-pack, cargo-llvm-cov, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
+  (Rust, Node, pnpm, `moon`, nextest, wasm-pack, cargo-llvm-cov, `addlicense`, the `devcontainer` CLI) and the DX tasks,
   namespaced `area:action`. The dev container image bakes the toolchain in (`tools:install`
   runs `mise install --locked` at build — `build.context` is the repo root so the image can
   read `.mise.toml` and `mise.lock`), so `deps:*` cover only application packages and
@@ -513,9 +517,10 @@ for the workspace crates (`cherry=debug`).
   activation, so this is what puts `pnpm`/`moon`/etc. on `PATH`; a login shell would reset
   `PATH` via Debian's `/etc/profile`), and on the host it starts the container and runs the
   same through `devcontainer exec`. `postStartCommand` re-runs
-  `deps:install` (app packages + git hooks) on every start. `tools:*`, `deps:*`,
-  and the project run tasks (as well as the lefthook `moon run :precommit` pre-commit)
-  route through `dev:exec`. `stack:init` (one-time
+  `deps:install` (app packages + `core.hooksPath`) on every start. `tools:*`, `deps:*`,
+  and the project run tasks route through `dev:exec`; `.githooks/pre-commit` is the
+  exception, invoking `devcontainer up`/`devcontainer exec` directly on the host so it
+  needs no host mise. `stack:init` (one-time
   bootstrap: deps + `db:seed`) and `stack:up`/`stack:down` (frequent: devcontainer +
   datastores + every app's `dev` task) are the defaults; all app processes run in the
   devcontainer via `moon run :dev`, each app `dev` task persistent. The `dev:*`/`db:*`
@@ -538,14 +543,6 @@ for the workspace crates (`cherry=debug`).
   on `cherry-core:migrate`; `dev:exec`,
   `tools:*`, `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
   hands it the TTY rather than capturing/prefixing its I/O.
-
-## Next up
-
-- **Container-owned git hooks.** The host should need only `git` + `docker` + `lefthook`:
-  every pre-commit check (`spdx`, `fmt`, `check`/`clippy`) and `tools:update`
-  should run inside the devcontainer, so the host carries no mise or toolchain and
-  `mise.lock` stays `linux-x64`/`linux-arm64` only. Design, options, and open decisions are
-  tabled in [`docs/plans/container-owned-hooks.md`](docs/plans/container-owned-hooks.md).
 
 ## Deferred / known gaps
 
