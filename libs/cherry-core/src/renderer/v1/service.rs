@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Renderer service: render a view's intent into a query, and materialize a
-//! stored layout into a live tree. A catalogue version is always resolved within
+//! Renderer service: render a view's intent into an A2UI surface + data query,
+//! and materialize a stored layout with fresh query data. A catalogue version is always resolved within
 //! the app's catalogue, and materialization uses the exact version the layout is
 //! pinned to. Rendering writes nothing; materialization runs the stored query
 //! fresh.
 
-use cherry_render::{AiConfig, Cherry, GenerateArgs, SduiNode};
-use cherry_sdui::Catalogue;
+use cherry_a2ui::{Catalog, RenderedSurface, SurfaceLayout};
+use cherry_render::{AiConfig, Cherry, GenerateArgs};
 use std::sync::Arc;
 
 use crate::OrgId;
@@ -36,8 +36,8 @@ pub struct Materialized {
     pub components_version_id: Option<ComponentsVersionId>,
     /// The resolved per-org version number, when one was resolvable.
     pub version: Option<Version>,
-    /// The materialized layout, absent when the view has no artifact.
-    pub layout: Option<SduiNode>,
+    /// The materialized A2UI surface, absent when the view has no artifact.
+    pub layout: Option<RenderedSurface>,
 }
 
 /// A render resolved once at request time: everything the engine needs, so the
@@ -49,7 +49,7 @@ pub struct RenderJob {
     prompt: String,
     components_id: ComponentsId,
     components_version_id: ComponentsVersionId,
-    catalogue: Catalogue,
+    catalogue: Catalog,
     connection: Connection,
     ai: Option<AiConfig>,
 }
@@ -150,11 +150,11 @@ impl RendererService {
     }
 
     /// Run the engine for a prepared render, returning the resolved catalogue,
-    /// version, and the winning query.
+    /// version, the winning query, and the validated A2UI surface layout.
     pub async fn run_render(
         &self,
         job: RenderJob,
-    ) -> Result<(ComponentsId, ComponentsVersionId, String), RendererError> {
+    ) -> Result<(ComponentsId, ComponentsVersionId, String, SurfaceLayout), RendererError> {
         let result = self
             .cherry
             .generate_text(
@@ -170,7 +170,12 @@ impl RendererService {
             .await
             .map_err(RendererError::Render)?;
 
-        Ok((job.components_id, job.components_version_id, result.query))
+        Ok((
+            job.components_id,
+            job.components_version_id,
+            result.query,
+            result.layout,
+        ))
     }
 
     /// Materialize a view's layout for a version. An explicit version resolves
@@ -271,6 +276,7 @@ impl RendererService {
             connection.dialect,
             &connection.url,
             &layout.query,
+            &layout.layout,
             &resolved.catalogue,
             params,
         )

@@ -1,10 +1,11 @@
 ---
 title: Embed the SDK
-description: Render a Cherry plan in your own React application.
+description: Render a Cherry A2UI surface in your own React application.
 ---
 
-The client SDK turns a Cherry render plan into live UI. It is framework-agnostic at the
-core, with a thin React binder on top.
+The client SDK turns a Cherry view into a live **A2UI v1.0** surface. `cherry-sdk-js` is the
+framework-agnostic HTTP client; `cherry-sdk-react` hosts the official `@a2ui/react` renderer;
+`cherry-ui` supplies Cherry's shadcn component implementations and catalog.
 
 ## Install and configure
 
@@ -20,58 +21,53 @@ const client = createCherryClient({
 });
 ```
 
-## Render a plan
+## Render a surface
 
-A plan is either generated from a prompt or loaded from a saved view:
+A surface is either generated from a prompt or loaded from a saved view:
 
 ```ts
-const plan = await client.loadView('<view-id>');   // newest rendered version
+const surface = await client.loadView('<view-id>'); // newest rendered version
 // or: await client.loadLayout('list my recent orders'); // ad-hoc generation
 ```
 
-Hand it to the React binder with a registry that maps each catalogue **slug** to a React
-component. You own this mapping, so every slug renders through your own components:
+Hand it to the React host with the catalog factory. The factory receives the surface's
+pinned `catalogId`, so the renderer validates against the same catalog the server used:
 
 ```tsx
-import { SduiProvider, SduiView, type ComponentsRenderer } from 'cherry-sdk-react';
+import { createCherryCatalog } from 'cherry-ui';
+import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
-const components: Record<string, ComponentsRenderer> = {
-  screen: ({ props, children }) => (
-    <section>
-      <h1>{String(props.title ?? '')}</h1>
-      {children}
-    </section>
-  ),
-  text: ({ props }) => <p>{String(props.text ?? '')}</p>,
-  button: ({ props }) => <button>{String(props.label ?? '')}</button>,
-};
+const client = createCherryClient({ organizationId, appId, database });
 
-<SduiProvider components={components}>
-  <SduiView node={plan} />
-</SduiProvider>
+<CherrySurface
+  layout={surface}
+  createCatalog={createCherryCatalog}
+  onReload={async (next) => {
+    const merged = { ...params, ...next };
+    setParams(merged);
+    setSurface(await client.loadView(viewId, merged));
+  }}
+/>;
 ```
 
-Each renderer receives the node's `props`, its resolved `bound` values, and its `children` —
-swap in your own components freely. Any slug you leave unmapped renders a visible
-`Unknown components` placeholder rather than crashing the tree.
-
-Behaviour is yours: the `button` renderer above would attach its own `onClick` and call into
-your application (navigate, mutate, open a dialog). The layout carries no handlers — see
-[Events and app behaviour](/concepts/sdui-schema/).
+The `layout` is a flat A2UI component graph plus its data model. `CherrySurface` wraps it in a
+v1.0 `createSurface` message and hands it to the official renderer, which resolves bindings
+and child-list templates. Any component name missing from the catalog is a validation error,
+not a silently rendered placeholder.
 
 ## Interactivity
 
-Interactivity is **client state plus bindings** — there is no action DSL. A reserved
-`CherryStore` node declares a scope; a node's `bind` maps a prop to a store key; `SduiView`
-resolves the binding and injects the value as a normal prop. A `filter` composite reloads
-the saved view with query parameters, binding the view query's `{{name}}` tokens.
+A2UI owns surface state and bindings. Cherry's `filter` component binds its input to
+`/ui/<param>` and dispatches the `cherry.reloadView` action; `CherrySurface` intercepts that
+action and calls `onReload`, and your host reloads the saved view with the merged query
+parameters. Those parameters bind the view query's `{{name}}` tokens safely on the server,
+and the returned surface replaces the rendered one.
 
-A registered component is an ordinary component, so it handles its own **events** and any
-**app-level behaviour** (navigation, mutations, dialogs). `CherryStore` shares only *local*
-state across a subtree. See [The SDUI schema](/concepts/sdui-schema/) for the node tree, prop
-types, and stores.
+`button` and other controls with no Cherry-defined action are presentational in the shipped
+catalog. To add behaviour, ship your own A2UI catalog and React component implementations —
+see [The A2UI surface](/concepts/a2ui/) and the [A2UI documentation](https://a2ui.org/).
 
 :::tip
 The [playground](/playground/) is a complete reference consumer: it connects a client,
-renders plans, exposes the raw JSON, and wires filter reloads.
+renders the A2UI surface, exposes the raw JSON, and wires filter reloads.
 :::

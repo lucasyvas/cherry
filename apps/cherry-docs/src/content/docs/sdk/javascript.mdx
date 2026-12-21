@@ -3,8 +3,9 @@ title: JavaScript SDK
 description: The framework-agnostic JavaScript client for Cherry.
 ---
 
-`cherry-sdk-js` is the framework-agnostic TypeScript client for Cherry. It provides the
-render-plan types, the `CherryStore` scope runtime, and the HTTP client.
+`cherry-sdk-js` is the framework-agnostic TypeScript HTTP client for Cherry. It creates and
+polls views and returns the materialized **A2UI surface**. Rendering is left to the official
+A2UI renderer, so the package has no React or UI dependencies.
 
 ## Create a client
 
@@ -31,11 +32,17 @@ const generated = await client.loadLayout('list my recent orders', {
 const saved = await client.loadView('<view-id>', { country: 'United States' });
 ```
 
-Both resolve to a `PlanNode` — the parsed SDUI tree you hand to a renderer.
+Both resolve to a `RenderedSurface`:
 
-## The store
+```ts
+interface RenderedSurface {
+  catalogId: string;
+  components: A2uiComponent[]; // flat A2UI component graph, rooted at `root`
+  dataModel: Record<string, unknown>; // `/data` from the query, `/ui` from filters
+}
+```
 
-`CherryStore` is the scope runtime behind interactivity. The reserved `CherryStore` node
-declares a scope whose props are its keys; nested stores inherit their parent. A node's
-`bind` maps a prop to a key, and the binder resolves it — component authors never see the
-key.
+Hand the surface to the [React host](/sdk/react/), or wrap it yourself in an A2UI v1.0
+`createSurface` message for any other A2UI renderer. Filter interaction is an A2UI action
+(`cherry.reloadView`); the host handles it by calling `client.loadView(id, params)` and
+rendering the returned surface.

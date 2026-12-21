@@ -123,16 +123,19 @@ where
             }
 
             Err(source) => {
-                debug!(attempt, attempts, error = %source, "structured output rejected; re-asking");
+                debug!(attempt, attempts, error = ?source, "structured output rejected; re-asking");
+
+                // Resume from the conversation so far so the model sees its own
+                // invalid answer and a correction that includes the actual reason.
+                let detail = error_chain(&source);
+
+                messages = run.messages;
+
+                messages.push(ChatMessage::User {
+                    content: correction_message(&request, &detail),
+                });
             }
         }
-
-        // Resume from the conversation so far so the model sees its own invalid
-        // answer and the correction, not a blank slate.
-        messages = run.messages;
-        messages.push(ChatMessage::User {
-            content: retry_message(&request),
-        });
     }
 }
 
@@ -287,6 +290,36 @@ fn retry_message<T, E>(request: &Request<T, E>) -> String {
     })
 }
 
+/// The correction message, including the parser's concrete failure detail so
+/// the model can fix the actual problem instead of guessing.
+fn correction_message<T, E>(request: &Request<T, E>, detail: &str) -> String {
+    let message = retry_message(request);
+
+    if detail.is_empty() {
+        return message;
+    }
+
+    format!("{message}\n\nValidation error: {detail}")
+}
+
+/// Format an error and its source chain for the corrective retry message.
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![error.to_string()];
+    let mut source = error.source();
+
+    while let Some(cause) = source {
+        let message = cause.to_string();
+
+        if !message.is_empty() && parts.last().is_none_or(|last| last != &message) {
+            parts.push(message);
+        }
+
+        source = cause.source();
+    }
+
+    parts.join(": ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,6 +368,43 @@ mod tests {
     fn arguments_decode_to_json_with_a_raw_fallback() {
         assert_eq!(parse_arguments(r#"{"a":1}"#), serde_json::json!({ "a": 1 }));
         assert_eq!(parse_arguments("oops"), Value::String("oops".into()));
+    }
+
+    #[derive(Debug)]
+    struct Detail(&'static str);
+
+    impl std::fmt::Display for Detail {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for Detail {}
+
+    #[derive(Debug)]
+    struct Outer(Detail);
+
+    impl std::fmt::Display for Outer {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("outer")
+        }
+    }
+
+    impl std::error::Error for Outer {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn error_chain_includes_the_cause_in_the_retry_message() {
+        let request = request(Some("try again"));
+        let source = Outer(Detail("missing field"));
+
+        assert_eq!(
+            correction_message(&request, &error_chain(&source)),
+            "try again\n\nValidation error: outer: missing field"
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! cherry-server: the intent-to-SDUI HTTP app.
+//! cherry-server: the intent-to-A2UI HTTP app.
 //!
 //! The composition root: loads config, connects the pool, builds the domain
 //! services via `create_services`, and serves the router with the services

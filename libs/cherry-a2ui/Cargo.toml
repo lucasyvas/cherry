@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 [package]
-name = "cherry-sdui"
-description = "The open server-driven UI schema: a typed component catalogue, loosely typed node trees, and parse-don't-validate conversion between them."
+name = "cherry-a2ui"
+description = "A2UI v1.0 catalog and surface contracts for Cherry: JSON Schema catalogs, validated flat component surfaces, and wire messages."
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -24,20 +24,17 @@ cli = [
 openapi = ["dep:utoipa"]
 
 [[bin]]
-name = "cherry-sdui"
+name = "cherry-a2ui"
 path = "src/main.rs"
 required-features = ["cli"]
 
 [dependencies]
 clap = { workspace = true, optional = true }
+jsonschema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-strum.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 utoipa = { workspace = true, optional = true }
-
-[dev-dependencies]
-jsonschema.workspace = true

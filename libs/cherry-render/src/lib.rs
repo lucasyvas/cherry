@@ -5,7 +5,7 @@
 //!
 //! Compiles an intent into a server-driven UI layout by driving an agentic
 //! tool loop through [`cherry_ai`] and parsing the model's final answer against
-//! the app's components [`Catalogue`].
+//! the app's A2UI [`Catalog`].
 //!
 //! The library is agnostic of the AI provider, the database, and the UI
 //! domain:
@@ -17,9 +17,9 @@
 //! - **Database** — via [`GenerateArgs`], the library connects and provides
 //!   the `get_db_schema` and `query_db` tools itself. It never executes SQL
 //!   beyond its own read-only tool.
-//! - **UI** — the layout schema lives in [`cherry_sdui`]; the app's bound
-//!   component catalogue is carried in [`GenerateArgs`] and served to the
-//!   model via the `get_ui_components_index` and `get_ui_component` tools.
+//! - **UI** — the surface schema lives in [`cherry_a2ui`]; the app's bound A2UI
+//!   catalog is carried in [`GenerateArgs`] and served to the model via the
+//!   `get_ui_components_index` and `get_ui_component` tools.
 //!
 //! The entry point is [`Cherry`], a **stateless** engine built once per
 //! process from boot-env config. Everything tenant-specific travels per
@@ -27,7 +27,7 @@
 //!
 //! ```no_run
 //! use cherry_render::{AiConfig, Cherry, Dialect, GenerateArgs};
-//! use cherry_sdui::Catalogue;
+//! use cherry_a2ui::Catalog;
 //! # fn example() -> Result<(), cherry_render::Error> {
 //! let ai = AiConfig {
 //!     base_url: "https://api.deepseek.com".into(),
@@ -38,11 +38,16 @@
 //!
 //! let cherry = Cherry::builder().ai(ai).max_attempts(3).build()?;
 //!
-//! let components = Catalogue::parse(&serde_json::json!({
-//!     "schemaVersion": "1",
+//! let components = Catalog::parse(&serde_json::json!({
+//!     "protocolVersion": "1.0",
+//!     "catalogId": "urn:cherry:catalog:example",
 //!     "components": {
-//!         "screen": { "description": "The page root", "props": {} },
-//!     },
+//!         "screen": {
+//!             "type": "object",
+//!             "properties": { "component": { "const": "screen" } },
+//!             "required": ["component"]
+//!         }
+//!     }
 //! }))?;
 //!
 //! let args = GenerateArgs {
@@ -61,6 +66,7 @@
 //! # }
 //! ```
 
+mod bindings;
 mod cherry;
 mod config;
 mod db;
@@ -79,7 +85,7 @@ pub use materialize::materialize;
 pub use params::Params;
 pub use result::Result;
 
-pub use cherry_sdui::{
-    Catalogue, ComponentsDefinition, ComponentsSlug, ParamDefinition, ParamType, PropDefinition,
-    PropType, PropValue, Scalar, SduiNode,
+pub use cherry_a2ui::{
+    Catalog, ComponentDefinition, ParamDefinition, ParamType, RenderedSurface, Scalar,
+    SurfaceLayout,
 };

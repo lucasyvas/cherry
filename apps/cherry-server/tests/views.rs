@@ -229,7 +229,7 @@ async fn materializes_a_stored_layout() {
             session.org,
             vid,
             cid,
-            "SELECT json_build_object('type', 'box')::text",
+            "SELECT json_build_object('ok', true)::text",
         )
         .await
         .unwrap();

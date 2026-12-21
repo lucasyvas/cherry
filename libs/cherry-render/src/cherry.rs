@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The primary entry point: [`Cherry`], a single-purpose engine that compiles
-//! an intent into a server-driven UI layout via [`cherry_ai`]'s structured
+//! an intent into an A2UI v1.0 surface via [`cherry_ai`]'s structured
 //! generation loop.
 //!
 //! A `Cherry` is **stateless**: it holds only the process-boot configuration
-//! (AI provider default + retry cap + output mode). Everything tenant-specific
-//! — the database to talk to, the schema to introspect, the UI components
-//! catalogue, and (optionally) the AI provider to call — is carried per
-//! invocation in [`GenerateArgs`], so a single `Cherry` (and a single axum
-//! state slot) serves every tenant.
+//! (AI provider default + retry cap). Everything tenant-specific — the
+//! database to talk to, the schema to introspect, the A2UI catalog, and
+//! (optionally) the AI provider to call — is carried per invocation in
+//! [`GenerateArgs`], so a single `Cherry` (and a single axum state slot) serves
+//! every tenant.
 
+use cherry_a2ui::{Catalog, SurfaceLayout};
 use cherry_ai::{AiConfig, Output};
-use cherry_sdui::{Catalogue, ComponentsSlug, PropValue, QUERY_PARAM_PROP, Scalar, SduiNode};
 use secrecy::SecretString;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -43,21 +43,21 @@ pub struct GenerateArgs {
     pub database_url: SecretString,
     /// The schema the agent introspects and queries.
     pub schema: String,
-    /// The app's bound components catalogue — both what the model may reference
-    /// and the type checker its answer is parsed against.
-    pub components: Catalogue,
+    /// The app's bound A2UI catalog — both what the model may reference and
+    /// the validator its answer is parsed against.
+    pub components: Catalog,
     /// Per-call AI provider override (`None` = the boot-env default).
     pub ai: Option<AiConfig>,
 }
 
-/// The result of compiling an intent: the validated layout node plus the
-/// read-only query whose result fed it.
+/// The result of compiling an intent: the validated A2UI surface layout plus
+/// the read-only data query that feeds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
-    /// The parsed, validated SDUI layout root.
-    pub layout: SduiNode,
-    /// The winning `query_db` SQL (empty when the model produced a layout
-    /// without querying).
+    /// The parsed, validated A2UI surface layout.
+    pub layout: SurfaceLayout,
+    /// The winning `query_db` SQL, validated by re-running it during output
+    /// validation.
     pub query: String,
 }
 
@@ -67,20 +67,20 @@ impl Cherry {
         CherryBuilder::default()
     }
 
-    /// Compile an intent into a server-driven UI layout.
+    /// Compile an intent into an A2UI v1.0 surface layout.
     ///
     /// Runs the agentic tool loop (the model may call any of the four tools),
-    /// then parses the final answer against the app's [`Catalogue`]. With a
+    /// then parses the final answer against the app's [`Catalog`]. With a
     /// retry budget configured, an invalid answer is re-asked with a corrective
     /// message until the budget is exhausted. The returned [`View`] pairs the
-    /// typed layout with the winning query that produced its data. The
-    /// database pool and toolset are built for this call and dropped when it
-    /// returns.
+    /// validated surface with the winning query whose result is mounted at
+    /// `/data` when the view is rendered. The database pool and toolset are
+    /// built for this call and dropped when it returns.
     ///
     /// # Errors
     ///
     /// Returns an error if the provider fails, a tool fails, or the model
-    /// cannot produce a layout the catalogue accepts (within the attempt
+    /// cannot produce a surface the catalog accepts (within the attempt
     /// budget, if retries are configured).
     pub async fn generate_text(
         &self,
@@ -89,14 +89,27 @@ impl Cherry {
     ) -> Result<View> {
         let prompt = prompt.into();
         let ai = args.ai.clone().unwrap_or_else(|| self.ai.clone());
-        let catalogue = args.components.clone();
-        let (tools, dialect) = session(args).await?;
+        let catalog = args.components.clone();
 
-        let output = Output::with_tool_calls("sdui_layout", cherry_sdui::node_schema(), {
-            let catalogue = catalogue.clone();
+        let Session {
+            tools,
+            dialect,
+            pool,
+            params,
+        } = session(args).await?;
+
+        let output = Output::with_tool_calls("a2ui_surface", cherry_a2ui::output_schema(), {
+            let catalog = catalog.clone();
+            let pool = pool.clone();
+            let params = params.clone();
+
             move |text: &str, calls: &[cherry_ai::ToolCall]| {
-                let layout = parse_layout(&catalogue, text)?;
-                verify_query_params(&catalogue, &layout, &winning_query(calls), dialect)?;
+                let layout = parse_layout(&catalog, text)?;
+                let query = winning_query(calls);
+
+                verify_query_params(&catalog, &layout, &query, dialect)?;
+                verify_query_result(&pool, &layout, &query, dialect, &params)?;
+
                 Ok(layout)
             }
         });
@@ -145,7 +158,7 @@ impl CherryBuilder {
     }
 
     /// Build the `Cherry`. Synchronous — nothing is connected at build time;
-    /// the database and catalogue are resolved per invocation.
+    /// the database and catalog are resolved per invocation.
     ///
     /// # Errors
     ///
@@ -161,29 +174,34 @@ impl CherryBuilder {
     }
 }
 
-/// Parse the model's answer as a node tree and type-check it against the
-/// catalogue (parse, don't validate).
-fn parse_layout(catalogue: &Catalogue, text: &str) -> Result<SduiNode> {
-    let value: Value = serde_json::from_str(text)?;
-    Ok(catalogue.parse_node(&value)?)
+/// Parse the model's answer as an A2UI surface and validate it against the
+/// pinned catalog. The model must return a pure JSON object; malformed
+/// responses are rejected and corrected through the retry loop.
+fn parse_layout(catalog: &Catalog, text: &str) -> Result<SurfaceLayout> {
+    let trimmed = text.trim();
+
+    if trimmed.is_empty() {
+        return Err(Error::EmptyResponse);
+    }
+
+    let value: Value = serde_json::from_str(trimmed)?;
+
+    Ok(catalog.parse_surface(value)?)
 }
 
-/// Every query parameter a layout filters by must be declared by the catalogue
+/// Every query parameter a surface filters by must be declared by the catalog
 /// and referenced as a `{{name}}` token in the winning query, so a request value
 /// is actually bound rather than silently ignored.
 fn verify_query_params(
-    catalogue: &Catalogue,
-    layout: &SduiNode,
+    catalog: &Catalog,
+    layout: &SurfaceLayout,
     query: &str,
     dialect: Dialect,
 ) -> Result<()> {
     let referenced = crate::params::referenced(query, dialect).map_err(Error::Tool)?;
-    let mut params = Vec::new();
 
-    collect_query_params(layout, &mut params);
-
-    for param in params {
-        if !catalogue.params().contains_key(&param) {
+    for param in layout.query_params() {
+        if !catalog.params().contains_key(&param) {
             return Err(Error::UnknownParam { param });
         }
 
@@ -195,49 +213,19 @@ fn verify_query_params(
     Ok(())
 }
 
-/// Collect the query parameters a layout's nodes filter by (`param` props),
-/// descending through children and node/array/object-valued props.
-fn collect_query_params(node: &SduiNode, out: &mut Vec<String>) {
-    if let Some(PropValue::Scalar(Scalar::String(param))) = node.props.get(QUERY_PARAM_PROP) {
-        out.push(param.clone());
-    }
-
-    for value in node.props.values() {
-        collect_value_params(value, out);
-    }
-
-    for child in &node.children {
-        collect_query_params(child, out);
-    }
-}
-
-/// Collect query parameters from a nested prop value.
-fn collect_value_params(value: &PropValue, out: &mut Vec<String>) {
-    match value {
-        PropValue::Node(node) => collect_query_params(node, out),
-
-        PropValue::Array(items) => {
-            for item in items {
-                collect_value_params(item, out);
-            }
-        }
-
-        PropValue::Object(fields) => {
-            for value in fields.values() {
-                collect_value_params(value, out);
-            }
-        }
-
-        PropValue::Scalar(_) => {}
-    }
-}
-
 /// Build the per-call machinery for a [`GenerateArgs`]: the database pool and
 /// the four-tool toolset. The component tools are derived from the app's
-/// catalogue here — the index is a lightweight `name -> description` map, and
-/// the by-name tool serves a single component's full definition. All of it is
-/// dropped when the call returns.
-async fn session(args: GenerateArgs) -> Result<(Toolset, Dialect)> {
+/// catalog here — the index is a lightweight `name -> description` map, and the
+/// by-name tool serves a single component's full A2UI JSON Schema definition.
+/// All of it is dropped when the call returns.
+struct Session {
+    tools: Toolset,
+    dialect: Dialect,
+    pool: sqlx::AnyPool,
+    params: BTreeMap<String, cherry_a2ui::ParamDefinition>,
+}
+
+async fn session(args: GenerateArgs) -> Result<Session> {
     let dialect = args.dialect;
     let schema = args.schema;
     let params = args.components.params().clone();
@@ -246,44 +234,75 @@ async fn session(args: GenerateArgs) -> Result<(Toolset, Dialect)> {
     let index = args
         .components
         .iter()
-        .map(|(slug, definition)| (slug.as_str().to_owned(), definition.description.clone()))
+        .map(|(name, definition)| (name.to_owned(), definition.description().to_owned()))
         .collect::<BTreeMap<String, String>>();
 
     let index = serde_json::to_string(&index)?;
 
-    // The by-name tool resolves one component against the same catalogue.
-    let catalogue = args.components.clone();
+    // The by-name tool resolves one component against the same catalog.
+    let catalog = args.components.clone();
 
     let pool = crate::db::connect(&args.database_url).await?;
     let schema_pool = pool.clone();
-    let query_pool = pool;
+    let query_pool = pool.clone();
+    let query_params = params.clone();
 
     let tools = Toolset::builder()
         .get_db_schema(async move || crate::db::introspect(&schema_pool, &schema).await)
         .get_ui_components_index(async move || Ok(index.clone()))
-        .get_ui_component(async move |name: String| {
-            let slug = match ComponentsSlug::new(name.clone()) {
-                Ok(slug) => slug,
-                Err(_) => return Err(format!("unknown component `{name}`")),
-            };
-
-            match catalogue.get(&slug) {
-                Some(definition) => {
-                    serde_json::to_string(definition).map_err(|err| err.to_string())
-                }
-                None => Err(format!("unknown component `{name}`")),
+        .get_ui_component(async move |name: String| match catalog.component(&name) {
+            Some(definition) => {
+                serde_json::to_string(definition.schema()).map_err(|err| err.to_string())
             }
+            None => Err(format!("unknown component `{name}`")),
         })
         .query_db(async move |sql| {
-            crate::db::fetch_layout(&query_pool, &sql, dialect, &params, &Params::new()).await
+            crate::db::fetch_data(&query_pool, &sql, dialect, &query_params, &Params::new()).await
         })
         .build()?;
 
-    Ok((tools, dialect))
+    Ok(Session {
+        tools,
+        dialect,
+        pool,
+        params,
+    })
 }
 
-/// The SQL of the last `query_db` tool call — the one whose result fed the
-/// validated layout. Empty when the model produced a layout without querying.
+/// Re-run the winning SQL during output validation, parse its JSON payload, and
+/// verify that every surface binding resolves against the actual result. This
+/// catches invalid SQL and invented/renamed fields before a layout is stored.
+fn verify_query_result(
+    pool: &sqlx::AnyPool,
+    layout: &SurfaceLayout,
+    query: &str,
+    dialect: Dialect,
+    definitions: &BTreeMap<String, cherry_a2ui::ParamDefinition>,
+) -> Result<()> {
+    if query.trim().is_empty() {
+        return Err(Error::Query("no SQL query was produced".into()));
+    }
+
+    let handle = tokio::runtime::Handle::current();
+
+    let output = tokio::task::block_in_place(|| {
+        handle.block_on(crate::db::fetch_data(
+            pool,
+            query,
+            dialect,
+            definitions,
+            &Params::new(),
+        ))
+    })
+    .map_err(Error::Query)?;
+
+    let data: Value = serde_json::from_str(&output)?;
+
+    crate::bindings::verify(layout, &data)
+}
+
+/// The SQL of the last `query_db` tool call — the one whose result feeds the
+/// validated surface. Empty when the model produced a surface without querying.
 fn winning_query(calls: &[cherry_ai::ToolCall]) -> String {
     calls
         .iter()
@@ -294,7 +313,7 @@ fn winning_query(calls: &[cherry_ai::ToolCall]) -> String {
         .unwrap_or_default()
 }
 
-/// The system prompt: the single-node envelope plus tool-driven education —
+/// The system prompt: the A2UI surface envelope plus tool-driven education —
 /// the model discovers the app's components via `get_ui_components_index` and
 /// `get_ui_component`.
 ///
@@ -303,22 +322,24 @@ fn winning_query(calls: &[cherry_ai::ToolCall]) -> String {
 const SYSTEM_PROMPT: &str = r#"You are a server-driven UI compiler. You have access to these tools:
 - get_db_schema: returns the database schema
 - get_ui_components_index: returns the available UI components and a short description of each
-- get_ui_component: returns one component's exact prop definitions, by name
+- get_ui_component: returns one component's exact A2UI JSON Schema definition, by name
 - query_db: runs a read-only SQL query and returns its JSON result
 
-The response must be a single UI node object: {"type": <component>, "props": {<name>: <value>}, "children": [<child nodes>]}.
-Call get_ui_components_index to discover the available components, then get_ui_component for each component you plan to use to learn its exact props; emit only props those definitions allow. Child nodes go in `children`; a `node`-typed prop holds a nested node object.
+The response must be one A2UI v1.0 surface layout: {"components": [<flat component objects>], "dataModel": {<optional static defaults>}}.
+Components form a flat graph keyed by `id`: include exactly one component with id "root", and it must be a `screen`. Every component needs `id` and `component` fields. Component ids must be ASCII identifiers: start with a letter or `_`, followed only by letters, digits, or `_` (for example `customersTable`, never `customers-table`). Container components reference their children by those exact ids through `children` (an array of ids), or through a dynamic list template {"path": "/data/<list>", "componentId": "<id>"} as the `children` value itself (never wrap the template object in an array) to repeat a template component over a data list. Call get_ui_components_index to discover the available components, then get_ui_component for each component you plan to use and follow its exact JSON Schema properties.
 
-INTERACTIVITY: to share client state, emit a `CherryStore` node whose `props` are the shared keys and their initial scalar values, e.g. {"type":"CherryStore","props":{"query":""},"children":[...]}. Descendant nodes attach to a key with a `bind` map from prop name to key, e.g. {"type":"input","props":{},"bind":{"value":"query"}}. A key is visible only inside its `CherryStore` subtree; nested stores inherit their ancestors' keys. Never bind a key that no enclosing `CherryStore` declares.
+DATA BINDING: the SQL query result is mounted at `/data` when the view renders. Bind a prop to it with {"@path": "/data/<field>"} (or a relative path inside a repeated template item; relative template paths have no leading `/`, e.g. {"@path": "name"}, NOT {"@path": "/name"}). Every binding path MUST match a key actually present in the query_db JSON result (for a template item, a key present on that item's object). Never invent field names or assume an aggregate alias: if query_db did not return a key, either change the SQL so it does or bind an existing key. Use the query_db result to learn the actual shape. Static `dataModel` is only for literal defaults or local state, and must never contain a top-level `data` key. Client interaction state for filters lives at `/ui/<param>`.
+
+INTERACTIVITY: to filter, emit a `filter` component with `param` and `label` (and optional `placeholder`). Do NOT emit its `value` or `action`: the server supplies the `/ui/<param>` binding and the `cherry.reloadView` action. Every filter `param` must be declared by the catalog and referenced in the SQL query.
 
 SQL DIALECT: write the query in {DIALECT} SQL, and {JSON_HINT}.
 
-SQL PARAMETERS: a component may declare view `params` (shown by get_ui_component). To filter by one, write its token `{{name}}` directly in the query — never inside quotes or a string literal: `WHERE status = {{search}}`, not `'{{search}}'`. A declared default of `''` matches nothing, so guard an empty filter to show all rows, e.g. `WHERE ({{search}} = '' OR status = {{search}})`. Filter with an exact comparison only (no LIKE or ILIKE).
+SQL PARAMETERS: a component may declare view `params` (shown by get_ui_component / catalog query parameters). To filter by one, write its token `{{name}}` directly in the query — never inside quotes or a string literal: `WHERE status = {{search}}`, not `'{{search}}'`. A declared default of `''` matches nothing, so guard an empty filter to show all rows, e.g. `WHERE ({{search}} = '' OR status = {{search}})`. Filter with an exact comparison only (no LIKE or ILIKE).
 
 WORKFLOW:
 1. Call get_db_schema and get_ui_components_index to understand what is available, then get_ui_component for the components you will use.
-2. Draft a single SQL query that returns the complete layout node as a JSON text column. Call query_db with it.
-3. Respond with ONLY the returned layout JSON — no prose, no markdown."#;
+2. Draft a single SQL query that returns exactly one row with one JSON text column containing the data the surface needs. Call query_db with it to verify the result shape. If the result is empty, missing keys you plan to bind, or lacks the rows the surface needs, fix the SQL (for example guard an empty filter default) and call query_db again before answering.
+3. Respond with ONLY the A2UI surface layout JSON — no prose, no markdown."#;
 
 /// Build the system prompt for a dialect by substituting its two dependent
 /// fragments into [`SYSTEM_PROMPT`].
@@ -330,10 +351,13 @@ fn system_prompt(dialect: Dialect) -> String {
 
 /// The message appended on retry attempts.
 fn corrective_message() -> &'static str {
-    "Your previous response did not satisfy the schema, or a `filter` did not bind its query \
-     parameter. Call query_db with a corrected query that returns the layout node JSON and \
-     references every filter `param` as a bare `{{name}}` token (never inside quotes), then \
-     respond with ONLY that JSON object — no other text."
+    "Your previous response did not satisfy the A2UI surface schema, or a `filter` did not \
+     bind its query parameter. Call query_db again if the data query needs fixing, then respond \
+     with ONLY the corrected A2UI surface JSON object (rooted at a `screen` with id \"root\") — \
+     no prose, no markdown code fences. Use ASCII component ids (letters, digits, underscores \
+     only; e.g. `customersTable`, not `customers-table`). A dynamic `children` template is a \
+     single template object, not an array-wrapped object. Every filter `param` must appear in the \
+     winning SQL query as a bare `{{name}}` token, never inside quotes."
 }
 
 #[cfg(test)]
@@ -341,6 +365,29 @@ mod tests {
     #![expect(clippy::unwrap_used, reason = "test assertions")]
 
     use super::*;
+
+    const COMMON: &str = "https://a2ui.org/specification/v1_0/common_types.json";
+
+    fn screen_catalog() -> Catalog {
+        Catalog::parse(&serde_json::json!({
+            "protocolVersion": "1.0",
+            "catalogId": "urn:cherry:catalog:test",
+            "components": {
+                "screen": {
+                    "type": "object",
+                    "allowedParents": ["Surface"],
+                    "properties": {
+                        "component": { "const": "screen" },
+                        "title": { "$ref": format!("{COMMON}#/$defs/DynamicString") },
+                        "children": { "$ref": format!("{COMMON}#/$defs/ChildList") }
+                    },
+                    "required": ["component", "title"],
+                    "additionalProperties": false
+                }
+            }
+        }))
+        .unwrap()
+    }
 
     #[test]
     fn builder_builds_synchronously() {
@@ -359,26 +406,54 @@ mod tests {
     }
 
     #[test]
-    fn parse_layout_type_checks_against_the_catalogue() {
-        let catalogue = Catalogue::parse(&serde_json::json!({
-            "schemaVersion": "1",
-            "components": {
-                "screen": {
-                    "description": "root",
-                    "props": { "title": { "description": "t", "required": true, "type": "string" } }
-                }
-            }
-        }))
-        .unwrap();
+    fn parse_layout_type_checks_against_the_catalog() {
+        let catalog = screen_catalog();
 
-        let ok = parse_layout(&catalogue, r#"{"type":"screen","props":{"title":"x"}}"#);
+        let ok = parse_layout(
+            &catalog,
+            r#"{"components":[{"id":"root","component":"screen","title":"x"}]}"#,
+        );
+
         assert!(ok.is_ok());
 
-        let missing = parse_layout(&catalogue, r#"{"type":"screen"}"#);
-        assert!(matches!(missing, Err(Error::Sdui(_))));
+        let missing = parse_layout(
+            &catalog,
+            r#"{"components":[{"id":"root","component":"screen"}]}"#,
+        );
 
-        let not_json = parse_layout(&catalogue, "oops");
+        assert!(matches!(missing, Err(Error::A2ui(_))));
+
+        let not_json = parse_layout(&catalog, "oops");
+
         assert!(matches!(not_json, Err(Error::Serde(_))));
+    }
+
+    #[test]
+    fn parse_layout_rejects_markdown_fences_and_surrounding_prose() {
+        let catalog = screen_catalog();
+        let json = r#"{"components":[{"id":"root","component":"screen","title":"x"}]}"#;
+
+        let fenced = format!("```json\n{json}\n```");
+        let prose = format!("Here is the surface:\n\n{json}\n");
+
+        assert!(matches!(
+            parse_layout(&catalog, &fenced),
+            Err(Error::Serde(_))
+        ));
+        assert!(matches!(
+            parse_layout(&catalog, &prose),
+            Err(Error::Serde(_))
+        ));
+    }
+
+    #[test]
+    fn parse_layout_reports_an_empty_response() {
+        let catalog = screen_catalog();
+
+        assert!(matches!(
+            parse_layout(&catalog, "  \n "),
+            Err(Error::EmptyResponse)
+        ));
     }
 
     #[test]
@@ -393,17 +468,46 @@ mod tests {
         // The dialect fragments are substituted, period intact.
         assert!(prompt.contains("write the query in PostgreSQL SQL"));
         assert!(prompt.contains("json_build_object"));
+
+        // A2UI surface guidance replaces the old node-tree/CherryStore prompt.
+        assert!(prompt.contains("\"components\""));
+        assert!(prompt.contains("/data"));
+        assert!(prompt.contains("cherry.reloadView"));
+        assert!(prompt.contains("ASCII identifiers"));
+        assert!(!prompt.contains("CherryStore"));
     }
 
-    fn filter_catalogue() -> Catalogue {
-        Catalogue::parse(&serde_json::json!({
-            "schemaVersion": "1",
+    fn filter_catalog() -> Catalog {
+        Catalog::parse(&serde_json::json!({
+            "protocolVersion": "1.0",
+            "catalogId": "urn:cherry:catalog:test",
             "components": {
-                "screen": { "description": "root", "props": {} },
+                "screen": {
+                    "type": "object",
+                    "allowedParents": ["Surface"],
+                    "properties": {
+                        "component": { "const": "screen" },
+                        "children": { "$ref": format!("{COMMON}#/$defs/ChildList") }
+                    },
+                    "required": ["component"],
+                    "additionalProperties": false
+                },
                 "filter": {
-                    "description": "filter",
-                    "props": { "param": { "description": "p", "required": true, "type": "string" } },
-                    "params": {
+                    "type": "object",
+                    "properties": {
+                        "component": { "const": "filter" },
+                        "param": { "type": "string" },
+                        "label": { "$ref": format!("{COMMON}#/$defs/DynamicString") },
+                        "value": { "$ref": format!("{COMMON}#/$defs/DynamicString") },
+                        "action": { "$ref": format!("{COMMON}#/$defs/Action") }
+                    },
+                    "required": ["component", "param", "label"],
+                    "additionalProperties": false
+                }
+            },
+            "metadata": {
+                "extensions": {
+                    "cherryQueryParams": {
                         "search": { "description": "s", "type": "string", "default": "" },
                         "status": { "description": "st", "type": "string", "default": "" }
                     }
@@ -413,23 +517,25 @@ mod tests {
         .unwrap()
     }
 
-    fn filter_layout(catalogue: &Catalogue) -> SduiNode {
-        catalogue
-            .parse_node(&serde_json::json!({
-                "type": "screen",
-                "children": [{ "type": "filter", "props": { "param": "search" } }]
+    fn filter_layout(catalog: &Catalog) -> SurfaceLayout {
+        catalog
+            .parse_surface(serde_json::json!({
+                "components": [
+                    { "id": "root", "component": "screen", "children": ["f"] },
+                    { "id": "f", "component": "filter", "param": "search", "label": "Search" }
+                ]
             }))
             .unwrap()
     }
 
     #[test]
     fn filter_param_must_be_bound_by_the_query() {
-        let catalogue = filter_catalogue();
-        let layout = filter_layout(&catalogue);
+        let catalog = filter_catalog();
+        let layout = filter_layout(&catalog);
 
         assert!(
             verify_query_params(
-                &catalogue,
+                &catalog,
                 &layout,
                 "SELECT * FROM t WHERE name = {{search}}",
                 Dialect::Postgres
@@ -438,39 +544,41 @@ mod tests {
         );
 
         let error =
-            verify_query_params(&catalogue, &layout, "SELECT 1", Dialect::Postgres).unwrap_err();
+            verify_query_params(&catalog, &layout, "SELECT 1", Dialect::Postgres).unwrap_err();
 
         assert!(matches!(error, Error::UnboundParam { param } if param == "search"));
     }
 
     #[test]
     fn layout_without_filter_params_is_unconstrained() {
-        let catalogue = filter_catalogue();
+        let catalog = filter_catalog();
 
-        let layout = catalogue
-            .parse_node(&serde_json::json!({ "type": "screen" }))
+        let layout = catalog
+            .parse_surface(serde_json::json!({
+                "components": [{ "id": "root", "component": "screen" }]
+            }))
             .unwrap();
 
-        assert!(verify_query_params(&catalogue, &layout, "SELECT 1", Dialect::Postgres).is_ok());
+        assert!(verify_query_params(&catalog, &layout, "SELECT 1", Dialect::Postgres).is_ok());
     }
 
     #[test]
     fn every_filter_param_must_be_bound() {
-        let catalogue = filter_catalogue();
+        let catalog = filter_catalog();
 
-        let layout = catalogue
-            .parse_node(&serde_json::json!({
-                "type": "screen",
-                "children": [
-                    { "type": "filter", "props": { "param": "search" } },
-                    { "type": "filter", "props": { "param": "status" } }
+        let layout = catalog
+            .parse_surface(serde_json::json!({
+                "components": [
+                    { "id": "root", "component": "screen", "children": ["a", "b"] },
+                    { "id": "a", "component": "filter", "param": "search", "label": "Search" },
+                    { "id": "b", "component": "filter", "param": "status", "label": "Status" }
                 ]
             }))
             .unwrap();
 
         // Binding one of two is not enough: the missing `status` is rejected.
         let error = verify_query_params(
-            &catalogue,
+            &catalog,
             &layout,
             "SELECT * FROM t WHERE name = {{search}}",
             Dialect::Postgres,
@@ -482,7 +590,7 @@ mod tests {
         // Binding every filter param is accepted.
         assert!(
             verify_query_params(
-                &catalogue,
+                &catalog,
                 &layout,
                 "SELECT * FROM t WHERE name = {{search}} AND status = {{status}}",
                 Dialect::Postgres

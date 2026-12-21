@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! cherry-server: the intent-to-SDUI HTTP app.
+//! cherry-server: the intent-to-A2UI HTTP app.
 //!
 //! The library exposes the composition (`router`, [`state::AppState`], and the
 //! server settings) so the `cherry-server` binary and its integration tests

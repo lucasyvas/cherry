@@ -4,7 +4,7 @@
  *
  * The docs site's Tailwind entry point. It layers Tailwind v4 under Starlight
  * (via the Starlight compatibility CSS), pulls cherry-ui's design tokens
- * without its preflight, and scans both this app and the cherry-ui registry so
+ * without its preflight, and scans both this app and the cherry-ui A2UI catalog so
  * the playground island's utilities are generated.
  */
 

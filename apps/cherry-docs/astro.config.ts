@@ -45,7 +45,7 @@ export default defineConfig({
     starlight({
       title: 'Cherry',
       description:
-        'Cherry is a server-driven UI (SDUI) compiler: turn an intent into a validated, self-hosted interface built from your own data.',
+        'Cherry is a server-driven UI compiler: turn an intent into a validated A2UI v1.0 surface built from your own data.',
       customCss: ['./src/styles/global.css'],
       components: {
         Header: './src/components/Header.astro',
@@ -75,7 +75,7 @@ export default defineConfig({
             { label: 'Organizations & tenancy', link: '/concepts/organizations/' },
             { label: 'Databases', link: '/concepts/databases/' },
             { label: 'Catalogues & components', link: '/concepts/catalogues/' },
-            { label: 'The SDUI schema', link: '/concepts/sdui-schema/' },
+            { label: 'The A2UI surface', link: '/concepts/a2ui/' },
             { label: 'Apps', link: '/concepts/apps/' },
             { label: 'Models', link: '/concepts/models/' },
             { label: 'Views & rendering', link: '/concepts/views/' },

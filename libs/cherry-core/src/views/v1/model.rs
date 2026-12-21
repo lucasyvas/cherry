@@ -5,6 +5,7 @@
 //! `vw_views`/`vw_view_layouts` row entities (see
 //! [`crate::views::v1::schema`]).
 
+use cherry_a2ui::SurfaceLayout;
 use time::OffsetDateTime;
 
 use crate::apps::AppId;
@@ -79,9 +80,9 @@ impl From<schema::View> for View {
     }
 }
 
-/// A view's compiled layout: the winning query paired with the components
-/// catalogue version it was generated against. A view may hold one per pinned
-/// version.
+/// A view's compiled layout: the validated A2UI surface layout and the winning
+/// data query, paired with the catalogue version they were generated against.
+/// A view may hold one per pinned version.
 #[derive(Debug, Clone)]
 pub struct ViewLayout {
     /// The layout's stable identifier.
@@ -94,6 +95,8 @@ pub struct ViewLayout {
     pub components_version_id: ComponentsVersionId,
     /// The winning read-only query.
     pub query: String,
+    /// The validated A2UI surface layout.
+    pub layout: SurfaceLayout,
     /// When the layout was first written.
     pub created_at: OffsetDateTime,
     /// When the layout was last updated.
@@ -107,6 +110,7 @@ impl ViewLayout {
         components_id: ComponentsId,
         components_version_id: ComponentsVersionId,
         query: String,
+        layout: SurfaceLayout,
     ) -> Self {
         let now = OffsetDateTime::now_utc();
 
@@ -116,6 +120,7 @@ impl ViewLayout {
             components_id,
             components_version_id,
             query,
+            layout,
             created_at: now,
             updated_at: now,
         }
@@ -130,6 +135,7 @@ impl From<schema::ViewLayout> for ViewLayout {
             components_id: layout.components_id,
             components_version_id: layout.components_version_id,
             query: layout.query,
+            layout: layout.layout.0,
             created_at: layout.created_at,
             updated_at: layout.updated_at,
         }

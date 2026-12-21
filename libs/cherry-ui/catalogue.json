@@ -1,144 +1,285 @@
 {
-  "schemaVersion": "1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cherry.dev/a2ui/catalog.json",
+  "catalogId": "urn:cherry:catalog:cherry",
+  "protocolVersion": "1.0",
+  "title": "Cherry UI Catalog",
+  "description": "Cherry's complete A2UI v1.0 component catalog: page structure, text, media-like layout primitives, filters, cards, tables, and controls.",
+  "instructions": "Every surface is a flat `components` array with exactly one component whose id is `root`; `root` must be a `screen`. Parent components reference children by id through `children` (a static list of ids, or a dynamic template `{\"path\": \"/data/items\", \"componentId\": \"row\"}`). Bind dynamic props with `{\"@path\": \"/data/...\"}`; SQL query results are mounted at `/data` and filter state lives at `/ui/<param>`. A `filter` component declares its `param`, `label`, and optional `placeholder`; do not emit `value` or `action` on it, because Cherry supplies the `/ui/<param>` binding and `cherry.reloadView` action. Every filter `param` must be referenced in the SQL query as a bare `{{param}}` token.",
   "components": {
     "screen": {
+      "type": "object",
       "description": "The page root. Renders an optional title and its children.",
-      "props": {
-        "title": { "description": "Heading text.", "type": "string" }
-      }
+      "allowedParents": ["Surface"],
+      "properties": {
+        "component": { "const": "screen" },
+        "title": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Heading text." },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "The page's child component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
     },
     "text": {
+      "type": "object",
       "description": "A paragraph of text.",
-      "props": {
-        "text": { "description": "The text to render.", "required": true, "type": "string" }
-      }
+      "properties": {
+        "component": { "const": "text" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "The text to render." }
+      },
+      "required": ["component", "text"],
+      "additionalProperties": false
     },
     "grid": {
+      "type": "object",
       "description": "A responsive grid layout for its children.",
-      "props": {
-        "columns": { "description": "Number of columns, 1-4.", "type": "number" }
-      }
+      "properties": {
+        "component": { "const": "grid" },
+        "columns": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicNumber", "description": "Number of columns, 1-4." },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Grid child component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
     },
     "filter": {
+      "type": "object",
       "description": "A filter bar: an input plus a button that reloads the view with the named query parameter set to the input's value.",
-      "props": {
-        "param": { "description": "Query parameter name, e.g. `search`.", "required": true, "type": "string" },
-        "label": { "description": "Submit button text.", "required": true, "type": "string" },
-        "placeholder": { "description": "Input placeholder.", "type": "string" }
+      "properties": {
+        "component": { "const": "filter" },
+        "param": { "type": "string", "description": "Query parameter name, e.g. `search`." },
+        "label": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Submit button text." },
+        "placeholder": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Input placeholder." },
+        "value": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Current value; Cherry supplies a binding to `/ui/<param>`." },
+        "action": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/Action", "description": "Reload action; Cherry supplies `cherry.reloadView`." }
       },
-      "params": {
+      "required": ["component", "param", "label"],
+      "additionalProperties": false
+    },
+    "button": {
+      "type": "object",
+      "description": "A button.",
+      "properties": {
+        "component": { "const": "button" },
+        "label": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Button text." },
+        "variant": { "type": "string", "enum": ["default", "outline", "ghost", "destructive", "secondary", "link"], "description": "Visual style." },
+        "size": { "type": "string", "enum": ["default", "xs", "sm", "lg", "icon", "icon-xs", "icon-sm", "icon-lg"], "description": "Button size." }
+      },
+      "required": ["component", "label"],
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "description": "A text input. Bind `value` to a data-model path to control it.",
+      "properties": {
+        "component": { "const": "input" },
+        "placeholder": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Placeholder text." },
+        "value": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Current value." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "label": {
+      "type": "object",
+      "description": "A form label.",
+      "properties": {
+        "component": { "const": "label" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Label text." }
+      },
+      "required": ["component", "text"],
+      "additionalProperties": false
+    },
+    "card": {
+      "type": "object",
+      "description": "A card container. Compose its interior with `card_header`, `card_content`, and `card_footer` children.",
+      "properties": {
+        "component": { "const": "card" },
+        "size": { "type": "string", "enum": ["default", "sm"], "description": "Card spacing." },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Card region component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "card_header": {
+      "type": "object",
+      "description": "A card's header region, holding the title, description, and action.",
+      "properties": {
+        "component": { "const": "card_header" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Header child component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "card_title": {
+      "type": "object",
+      "description": "A card's title.",
+      "properties": {
+        "component": { "const": "card_title" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Title text." },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Optional title children when text is absent." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "card_description": {
+      "type": "object",
+      "description": "A card's muted description.",
+      "properties": {
+        "component": { "const": "card_description" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Description text." },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Optional description children when text is absent." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "card_action": {
+      "type": "object",
+      "description": "A card's top-right action slot.",
+      "properties": {
+        "component": { "const": "card_action" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Action child component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "card_content": {
+      "type": "object",
+      "description": "A card's main content region.",
+      "properties": {
+        "component": { "const": "card_content" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Content child component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "card_footer": {
+      "type": "object",
+      "description": "A card's footer region.",
+      "properties": {
+        "component": { "const": "card_footer" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Footer child component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "table": {
+      "type": "object",
+      "description": "A table. Children are header, body, and footer sections.",
+      "properties": {
+        "component": { "const": "table" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Table section component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "table_header": {
+      "type": "object",
+      "description": "A table's header section.",
+      "properties": {
+        "component": { "const": "table_header" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Header row component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "table_body": {
+      "type": "object",
+      "description": "A table's body section.",
+      "properties": {
+        "component": { "const": "table_body" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Body row component ids, or a list template over body rows." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "table_footer": {
+      "type": "object",
+      "description": "A table's footer section.",
+      "properties": {
+        "component": { "const": "table_footer" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Footer row component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "table_row": {
+      "type": "object",
+      "description": "A table row.",
+      "properties": {
+        "component": { "const": "table_row" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Cell component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "table_head": {
+      "type": "object",
+      "description": "A header cell.",
+      "properties": {
+        "component": { "const": "table_head" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Cell text." }
+      },
+      "required": ["component", "text"],
+      "additionalProperties": false
+    },
+    "table_cell": {
+      "type": "object",
+      "description": "A body cell.",
+      "properties": {
+        "component": { "const": "table_cell" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString", "description": "Cell text." }
+      },
+      "required": ["component", "text"],
+      "additionalProperties": false
+    },
+    "table_caption": {
+      "type": "object",
+      "description": "A table caption.",
+      "properties": {
+        "component": { "const": "table_caption" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList", "description": "Caption child component ids." }
+      },
+      "required": ["component"],
+      "additionalProperties": false
+    }
+  },
+  "metadata": {
+    "extensions": {
+      "cherryQueryParams": {
         "search": {
           "description": "The value to filter the view by.",
           "type": "string",
           "default": ""
         }
       }
-    },
-    "button": {
-      "description": "A button.",
-      "props": {
-        "label": { "description": "Button text.", "required": true, "type": "string" },
-        "variant": {
-          "description": "Visual style.",
-          "type": {
-            "type": "enum",
-            "values": ["default", "outline", "ghost", "destructive", "secondary", "link"]
-          }
-        },
-        "size": {
-          "description": "Button size.",
-          "type": {
-            "type": "enum",
-            "values": ["default", "xs", "sm", "lg", "icon", "icon-xs", "icon-sm", "icon-lg"]
-          }
-        }
-      }
-    },
-    "input": {
-      "description": "A text input. Bind `value` to a store key to control it.",
-      "props": {
-        "placeholder": { "description": "Placeholder text.", "type": "string" },
-        "value": { "description": "Current value.", "type": "string" }
-      }
-    },
-    "label": {
-      "description": "A form label.",
-      "props": {
-        "text": { "description": "Label text.", "required": true, "type": "string" }
-      }
-    },
-    "card": {
-      "description": "A card container. Compose its interior with `card_header`, `card_content`, and `card_footer`.",
-      "props": {
-        "size": {
-          "description": "Card spacing.",
-          "type": { "type": "enum", "values": ["default", "sm"] }
-        }
-      }
-    },
-    "card_header": {
-      "description": "A card's header region, holding the title, description, and action.",
-      "props": {}
-    },
-    "card_title": {
-      "description": "A card's title.",
-      "props": {
-        "text": { "description": "Title text.", "type": "string" }
-      }
-    },
-    "card_description": {
-      "description": "A card's muted description.",
-      "props": {
-        "text": { "description": "Description text.", "type": "string" }
-      }
-    },
-    "card_action": {
-      "description": "A card's top-right action slot.",
-      "props": {}
-    },
-    "card_content": {
-      "description": "A card's main content region.",
-      "props": {}
-    },
-    "card_footer": {
-      "description": "A card's footer region.",
-      "props": {}
-    },
-    "table": {
-      "description": "A table. Children are header, body, and footer sections.",
-      "props": {}
-    },
-    "table_header": {
-      "description": "A table's header section.",
-      "props": {}
-    },
-    "table_body": {
-      "description": "A table's body section.",
-      "props": {}
-    },
-    "table_footer": {
-      "description": "A table's footer section.",
-      "props": {}
-    },
-    "table_row": {
-      "description": "A table row.",
-      "props": {}
-    },
-    "table_head": {
-      "description": "A header cell.",
-      "props": {
-        "text": { "description": "Cell text.", "required": true, "type": "string" }
-      }
-    },
-    "table_cell": {
-      "description": "A body cell.",
-      "props": {
-        "text": { "description": "Cell text.", "required": true, "type": "string" }
-      }
-    },
-    "table_caption": {
-      "description": "A table caption.",
-      "props": {}
     }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        { "$ref": "#/components/screen" },
+        { "$ref": "#/components/text" },
+        { "$ref": "#/components/grid" },
+        { "$ref": "#/components/filter" },
+        { "$ref": "#/components/button" },
+        { "$ref": "#/components/input" },
+        { "$ref": "#/components/label" },
+        { "$ref": "#/components/card" },
+        { "$ref": "#/components/card_header" },
+        { "$ref": "#/components/card_title" },
+        { "$ref": "#/components/card_description" },
+        { "$ref": "#/components/card_action" },
+        { "$ref": "#/components/card_content" },
+        { "$ref": "#/components/card_footer" },
+        { "$ref": "#/components/table" },
+        { "$ref": "#/components/table_header" },
+        { "$ref": "#/components/table_body" },
+        { "$ref": "#/components/table_footer" },
+        { "$ref": "#/components/table_row" },
+        { "$ref": "#/components/table_head" },
+        { "$ref": "#/components/table_cell" },
+        { "$ref": "#/components/table_caption" }
+      ],
+      "discriminator": { "propertyName": "component" }
+    },
+    "anyFunction": { "not": {} }
   }
 }

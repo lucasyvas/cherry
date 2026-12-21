@@ -1,0 +1,93 @@
+---
+title: The A2UI surface
+description: How Cherry represents interfaces — A2UI v1.0 surfaces, bindings, child lists, and the data model.
+---
+
+Cherry compiles views into **[A2UI](https://a2ui.org/) v1.0** surfaces. A surface is not a
+nested tree: it is a **flat component graph** plus a **data model**, rendered by the official
+A2UI renderer. Cherry owns the catalog of components and the filter reload action; A2UI owns
+bindings, template expansion, actions, and surface state.
+
+## A surface
+
+Every rendered view returns a materialized surface:
+
+```json
+{
+  "catalogId": "urn:cherry:catalog:cherry",
+  "components": [
+    { "id": "root", "component": "screen", "title": "Expenses", "children": ["summary", "table"] },
+    { "id": "summary", "component": "text", "text": { "@path": "/data/total" } },
+    { "id": "table", "component": "table", "children": ["rows"] }
+  ],
+  "dataModel": {
+    "data": { "total": "$1,284.00", "items": [ … ] },
+    "ui": { "search": "" }
+  }
+}
+```
+
+- **`catalogId`** pins the surface to the catalog it was validated against. The client must
+  build its renderer catalog with the same id.
+- **`components`** is flat. Each component has a unique `id` and a `component` name from the
+  catalog; the root is always `id: "root"` and must be a `screen`.
+- **`dataModel`** holds the values bindings resolve against. Cherry composes two subtrees:
+  `/data` is the query result mounted by the server, and `/ui/<param>` is filter state owned
+  by the renderer.
+- Parent components reference children by id through `children`. A `children` value can be a
+  static list of ids, or a template (`{ "path": "/data/items", "componentId": "row" }`) that
+  A2UI expands once per item in the bound list.
+
+## Bindings and data
+
+A2UI property values can be static or dynamic. A dynamic value is a path binding:
+
+```json
+{ "id": "total", "component": "text", "text": { "@path": "/data/total" } }
+```
+
+The renderer resolves the path against the data model and updates the component when the
+value changes. Server validation rejects model-authored `dataModel` entries that would
+collide with the reserved top-level `data` key — SQL results always live at `/data`.
+
+## Filters and reloads
+
+A `filter` component declares a query parameter and lets the user change it:
+
+```json
+{
+  "id": "search",
+  "component": "filter",
+  "param": "search",
+  "label": "Search",
+  "placeholder": "Search expenses"
+}
+```
+
+The model does not author `value` or `action` on a filter. While materializing, Cherry
+supplies:
+
+- `value: { "@path": "/ui/search" }` — so the input is controlled by filter state;
+- an A2UI action named `cherry.reloadView` whose context is
+  `{ "param": "search", "value": { "@path": "/ui/search" } }`.
+
+The client host intercepts `cherry.reloadView`, calls the view route with the merged query
+parameters, and sends the newly materialized surface to a fresh renderer. The query
+parameters bind the view's `{{name}}` SQL tokens safely on the server.
+
+Every filter `param` must be referenced in the SQL query as a bare `{{param}}` token, and a
+supplied parameter the query does not use is a `400` rather than a silent no-op. See
+[Views & rendering](/concepts/views/) for the read side.
+
+## Catalog and validation
+
+The catalog is the typed contract every surface is checked against. Cherry ships an
+all-Cherry catalog of 22 components (`screen`, `text`, `grid`, `filter`, `button`, `input`,
+`label`, the card family, and the table family); the A2UI Basic Catalog is not exposed.
+Surfaces are validated against the **pinned catalog version** on write and again when
+materialized, so an invalid surface never reaches a client.
+
+The official `@a2ui/react` renderer turns validated components into UI. Cherry's React
+catalog maps each component name to a shadcn (Base UI) implementation — see
+[Embed the SDK](/guides/embed-the-sdk/) and the [React SDK](/sdk/react/). For the underlying
+specification, see the [A2UI documentation](https://a2ui.org/).

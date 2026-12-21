@@ -4,13 +4,12 @@
  */
 
 /**
- * The Cherry HTTP client: create → render → poll, then parse the served tree
- * into a render plan via the WASM core. Components catalogues and their
- * versions are looked up through the org-scoped `/v1/components` routes.
+ * The Cherry HTTP client: create → render → poll, then return the materialized
+ * A2UI surface. Components catalogues and their versions are looked up through
+ * the org-scoped `/v1/components` routes.
  */
 
-import type { PlanNode } from './types';
-import { parseNode } from './sdk';
+import type { RenderedSurface } from './types';
 
 /** Default `loadLayout` deadline. */
 const DEFAULT_TIMEOUT_MS = 90_000;
@@ -59,8 +58,8 @@ export interface View {
   version?: number;
   /** The components version id the returned layout is pinned to. */
   components_version_id?: string;
-  /** The raw layout tree, absent until rendered for the resolved version. */
-  layout?: unknown;
+  /** The materialized A2UI surface, absent until rendered for the resolved version. */
+  layout?: RenderedSurface;
 }
 
 /** A components catalogue: a stable, named identity. */
@@ -240,15 +239,15 @@ export interface CherryClient<TCatalogue = Record<string, unknown>> {
   updateModel(id: string, patch: ModelPatch): Promise<Model>;
   /** Soft-delete a model (409 while a live app binds it). */
   deleteModel(id: string): Promise<void>;
-  /** Create, render, poll, and parse into a render plan. */
-  loadLayout(prompt: string, options?: LoadOptions): Promise<PlanNode>;
-  /** Fetch an already-rendered view, bind params, and parse it into a render
-   * plan (latest version, or `version`). */
+  /** Create, render, poll, and return the materialized A2UI surface. */
+  loadLayout(prompt: string, options?: LoadOptions): Promise<RenderedSurface>;
+  /** Fetch an already-rendered view, bind params, and return its A2UI surface
+   * (latest version, or `version`). */
   loadView(
     id: string,
     params?: Record<string, string>,
     version?: number,
-  ): Promise<PlanNode>;
+  ): Promise<RenderedSurface>;
 }
 
 /**
@@ -478,26 +477,15 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     return request<unknown>(path, { method: 'DELETE' }).then(() => undefined);
   }
 
-  /** Resolve the catalogue version a served layout was pinned to. */
-  async function catalogueFor(view: View): Promise<TCatalogue> {
-    if (view.components_id === undefined || view.version === undefined) {
-      throw new Error('the view has no resolved components version');
-    }
-
-    return (await getComponentsVersion(view.components_id, view.version)).catalogue;
-  }
-
-  async function parseView(view: View): Promise<PlanNode> {
+  function renderedSurface(view: View): RenderedSurface {
     if (view.layout === undefined) {
       throw new Error('the view has not been rendered for that components version');
     }
 
-    const catalogue = await catalogueFor(view);
-
-    return await parseNode(JSON.stringify(catalogue), JSON.stringify(view.layout));
+    return view.layout;
   }
 
-  async function loadLayout(prompt: string, options?: LoadOptions): Promise<PlanNode> {
+  async function loadLayout(prompt: string, options?: LoadOptions): Promise<RenderedSurface> {
     const view = await createView(prompt);
 
     options?.onViewCreated?.(view.id);
@@ -512,7 +500,7 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
       const current = await getView(view.id);
 
       if (current.layout !== undefined) {
-        return parseView(current);
+        return renderedSurface(current);
       }
 
       await delay(intervalMs);
@@ -525,11 +513,11 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     id: string,
     params?: Record<string, string>,
     version?: number,
-  ): Promise<PlanNode> {
+  ): Promise<RenderedSurface> {
     const view =
       version === undefined ? await getView(id, params) : await getViewAtVersion(id, version, params);
 
-    return parseView(view);
+    return renderedSurface(view);
   }
 
   return {

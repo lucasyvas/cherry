@@ -3,12 +3,14 @@
 
 packages:
   - apps/cherry-docs
-  - libs/cherry-sdk
   - libs/cherry-sdk-js
   - libs/cherry-sdk-react
   - libs/cherry-ui
 
 catalog:
+  '@a2ui/markdown-it': ^0.2.6
+  '@a2ui/react': ^0.17.1
+  '@a2ui/web_core': ^0.18.0
   '@astrojs/check': ^0.9.10
   '@astrojs/react': ^7.0.1
   '@astrojs/starlight': ^0.42.6

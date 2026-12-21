@@ -135,10 +135,10 @@ impl ViewsRepository {
     }
 
     /// Upsert a view's layout for its pinned components version — one row per
-    /// `(view, components version)`, with the query replaced on a re-render.
-    /// The target view exposes only live rows, so the conflict set touches only
-    /// `query` (a tombstoned layout is only reachable with a tombstoned view,
-    /// which cannot be re-rendered).
+    /// `(view, components version)`, with the query and A2UI layout replaced on
+    /// a re-render. The target view exposes only live rows, so the conflict set
+    /// touches only `query` and `layout` (a tombstoned layout is only reachable
+    /// with a tombstoned view, which cannot be re-rendered).
     pub async fn upsert_layout(
         &self,
         tx: &mut PgTransaction<'_>,
@@ -155,6 +155,7 @@ impl ViewsRepository {
                 layout.components_id.as_uuid().into(),
                 layout.components_version_id.as_uuid().into(),
                 layout.query.clone().into(),
+                serde_json::to_value(&layout.layout)?.into(),
             ])
             .on_conflict(
                 OnConflict::columns([
@@ -162,7 +163,7 @@ impl ViewsRepository {
                     ViewLayouts::ViewId,
                     ViewLayouts::ComponentsVersionId,
                 ])
-                .update_column(ViewLayouts::Query)
+                .update_columns([ViewLayouts::Query, ViewLayouts::Layout])
                 .to_owned(),
             )
             .build_sqlx(PostgresQueryBuilder);

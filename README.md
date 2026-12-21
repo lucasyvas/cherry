@@ -1,8 +1,9 @@
 # Cherry
 
-Cherry is a **server-driven UI (SDUI) compiler**: a model turns an intent into a validated UI
-layout by querying an organization's database through tools, and the layout is reconstructed
-on read from a read-only query, never stored. Cherry is B2B, multi-tenant, and self-hosted.
+Cherry is a **server-driven UI compiler that produces A2UI v1.0 surfaces**: a model turns an
+intent into a validated UI layout by querying an organization's database through tools, and
+the surface is materialized on read from a read-only query, never stored. Cherry is B2B,
+multi-tenant, and self-hosted.
 
 The project is **tenant zero**: [`cherry-docs`](apps/cherry-docs) is the product
 documentation site and dog-food reference consumer — it renders tenant zero's seeded `cherry`
@@ -16,16 +17,15 @@ app over HTTP, with a playground built in.
 
 | Crate / package | Kind | Role |
 |---|---|---|
-| [`cherry-sdui`](libs/cherry-sdui) | lib | The open SDUI schema: typed `Catalogue`, loosely-typed node trees, parse-don't-validate conversion, a static node schema, and a `catalogue validate` CLI |
+| [`cherry-a2ui`](libs/cherry-a2ui) | lib | A2UI v1.0 catalog and surface contracts: JSON Schema catalogs, validated flat component surfaces, `createSurface` messages, and a `catalog validate` CLI |
 | [`cherry-ai`](libs/cherry-ai) | lib | Provider-agnostic facade over any OpenAI-compatible endpoint: one `generate()` with tools, stop conditions, and schema-emulated structured output |
-| [`cherry-render`](libs/cherry-render) | lib | Intent → SDUI agent loop over `cherry-ai` (AI provider, DB tools, catalogue type-checking) plus `materialize` |
+| [`cherry-render`](libs/cherry-render) | lib | Intent → A2UI agent loop over `cherry-ai` (AI provider, DB tools, catalog validation) plus query materialization |
 | [`cherry-core`](libs/cherry-core) | lib | Shared app layer: domains, RLS + scoped transactions, secrets, config, programmatic migrations, and seed. Stops at the service layer |
 | [`cherry-server`](apps/cherry-server) | bin | Axum v1 HTTP API, envelope, extractors, composition root; also re-surfaces `migrate` |
-| [`cherry-sdk`](libs/cherry-sdk) | lib | Client SDK core in Rust: parses a catalogue and tree into a render plan; compiled to WASM |
-| [`cherry-sdk-js`](libs/cherry-sdk-js) | pkg | Framework-agnostic TS layer over the WASM core: plan types, `CherryStore` runtime, parsing, HTTP client |
-| [`cherry-sdk-react`](libs/cherry-sdk-react) | pkg | React binder: component registry, `SduiView`, and the `CherryStore` binding |
-| [`cherry-ui`](libs/cherry-ui) | pkg | shadcn (Base UI) components, the slug → renderer registry, and the design tokens |
-| [`cherry-docs`](apps/cherry-docs) | app | Astro/Starlight documentation site with the embedded SDUI playground; dog-food consumer of tenant zero |
+| [`cherry-sdk-js`](libs/cherry-sdk-js) | pkg | Framework-agnostic TypeScript HTTP client returning materialized A2UI surfaces |
+| [`cherry-sdk-react`](libs/cherry-sdk-react) | pkg | React host for the official `@a2ui/react` renderer, wiring `cherry.reloadView` filter actions |
+| [`cherry-ui`](libs/cherry-ui) | pkg | shadcn (Base UI) implementations of Cherry's 22-component A2UI catalog, plus design tokens |
+| [`cherry-docs`](apps/cherry-docs) | app | Astro/Starlight documentation site with the embedded A2UI playground; dog-food consumer of tenant zero |
 
 ## Getting started
 
@@ -84,11 +84,11 @@ proprietary applications, while the service and engine remain copyleft.
 | Path | License |
 |---|---|
 | `apps/cherry-server`, `libs/cherry-core`, `libs/cherry-render`, `libs/cherry-ai`, `libs/cherry-ui`, `apps/cherry-docs`, and repo tooling | [AGPL-3.0-or-later](LICENSE) |
-| `libs/cherry-sdk`, `libs/cherry-sdui`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react` | [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE) |
+| `libs/cherry-a2ui`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react` | [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE) |
 
 The server and engine are AGPL-3.0-or-later: running a modified Cherry as a network
-service obliges you to offer the corresponding source. The client SDK and the open SDUI
-schema are dual-licensed MIT OR Apache-2.0 (choose either), so you can ship them inside a
+service obliges you to offer the corresponding source. The client SDK and the A2UI contract
+crate are dual-licensed MIT OR Apache-2.0 (choose either), so you can ship them inside a
 closed-source host. The permissive packages depend only on permissively licensed code,
 never on the AGPL crates.
 

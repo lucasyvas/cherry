@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! `cherry-sdui catalogue validate <path>`: validate a catalogue document
-//! against the catalogue contract.
+//! `cherry-a2ui catalog validate <path>`: validate an A2UI catalog document
+//! and Cherry's extension metadata.
 
-use cherry_sdui::Catalogue;
+use cherry_a2ui::Catalog;
 use clap::{Parser, Subcommand};
 use std::path::Path;
 use std::process::ExitCode;
 
-/// The SDUI schema tool.
+/// The Cherry A2UI tool.
 #[derive(Debug, Parser)]
-#[command(name = "cherry-sdui", version, about)]
+#[command(name = "cherry-a2ui", version, about)]
 struct Cli {
     /// The command to run.
     #[command(subcommand)]
@@ -21,17 +21,17 @@ struct Cli {
 /// Top-level commands.
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Catalogue commands.
+    /// Catalog commands.
     #[command(subcommand)]
-    Catalogue(CatalogueCommand),
+    Catalog(CatalogCommand),
 }
 
-/// Catalogue commands.
+/// Catalog commands.
 #[derive(Debug, Subcommand)]
-enum CatalogueCommand {
-    /// Fail when a catalogue document violates the catalogue contract.
+enum CatalogCommand {
+    /// Fail when a document violates the A2UI v1.0 catalog contract.
     Validate {
-        /// Path to the catalogue JSON.
+        /// Path to the catalog JSON.
         path: std::path::PathBuf,
     },
 }
@@ -46,11 +46,10 @@ async fn main() -> ExitCode {
         .init();
 
     match Cli::parse().command {
-        Command::Catalogue(CatalogueCommand::Validate { path }) => validate(&path).await,
+        Command::Catalog(CatalogCommand::Validate { path }) => validate(&path).await,
     }
 }
 
-/// Validate a catalogue file, logging the precise detail on failure.
 async fn validate(path: &Path) -> ExitCode {
     let raw = match tokio::fs::read_to_string(path).await {
         Ok(raw) => raw,
@@ -70,7 +69,7 @@ async fn validate(path: &Path) -> ExitCode {
         }
     };
 
-    match Catalogue::parse(&value) {
+    match Catalog::parse(&value) {
         Ok(_) => {
             tracing::info!("{} is valid", path.display());
             ExitCode::SUCCESS

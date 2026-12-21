@@ -16,7 +16,7 @@ openapi = ["dep:utoipa"]
 
 [dependencies]
 cherry-ai.workspace = true
-cherry-sdui.workspace = true
+cherry-a2ui.workspace = true
 regex.workspace = true
 secrecy.workspace = true
 serde.workspace = true

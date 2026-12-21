@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::OrgId;
 use crate::apps::{AppId, AppsService};
-use crate::components::{ComponentsId, ComponentsVersionId};
+use crate::components::ComponentsVersionId;
 use crate::databases::{DatabasesService, Name};
 use crate::db::{OrgTx, Tx};
 use crate::pagination::{Page, Pagination};
@@ -130,18 +130,8 @@ impl ViewsService {
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
         org_id: OrgId,
-        view_id: ViewId,
-        components_id: ComponentsId,
-        components_version_id: ComponentsVersionId,
-        query: &str,
+        layout: ViewLayout,
     ) -> Result<ViewLayout, ViewsError> {
-        let layout = ViewLayout::new(
-            view_id,
-            components_id,
-            components_version_id,
-            query.to_owned(),
-        );
-
         let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
 
         let layout = self

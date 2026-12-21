@@ -236,6 +236,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cherry-a2ui"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "jsonschema",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "utoipa",
+]
+
+[[package]]
 name = "cherry-ai"
 version = "0.1.0"
 dependencies = [
@@ -254,8 +269,8 @@ name = "cherry-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "cherry-a2ui",
  "cherry-render",
- "cherry-sdui",
  "clap",
  "config",
  "sea-query",
@@ -279,8 +294,8 @@ dependencies = [
 name = "cherry-render"
 version = "0.1.0"
 dependencies = [
+ "cherry-a2ui",
  "cherry-ai",
- "cherry-sdui",
  "regex",
  "secrecy",
  "serde",
@@ -290,33 +305,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "utoipa",
-]
-
-[[package]]
-name = "cherry-sdk"
-version = "0.1.0"
-dependencies = [
- "cherry-sdui",
- "serde",
- "serde_json",
- "thiserror",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "cherry-sdui"
-version = "0.1.0"
-dependencies = [
- "clap",
- "jsonschema",
- "serde",
- "serde_json",
- "strum",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-subscriber",
  "utoipa",
 ]
 

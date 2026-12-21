@@ -5,8 +5,8 @@
 //! cherry-core's own services (no inline SQL). Every value is supplied by the
 //! invoking task; cherry-core bakes in none.
 
+use cherry_a2ui::Catalog;
 use cherry_render::AiConfig;
-use cherry_sdui::Catalogue;
 use secrecy::ExposeSecret;
 use sqlx::PgPool;
 use std::error::Error as StdError;
@@ -105,8 +105,7 @@ async fn seed_catalogue(
         })?;
 
     let value: serde_json::Value = serde_json::from_str(&raw)?;
-    let parsed = Catalogue::parse(&value).map_err(|err| Error::Catalogue(err.detail()))?;
-    let canonical = serde_json::to_value(&parsed)?;
+    let parsed = Catalog::parse(&value).map_err(|err| Error::Catalogue(err.detail()))?;
 
     if let Some(components) = v1
         .components
@@ -114,16 +113,22 @@ async fn seed_catalogue(
         .await
         .map_err(unexpected_error)?
     {
+        let pinned = parsed
+            .with_catalog_id(cherry_a2ui::catalog_id_for(&components.id.to_string()))
+            .map_err(|err| Error::Catalogue(err.detail()))?;
+
         if let Some(latest) = v1
             .components
             .latest_version(None, org_id, components.id)
             .await
             .map_err(unexpected_error)?
-            && latest.catalogue == parsed
+            && latest.catalogue == pinned
         {
             tracing::info!("catalogue unchanged (version {})", latest.version);
             return Ok(components.id);
         }
+
+        let canonical = serde_json::to_value(&pinned)?;
 
         let version = v1
             .components
@@ -135,6 +140,12 @@ async fn seed_catalogue(
 
         return Ok(components.id);
     }
+
+    let pinned = parsed
+        .with_catalog_id(cherry_a2ui::catalog_id_for(&spec.components_id.to_string()))
+        .map_err(|err| Error::Catalogue(err.detail()))?;
+
+    let canonical = serde_json::to_value(&pinned)?;
 
     let version = v1
         .components

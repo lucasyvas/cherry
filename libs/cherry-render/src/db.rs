@@ -7,7 +7,7 @@
 //! the caller-supplied component tools into a
 //! [`Toolset`](crate::toolset::Toolset).
 
-use cherry_sdui::ParamDefinition;
+use cherry_a2ui::ParamDefinition;
 use secrecy::{ExposeSecret, SecretString};
 use sqlx::any::{AnyPoolOptions, AnyRow};
 use sqlx::{AnyPool, Column, Row};
@@ -20,7 +20,7 @@ use crate::params::{self, Params};
 use crate::result::Result;
 use crate::schema::{Column as DbColumn, DbSchema, ForeignKey, Table};
 
-/// Text column types whose value may carry the layout JSON.
+/// Text column types whose value may carry the query result JSON.
 const JSON_TEXT_TYPES: [&str; 3] = ["TEXT", "JSON", "JSONB"];
 
 /// Connect to the database. The URL scheme selects the backend; the wrapped
@@ -106,10 +106,10 @@ pub(crate) async fn introspect(
     serde_json::to_string(&DbSchema::new(tables)).map_err(|err| err.to_string())
 }
 
-/// Run a read-only query and return the layout JSON payload, binding any
+/// Run a read-only query and return its JSON data payload, binding any
 /// `{{name}}` query parameters. Shared by the model's `query_db` tool and
 /// [`crate::materialize`].
-pub(crate) async fn fetch_layout(
+pub(crate) async fn fetch_data(
     pool: &AnyPool,
     sql: &str,
     dialect: Dialect,
@@ -133,8 +133,8 @@ pub(crate) async fn fetch_layout(
 
     tx.rollback().await.map_err(|err| err.to_string())?;
 
-    layout_json(&rows).ok_or_else(|| {
-        "query must return exactly one row with one JSON text column containing the layout \
+    data_json(&rows).ok_or_else(|| {
+        "query must return exactly one row with one JSON text column containing the data \
          (e.g. CAST(json_build_object(...) AS TEXT))"
             .to_string()
     })
@@ -162,8 +162,8 @@ fn validate_select(sql: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// Extract the layout JSON from a single-row, single-JSON-text-column result.
-fn layout_json(rows: &[AnyRow]) -> Option<String> {
+/// Extract the data JSON from a single-row, single-JSON-text-column result.
+fn data_json(rows: &[AnyRow]) -> Option<String> {
     if rows.len() != 1 {
         return None;
     }

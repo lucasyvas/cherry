@@ -4,21 +4,21 @@
  */
 
 /**
- * The SDUI registry: maps the bound catalogue's component slugs to shadcn
- * (Base UI) renderers. Behavior lives here — a node only carries `type`,
- * `props`, `bind`, and `children`, so component authors write a normal React
- * component and never see a store key.
- *
- * The registry is typed against `catalogue.json`, so a seeded slug without a
- * renderer (or a renderer without a slug) fails `tsc`.
+ * Cherry's A2UI v1.0 React catalog: the 22 renderable components of
+ * `catalogue.json`, implemented with shadcn (Base UI) primitives and the
+ * official `@a2ui/react` component factory. A2UI owns binding, lists, actions,
+ * and state; these implementations are ordinary presentational React
+ * components.
  */
 
-import { useState } from 'react';
+import { Fragment, type ReactNode } from 'react';
+import { z } from 'zod';
 import type { VariantProps } from 'class-variance-authority';
-import type { Bound, ComponentsRenderer, PlanValue, Scalar } from 'cherry-sdk-react';
-import { scalar } from 'cherry-sdk-react';
-import catalogue from '../catalogue.json';
+import { createComponentImplementation, type ReactCatalogComponent } from '@a2ui/react';
+import { Catalog } from '@a2ui/web_core';
+import { CommonSchemas } from '@a2ui/web_core/v1_0';
 import { Button, buttonVariants } from './components/ui/button';
+
 import {
   Card,
   CardAction,
@@ -28,8 +28,10 @@ import {
   CardHeader,
   CardTitle,
 } from './components/ui/card';
+
 import { Input } from './components/ui/input';
 import { Label } from './components/ui/label';
+
 import {
   Table,
   TableBody,
@@ -40,167 +42,420 @@ import {
   TableHeader,
   TableRow,
 } from './components/ui/table';
-import { useViewReload } from './view';
 
-/** The catalogue's component slugs, derived from the seeded document. */
-type CatalogueSlug = keyof typeof catalogue.components;
+type ButtonVariant = NonNullable<VariantProps<typeof buttonVariants>['variant']>;
+type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>['size']>;
 
-/** The `button` variant/size unions, derived from its cva definition. */
-type ButtonVariant = VariantProps<typeof buttonVariants>['variant'];
-type ButtonSize = VariantProps<typeof buttonVariants>['size'];
+type BuildChild = (id: string, basePath?: string) => ReactNode;
 
-/** The value for a prop: a bound store value when present, else its scalar. */
-function propValue(
-  props: Record<string, PlanValue>,
-  bound: Bound,
-  name: string,
-): Scalar | undefined {
-  const entry = bound[name];
+const BUTTON_VARIANTS = [
+  'default',
+  'outline',
+  'ghost',
+  'destructive',
+  'secondary',
+  'link',
+] as const satisfies readonly ButtonVariant[];
 
-  if (entry !== undefined) {
-    // Store state is scalar by schema; the binder only resolves scalars.
-    return entry.value as Scalar;
+const BUTTON_SIZES = [
+  'default',
+  'xs',
+  'sm',
+  'lg',
+  'icon',
+  'icon-xs',
+  'icon-sm',
+  'icon-lg',
+] as const satisfies readonly ButtonSize[];
+
+const DynamicString = CommonSchemas.DynamicString;
+const DynamicNumber = CommonSchemas.DynamicNumber;
+const Children = CommonSchemas.ChildList.optional();
+const Action = CommonSchemas.Action;
+
+/** A child token normalized to its id and optional template data path. */
+interface ChildRef {
+  id: string;
+  basePath?: string;
+}
+
+/** Normalize one A2UI resolved child token, or `null` if it is not a child. */
+function childRef(child: unknown): ChildRef | null {
+  if (typeof child === 'string') {
+    return { id: child };
   }
 
-  return scalar(props[name]);
-}
+  if (child === null || typeof child !== 'object' || !('id' in child)) {
+    return null;
+  }
 
-/** A string prop's value, or `''`. */
-function stringProp(props: Record<string, PlanValue>, bound: Bound, name: string): string {
-  const primitive = propValue(props, bound, name);
-  return primitive === undefined ? '' : String(primitive);
-}
+  const ref = child as { id: unknown; basePath?: unknown };
 
-/** A number prop's value, or `fallback`. */
-function numberProp(
-  props: Record<string, PlanValue>,
-  bound: Bound,
-  name: string,
-  fallback: number,
-): number {
-  const primitive = propValue(props, bound, name);
-  return typeof primitive === 'number' ? primitive : fallback;
-}
+  if (typeof ref.id !== 'string') {
+    return null;
+  }
 
-/** A text input, bound to a store key when `value` is bound. */
-const InputRenderer: ComponentsRenderer = ({ props, bound }) => {
-  const entry = bound['value'];
-  const value = entry !== undefined ? entry.value : scalar(props['value']);
-
-  return (
-    <Input
-      placeholder={stringProp(props, bound, 'placeholder')}
-      value={value === undefined || value === null ? '' : String(value)}
-      onChange={(event) => entry?.set(event.target.value)}
-    />
-  );
-};
-
-/** A filter bar: submit reloads the saved view with the named query parameter. */
-const FilterRenderer: ComponentsRenderer = ({ props, bound }) => {
-  const { viewId, reload } = useViewReload();
-  const [value, setValue] = useState('');
-  const param = stringProp(props, bound, 'param');
-
-  const submit = () => {
-    if (viewId !== null && param !== '') {
-      reload({ [param]: value });
-    }
+  return {
+    id: ref.id,
+    basePath: typeof ref.basePath === 'string' ? ref.basePath : undefined,
   };
+}
 
-  return (
+/**
+ * Render an A2UI child list (static or template-expanded). A2UI resolves child
+ * properties to tokens: component ids, or `{ id, basePath }` references for
+ * template instances whose data scope differs from the parent.
+ */
+function renderChildren(children: unknown, buildChild: BuildChild): ReactNode {
+  if (!Array.isArray(children)) {
+    return null;
+  }
+
+  return children.map((child, index) => {
+    const ref = childRef(child);
+
+    if (ref === null) {
+      return null;
+    }
+
+    return (
+      <Fragment key={index}>{buildChild(ref.id, ref.basePath)}</Fragment>
+    );
+  });
+}
+
+const Screen = createComponentImplementation(
+  {
+    name: 'screen',
+    allowedParents: ['Surface'],
+    schema: z.object({
+      title: DynamicString.optional(),
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <div className="flex flex-col gap-6">
+      {props.title !== undefined && props.title !== '' && (
+        <h1 className="text-2xl font-semibold tracking-tight">{props.title}</h1>
+      )}
+      {renderChildren(props.children, buildChild)}
+    </div>
+  ),
+);
+
+const Text = createComponentImplementation(
+  {
+    name: 'text',
+    schema: z.object({
+      text: DynamicString,
+    }),
+  },
+  ({ props }) => <p className="text-sm text-muted-foreground">{props.text}</p>,
+);
+
+const Grid = createComponentImplementation(
+  {
+    name: 'grid',
+    schema: z.object({
+      columns: DynamicNumber.optional(),
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <div
+      className="grid gap-4"
+      style={{
+        gridTemplateColumns: `repeat(${typeof props.columns === 'number' ? props.columns : 2}, minmax(0, 1fr))`,
+      }}
+    >
+      {renderChildren(props.children, buildChild)}
+    </div>
+  ),
+);
+
+const Filter = createComponentImplementation(
+  {
+    name: 'filter',
+    schema: z.object({
+      param: z.string(),
+      label: DynamicString,
+      placeholder: DynamicString.optional(),
+      value: DynamicString.optional(),
+      action: Action.optional(),
+    }),
+  },
+  ({ props }) => (
     <form
       className="flex items-center gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        void props.action?.();
       }}
     >
       <Input
         className="max-w-xs"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        placeholder={stringProp(props, bound, 'placeholder')}
+        value={props.value ?? ''}
+        onChange={(event) => props.setValue?.(event.target.value)}
+        placeholder={props.placeholder ?? ''}
       />
       <Button type="submit" variant="secondary">
-        {stringProp(props, bound, 'label')}
+        {props.label}
       </Button>
     </form>
-  );
-};
-
-/** The catalogue slugs, in the same shape the binder consumes. */
-export const registry: Record<CatalogueSlug, ComponentsRenderer> &
-  Record<string, ComponentsRenderer> = {
-  screen: ({ props, bound, children }) => {
-    const title = stringProp(props, bound, 'title');
-
-    return (
-      <div className="flex flex-col gap-6">
-        {title !== '' && <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>}
-        {children}
-      </div>
-    );
-  },
-
-  text: ({ props, bound }) => (
-    <p className="text-sm text-muted-foreground">{stringProp(props, bound, 'text')}</p>
   ),
+);
 
-  grid: ({ props, bound, children }) => (
-    <div
-      className="grid gap-4"
-      style={{ gridTemplateColumns: `repeat(${numberProp(props, bound, 'columns', 2)}, minmax(0, 1fr))` }}
-    >
-      {children}
-    </div>
+const ButtonComponent = createComponentImplementation(
+  {
+    name: 'button',
+    schema: z.object({
+      label: DynamicString,
+      variant: z.enum(BUTTON_VARIANTS).optional(),
+      size: z.enum(BUTTON_SIZES).optional(),
+    }),
+  },
+  ({ props }) => (
+    <Button variant={props.variant} size={props.size}>
+      {props.label}
+    </Button>
   ),
+);
 
-  filter: FilterRenderer,
-
-  button: ({ props, bound }) => {
-    const variant = stringProp(props, bound, 'variant');
-    const size = stringProp(props, bound, 'size');
-
-    return (
-      <Button
-        variant={variant === '' ? undefined : (variant as ButtonVariant)}
-        size={size === '' ? undefined : (size as ButtonSize)}
-      >
-        {stringProp(props, bound, 'label')}
-      </Button>
-    );
+const InputComponent = createComponentImplementation(
+  {
+    name: 'input',
+    schema: z.object({
+      placeholder: DynamicString.optional(),
+      value: DynamicString.optional(),
+    }),
   },
+  ({ props }) => (
+    <Input
+      placeholder={props.placeholder ?? ''}
+      value={props.value ?? ''}
+      onChange={(event) => props.setValue?.(event.target.value)}
+    />
+  ),
+);
 
-  input: InputRenderer,
-  label: ({ props, bound }) => <Label>{stringProp(props, bound, 'text')}</Label>,
-
-  card: ({ props, bound, children }) => {
-    const size = stringProp(props, bound, 'size');
-
-    return <Card size={size === 'sm' ? 'sm' : 'default'}>{children}</Card>;
+const LabelComponent = createComponentImplementation(
+  {
+    name: 'label',
+    schema: z.object({
+      text: DynamicString,
+    }),
   },
-  card_header: ({ children }) => <CardHeader>{children}</CardHeader>,
-  card_title: ({ props, bound, children }) => {
-    const text = stringProp(props, bound, 'text');
+  ({ props }) => <Label>{props.text}</Label>,
+);
 
-    return <CardTitle>{text !== '' ? text : children}</CardTitle>;
+const CardComponent = createComponentImplementation(
+  {
+    name: 'card',
+    schema: z.object({
+      size: z.enum(['default', 'sm']).optional(),
+      children: Children,
+    }),
   },
-  card_description: ({ props, bound, children }) => {
-    const text = stringProp(props, bound, 'text');
+  ({ props, buildChild }) => (
+    <Card size={props.size === 'sm' ? 'sm' : 'default'}>
+      {renderChildren(props.children, buildChild)}
+    </Card>
+  ),
+);
 
-    return <CardDescription>{text !== '' ? text : children}</CardDescription>;
+const CardHeaderComponent = createComponentImplementation(
+  {
+    name: 'card_header',
+    schema: z.object({
+      children: Children,
+    }),
   },
-  card_action: ({ children }) => <CardAction>{children}</CardAction>,
-  card_content: ({ children }) => <CardContent>{children}</CardContent>,
-  card_footer: ({ children }) => <CardFooter>{children}</CardFooter>,
+  ({ props, buildChild }) => <CardHeader>{renderChildren(props.children, buildChild)}</CardHeader>,
+);
 
-  table: ({ children }) => <Table>{children}</Table>,
-  table_header: ({ children }) => <TableHeader>{children}</TableHeader>,
-  table_body: ({ children }) => <TableBody>{children}</TableBody>,
-  table_footer: ({ children }) => <TableFooter>{children}</TableFooter>,
-  table_row: ({ children }) => <TableRow>{children}</TableRow>,
-  table_head: ({ props, bound }) => <TableHead>{stringProp(props, bound, 'text')}</TableHead>,
-  table_cell: ({ props, bound }) => <TableCell>{stringProp(props, bound, 'text')}</TableCell>,
-  table_caption: ({ children }) => <TableCaption>{children}</TableCaption>,
-};
+const CardTitleComponent = createComponentImplementation(
+  {
+    name: 'card_title',
+    schema: z.object({
+      text: DynamicString.optional(),
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <CardTitle>
+      {props.text !== undefined && props.text !== ''
+        ? props.text
+        : renderChildren(props.children, buildChild)}
+    </CardTitle>
+  ),
+);
+
+const CardDescriptionComponent = createComponentImplementation(
+  {
+    name: 'card_description',
+    schema: z.object({
+      text: DynamicString.optional(),
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <CardDescription>
+      {props.text !== undefined && props.text !== ''
+        ? props.text
+        : renderChildren(props.children, buildChild)}
+    </CardDescription>
+  ),
+);
+
+const CardActionComponent = createComponentImplementation(
+  {
+    name: 'card_action',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => <CardAction>{renderChildren(props.children, buildChild)}</CardAction>,
+);
+
+const CardContentComponent = createComponentImplementation(
+  {
+    name: 'card_content',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <CardContent>{renderChildren(props.children, buildChild)}</CardContent>
+  ),
+);
+
+const CardFooterComponent = createComponentImplementation(
+  {
+    name: 'card_footer',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => <CardFooter>{renderChildren(props.children, buildChild)}</CardFooter>,
+);
+
+const TableComponent = createComponentImplementation(
+  {
+    name: 'table',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => <Table>{renderChildren(props.children, buildChild)}</Table>,
+);
+
+const TableHeaderComponent = createComponentImplementation(
+  {
+    name: 'table_header',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <TableHeader>{renderChildren(props.children, buildChild)}</TableHeader>
+  ),
+);
+
+const TableBodyComponent = createComponentImplementation(
+  {
+    name: 'table_body',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => <TableBody>{renderChildren(props.children, buildChild)}</TableBody>,
+);
+
+const TableFooterComponent = createComponentImplementation(
+  {
+    name: 'table_footer',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <TableFooter>{renderChildren(props.children, buildChild)}</TableFooter>
+  ),
+);
+
+const TableRowComponent = createComponentImplementation(
+  {
+    name: 'table_row',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => <TableRow>{renderChildren(props.children, buildChild)}</TableRow>,
+);
+
+const TableHeadComponent = createComponentImplementation(
+  {
+    name: 'table_head',
+    schema: z.object({
+      text: DynamicString,
+    }),
+  },
+  ({ props }) => <TableHead>{props.text}</TableHead>,
+);
+
+const TableCellComponent = createComponentImplementation(
+  {
+    name: 'table_cell',
+    schema: z.object({
+      text: DynamicString,
+    }),
+  },
+  ({ props }) => <TableCell>{props.text}</TableCell>,
+);
+
+const TableCaptionComponent = createComponentImplementation(
+  {
+    name: 'table_caption',
+    schema: z.object({
+      children: Children,
+    }),
+  },
+  ({ props, buildChild }) => (
+    <TableCaption>{renderChildren(props.children, buildChild)}</TableCaption>
+  ),
+);
+
+/** Every component implementation in Cherry's A2UI catalog. */
+export const cherryComponents: ReactCatalogComponent[] = [
+  Screen,
+  Text,
+  Grid,
+  Filter,
+  ButtonComponent,
+  InputComponent,
+  LabelComponent,
+  CardComponent,
+  CardHeaderComponent,
+  CardTitleComponent,
+  CardDescriptionComponent,
+  CardActionComponent,
+  CardContentComponent,
+  CardFooterComponent,
+  TableComponent,
+  TableHeaderComponent,
+  TableBodyComponent,
+  TableFooterComponent,
+  TableRowComponent,
+  TableHeadComponent,
+  TableCellComponent,
+  TableCaptionComponent,
+];
+
+/**
+ * Build the Cherry A2UI v1.0 catalog for a surface's pinned catalog id. The
+ * server pins each seeded catalog to `urn:cherry:catalog:<components-id>`,
+ * which the materialized surface carries as `catalogId`.
+ */
+export function createCherryCatalog(catalogId: string): Catalog<ReactCatalogComponent> {
+  return new Catalog<ReactCatalogComponent>(catalogId, '1.0', cherryComponents);
+}

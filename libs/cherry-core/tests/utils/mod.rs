@@ -30,6 +30,6 @@ mod models;
 mod session;
 mod views;
 
-pub use fixtures::{ViewFixture, catalogue_document};
+pub use fixtures::{ViewFixture, catalogue_document, surface_layout};
 pub use harness::Harness;
 pub use session::Session;

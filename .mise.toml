@@ -8,7 +8,6 @@ rust = "stable"
 "cargo:cargo-bloat" = "latest"
 "cargo:cargo-nextest" = "latest"
 "cargo:cargo-llvm-cov" = "latest"
-"cargo:wasm-pack" = "latest"
 node = "latest"
 pnpm = "latest"
 "npm:@devcontainers/cli" = "latest"
@@ -215,9 +214,9 @@ mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :t
 exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 84 --fail-under-functions 86 --fail-under-lines 87"
 '''
 
-[tasks."cherry-sdui:clean"]
-description = "Clean cherry-sdui build artifacts"
-run = "moon run cherry-sdui:clean"
+[tasks."cherry-a2ui:clean"]
+description = "Clean cherry-a2ui build artifacts"
+run = "moon run cherry-a2ui:clean"
 
 [tasks."cherry-ui:clean"]
 description = "Clean cherry-ui build artifacts"
@@ -238,10 +237,6 @@ run = "moon run cherry-core:clean"
 [tasks."cherry-ai:clean"]
 description = "Clean cherry-ai build artifacts"
 run = "moon run cherry-ai:clean"
-
-[tasks."cherry-sdk:clean"]
-description = "Clean cherry-sdk build artifacts"
-run = "moon run cherry-sdk:clean"
 
 [tasks."cherry-sdk-react:clean"]
 description = "Clean cherry-sdk-react build artifacts"

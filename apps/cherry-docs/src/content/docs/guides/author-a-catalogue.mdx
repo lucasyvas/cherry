@@ -1,55 +1,48 @@
 ---
 title: Author a catalogue
-description: Declare the components a model is allowed to emit, as a versioned document.
+description: Declare the A2UI components a model is allowed to emit, as a versioned catalog.
 ---
 
-A catalogue is the allow-list of components your renderer understands — and the type system
-for every layout. If a component, prop, or binding is not declared here, the model cannot use
-it. Read [The SDUI schema](/concepts/sdui-schema/) first for how nodes compose; this guide is
-about writing the document and shipping it.
+A catalogue is the allow-list of components your renderer understands — an **A2UI v1.0
+catalog**. If a component, property, or child relationship is not declared here, the model
+cannot emit it. Read [The A2UI surface](/concepts/a2ui/) first for how surfaces compose; this
+guide is about writing the catalog and shipping it.
 
 ## Write the document
 
+Use the [Cherry catalog](https://github.com/lucasyvas/cherry/blob/main/libs/cherry-ui/catalogue.json)
+as a complete reference. A minimal catalog looks like:
+
 ```json
 {
-  "schemaVersion": "1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/catalog.json",
+  "catalogId": "urn:example:catalog:storefront",
+  "protocolVersion": "1.0",
+  "title": "Storefront Catalog",
+  "instructions": "Surfaces are flat `components` arrays rooted at a `screen`…",
   "components": {
     "screen": {
-      "description": "The root of a layout.",
-      "props": { "title": { "description": "Heading text.", "type": "string" } }
-    },
-    "card": {
-      "description": "A titled container for one block of content.",
-      "props": {
-        "heading": { "description": "The card's heading.", "required": true, "type": "node" }
-      }
-    },
-    "table": {
-      "description": "A data table built from rows.",
-      "props": {
-        "rows": {
-          "description": "The table's rows.",
-          "type": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "fields": {
-                "label": { "description": "Cell label.", "required": true, "type": "string" },
-                "value": { "description": "Cell value.", "type": "number" }
-              }
-            }
-          }
-        }
-      }
-    },
-    "filter": {
-      "description": "Reloads the view with a query parameter.",
-      "props": {
-        "param": { "description": "Parameter name.", "required": true, "type": "string" }
+      "type": "object",
+      "description": "The page root.",
+      "allowedParents": ["Surface"],
+      "properties": {
+        "component": { "const": "screen" },
+        "title": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString" },
+        "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList" }
       },
-      "params": {
-        "search": { "description": "Text to search for.", "type": "string", "default": "" }
-      }
+      "required": ["component"],
+      "additionalProperties": false
+    },
+    "text": {
+      "type": "object",
+      "description": "A paragraph of text.",
+      "properties": {
+        "component": { "const": "text" },
+        "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString" }
+      },
+      "required": ["component", "text"],
+      "additionalProperties": false
     }
   }
 }
@@ -57,34 +50,50 @@ about writing the document and shipping it.
 
 Guidelines:
 
-- **One slug per renderable export.** A small, composable set beats a large one; the model
-  composes primitives. A `card` / `card_header` / `card_title` trio composes better than one
-  do-everything card.
-- **Decide `children` vs `node` props.** Containers take positional `children`; a named
-  singular slot is a `node`-typed prop — see [The SDUI schema](/concepts/sdui-schema/).
-- **Describe and require props.** The model discovers components through their descriptions,
-  so prose is the interface. Mark a prop `required` when a layout makes no sense without it.
-- **Declare view parameters.** If a component introduces a query parameter, expose it under
-  `params` so a `filter` node can select it with its `param` prop.
+- **Root at `screen`.** Every surface has exactly one component with `id: "root"` and it must
+  be a `screen`. Declare `"allowedParents": ["Surface"]` on your root component.
+- **Reuse A2UI common types.** `DynamicString`, `DynamicNumber`, `ChildList`, and `Action`
+  keep bindings, child lists, and actions in the standard shapes the official renderer
+  understands. Use `additionalProperties: false` so typos are rejected.
+- **One component per renderable export.** A small, composable set beats a large one. The
+  shipped catalog builds cards from `card` / `card_header` / `card_title` /
+  `card_description` / `card_action` / `card_content` / `card_footer`, and tables from
+  `table` / `table_header` / `table_body` / `table_footer` / `table_row` / `table_head` /
+  `table_cell` / `table_caption`.
+- **Describe every property.** The model discovers components through their descriptions, so
+  prose is the interface.
+- **Declare query parameters.** A component like `filter` names a SQL `{{param}}` with a
+  plain `param` string; the model must not author `value` or `action` because Cherry supplies
+  the `/ui/<param>` binding and the `cherry.reloadView` action during materialization.
+- **Give each catalog a stable `catalogId`.** Clients build their renderer catalog for the
+  `catalogId` carried on each materialized surface. Cherry's seed pins its shipped catalog to
+  `urn:cherry:catalog:<components-id>`.
 
-## Register and evolve
+## Validate and register
 
-Create the catalogue with its first version:
+The shipped catalog is validated by the A2UI validator CLI:
+
+```sh
+cargo run -p cherry-a2ui --features cli -- catalog validate libs/cherry-ui/catalogue.json
+```
+
+Create a catalogue with its first version:
 
 ```sh
 curl -sS -X POST http://127.0.0.1:3000/v1/components \
   -H "X-Organization-Id: $ORG" \
   -H 'content-type: application/json' \
-  -d '{"name": "storefront", "catalogue": { "schemaVersion": "1", "components": { "screen": { "description": "The root of a layout." } } }}'
+  -d @catalog.json
 ```
 
-Append a new version as your design system evolves:
+The request body is `{ "name": "storefront", "catalogue": <catalog> }`. Append a new version
+as your design system evolves:
 
 ```sh
 curl -sS -X POST http://127.0.0.1:3000/v1/components/$COMPONENTS_ID/versions \
   -H "X-Organization-Id: $ORG" \
   -H 'content-type: application/json' \
-  -d '{ "catalogue": { "schemaVersion": "1", "components": { "screen": { "description": "The root of a layout." }, "text": { "description": "A paragraph.", "props": { "text": { "required": true, "type": "string" } } } } } }'
+  -d '{ "catalogue": { "protocolVersion": "1.0", "catalogId": "…", "components": { … } } }'
 ```
 
 :::note

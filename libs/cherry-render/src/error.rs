@@ -14,13 +14,19 @@ pub enum Error {
     /// A tool implementation returned an error.
     #[error("tool error: {0}")]
     Tool(String),
-    /// The model's response did not satisfy the app's components catalogue
-    /// (the underlying SDUI error is carried as the source, not interpolated).
-    #[error("the tree did not satisfy the components catalogue")]
-    Sdui(#[from] cherry_sdui::Error),
+    /// The generated view query could not be executed or returned invalid data.
+    #[error("the view query is invalid: {0}")]
+    Query(String),
+    /// The model's response did not satisfy the app's A2UI catalog (the
+    /// underlying error is carried as the source, not interpolated).
+    #[error("the surface did not satisfy the components catalog")]
+    A2ui(#[from] cherry_a2ui::Error),
     /// JSON (de)serialization failed.
     #[error(transparent)]
     Serde(#[from] serde_json::Error),
+    /// The model finished without returning any text.
+    #[error("the model returned an empty response")]
+    EmptyResponse,
     /// A layout filtered by a query parameter the catalogue does not declare.
     #[error("the layout filters by an undeclared query parameter")]
     UnknownParam {
@@ -40,6 +46,12 @@ pub enum Error {
     UnusedParam {
         /// The unreferenced parameter name.
         param: String,
+    },
+    /// A generated data binding does not resolve in the query result.
+    #[error("the layout binds to missing query data: {detail}")]
+    InvalidBinding {
+        /// The missing paths and available keys.
+        detail: String,
     },
 }
 
@@ -86,15 +98,16 @@ mod tests {
     }
 
     #[test]
-    fn sdui_failures_convert_and_display() {
-        let error = Error::from(cherry_sdui::Error::UnknownComponents {
-            components: "ghost".into(),
+    fn a2ui_failures_convert_and_display() {
+        let error = Error::from(cherry_a2ui::Error::UnsupportedProtocol {
+            found: "0.8".into(),
         });
 
-        assert!(matches!(error, Error::Sdui(_)));
+        assert!(matches!(error, Error::A2ui(_)));
+
         assert_eq!(
             error.to_string(),
-            "the tree did not satisfy the components catalogue"
+            "the surface did not satisfy the components catalog"
         );
     }
 }
