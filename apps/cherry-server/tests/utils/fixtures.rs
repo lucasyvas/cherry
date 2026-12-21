@@ -3,15 +3,32 @@
 
 //! Request-body fixtures shared by the e2e tests.
 
-use cherry_core::ComponentsId;
+use cherry_core::{ComponentsId, SurfaceLayout};
 use serde_json::{Value, json};
 
-/// A minimal valid catalogue: one component with no props.
+/// A minimal valid A2UI catalog: a single root `screen` component.
 pub fn catalogue_document() -> Value {
     json!({
-        "schemaVersion": "1",
-        "components": { "box": { "description": "test box" } }
+        "protocolVersion": "1.0",
+        "catalogId": "urn:cherry:catalog:test",
+        "components": {
+            "screen": {
+                "type": "object",
+                "allowedParents": ["Surface"],
+                "properties": { "component": { "const": "screen" } },
+                "required": ["component"],
+                "additionalProperties": false
+            }
+        }
     })
+}
+
+/// A minimal valid A2UI surface: a root screen with no children.
+pub fn surface_layout() -> SurfaceLayout {
+    serde_json::from_value(json!({
+        "components": [{ "id": "root", "component": "screen" }]
+    }))
+    .unwrap()
 }
 
 /// A catalogue create body.

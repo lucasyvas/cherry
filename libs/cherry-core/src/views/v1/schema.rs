@@ -9,6 +9,8 @@
 use sea_query::Iden;
 use time::OffsetDateTime;
 
+use cherry_a2ui::SurfaceLayout;
+
 use crate::OrgId;
 use crate::apps::AppId;
 use crate::components::{ComponentsId, ComponentsVersionId};
@@ -119,6 +121,8 @@ pub struct ViewLayout {
     pub components_version_id: ComponentsVersionId,
     /// The winning read-only query.
     pub query: String,
+    /// The validated A2UI surface layout (component graph and static defaults).
+    pub layout: sqlx::types::Json<SurfaceLayout>,
     /// Row creation time.
     pub created_at: OffsetDateTime,
     /// Row last-update time.
@@ -135,28 +139,31 @@ pub(crate) enum ViewLayouts {
     ComponentsId,
     ComponentsVersionId,
     Query,
+    Layout,
     CreatedAt,
     UpdatedAt,
 }
 
 /// The `view_layouts` read columns, in row order.
-pub(crate) const VIEW_LAYOUTS_COLUMNS: [ViewLayouts; 8] = [
+pub(crate) const VIEW_LAYOUTS_COLUMNS: [ViewLayouts; 9] = [
     ViewLayouts::OrgId,
     ViewLayouts::Id,
     ViewLayouts::ViewId,
     ViewLayouts::ComponentsId,
     ViewLayouts::ComponentsVersionId,
     ViewLayouts::Query,
+    ViewLayouts::Layout,
     ViewLayouts::CreatedAt,
     ViewLayouts::UpdatedAt,
 ];
 
 /// The `view_layouts` insert columns (`created_at` defaults).
-pub(crate) const VIEW_LAYOUTS_INSERT_COLUMNS: [ViewLayouts; 6] = [
+pub(crate) const VIEW_LAYOUTS_INSERT_COLUMNS: [ViewLayouts; 7] = [
     ViewLayouts::OrgId,
     ViewLayouts::Id,
     ViewLayouts::ViewId,
     ViewLayouts::ComponentsId,
     ViewLayouts::ComponentsVersionId,
     ViewLayouts::Query,
+    ViewLayouts::Layout,
 ];

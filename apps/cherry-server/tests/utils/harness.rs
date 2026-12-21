@@ -10,6 +10,7 @@ use cherry_core::db::default_org_id;
 
 use cherry_core::{
     ComponentsId, OrgId, ServicesArgs, V1Services, Version, ViewId, create_services,
+    views::ViewLayout,
 };
 
 use cherry_render::AiConfig;
@@ -22,6 +23,7 @@ use std::ops::Deref;
 use uuid::Uuid;
 
 use super::client::Client;
+use super::fixtures::surface_layout;
 use super::purge;
 
 /// A live app-role pool, the composed state, and the orgs it has minted.
@@ -112,9 +114,10 @@ impl Harness {
         }
     }
 
-    /// Seed a stored layout for `view_id`, pinning `query` to the catalogue's
-    /// latest version. Stored layouts are normally written by the background
-    /// render; seeding one lets the read path materialize without a provider.
+    /// Seed a stored A2UI layout for `view_id`, pinning `query` and a minimal
+    /// root `screen` surface to the catalogue's latest version. Stored layouts
+    /// are normally written by the background render; seeding one lets the
+    /// read path materialize without a provider.
     pub async fn seed_layout(
         &self,
         org: OrgId,
@@ -131,7 +134,17 @@ impl Harness {
 
         self.services
             .views
-            .upsert_layout(None, org, view_id, components_id, version.id, query)
+            .upsert_layout(
+                None,
+                org,
+                ViewLayout::new(
+                    view_id,
+                    components_id,
+                    version.id,
+                    query.to_owned(),
+                    surface_layout(),
+                ),
+            )
             .await?;
 
         Ok(())

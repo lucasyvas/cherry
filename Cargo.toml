@@ -5,11 +5,10 @@
 resolver = "3"
 members = [
     "apps/cherry-server",
+    "libs/cherry-a2ui",
     "libs/cherry-ai",
     "libs/cherry-core",
     "libs/cherry-render",
-    "libs/cherry-sdk",
-    "libs/cherry-sdui",
 ]
 
 [workspace.package]
@@ -18,16 +17,16 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
+cherry-a2ui = { path = "libs/cherry-a2ui" }
 cherry-ai = { path = "libs/cherry-ai" }
 cherry-core = { path = "libs/cherry-core" }
 cherry-render = { path = "libs/cherry-render" }
-cherry-sdui = { path = "libs/cherry-sdui" }
 anyhow = "1"
 axum = "0.8"
 base64 = "0.23"
 clap = { version = "4", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 config = "0.15"
-jsonschema = { version = "0.60", default-features = false }
+jsonschema = { version = "0.67", default-features = false }
 regex = "1"
 reqwest = { version = "0.13", default-features = false }
 schemars = { version = "1", features = ["derive"] }
@@ -49,7 +48,6 @@ url = "2"
 utoipa = { version = "6", features = ["time"] }
 utoipa-scalar = { version = "0.4", features = ["axum"] }
 uuid = "1"
-wasm-bindgen = "0.2"
 zeroize = { version = "1", features = ["alloc"] }
 
 [workspace.lints.rust]

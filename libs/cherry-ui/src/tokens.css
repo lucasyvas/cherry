@@ -9,7 +9,7 @@
  * `cherry-docs`); import `cherry-ui/styles.css` for the full standalone stack.
  *
  * Dark mode keys off Starlight's `[data-theme='dark']` as well as the
- * conventional `.dark` class, so the SDUI components follow the host's theme.
+ * conventional `.dark` class, so the catalog components follow the host's theme.
  */
 
 @custom-variant dark (&:is([data-theme='dark'] *, .dark *));

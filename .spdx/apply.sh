@@ -25,22 +25,27 @@ policy="$repo/.spdx/permissive-paths"
 
 is_permissive() {
   local candidate="$1"
+
   case "$candidate" in
   "$repo"/*) candidate="${candidate#"$repo"/}" ;;
   esac
+
   local prefix
+
   while IFS= read -r prefix; do
     [ -n "$prefix" ] || continue
     case "$candidate" in
     "$prefix"*) return 0 ;;
     esac
   done < <(grep -vE '^[[:space:]]*(#|$)' "$policy" 2>/dev/null || true)
+
   return 1
 }
 
 logical_override="${SPDX_FILE:-}"
 permissive_files=()
 agpl_files=()
+
 for file in "$@"; do
   if is_permissive "${logical_override:-$file}"; then
     permissive_files+=("$file")
@@ -49,20 +54,25 @@ for file in "$@"; do
   fi
 done
 
-# Source extensions addlicense can comment (kept in sync with the `lefthook`
-# `spdx` glob). Used to decide which files are asserted in check mode.
+# Source extensions addlicense can comment (kept in sync with the
+# `gate:precommit` task in `.mise.toml`). Used to decide which files are
+# asserted in check mode.
 comment_exts=" rs ts tsx js jsx mjs cjs css sql toml yml yaml sh bash html "
 
 has_comment_syntax() {
   local base ext
+
   base="${1##*/}"
+
   case "$base" in
   *.*) ext="${base##*.}" ;;
   *) return 1 ;;
   esac
+
   case "$comment_exts" in
   *" $ext "*) return 0 ;;
   esac
+
   return 1
 }
 
@@ -73,13 +83,18 @@ has_comment_syntax() {
 # extension guard keeps them out.
 assert_license() {
   local expected="$1"
+
   shift
+
   local file
+
   for file in "$@"; do
     case "$file" in
     *pnpm-lock.yaml) continue ;;
     esac
+
     has_comment_syntax "$file" || continue
+
     if ! grep -q "SPDX-License-Identifier: ${expected}$" "$file"; then
       printf 'wrong or missing SPDX license in %s (expected %s)\n' "$file" "$expected" >&2
       return 1
@@ -90,8 +105,11 @@ assert_license() {
 apply_group() {
   local template="$1"
   local expected="$2"
+
   shift 2
+
   [ "$#" -gt 0 ] || return 0
+
   if [ "$mode" = "check" ]; then
     addlicense -check -f "$template" -c "$holder" -y "$year" \
       -ignore '**/pnpm-lock.yaml' "$@"
@@ -106,6 +124,7 @@ if [ "${#permissive_files[@]}" -gt 0 ]; then
   apply_group "$repo/.spdx/header.permissive.tmpl" "MIT OR Apache-2.0" \
     "${permissive_files[@]}"
 fi
+
 if [ "${#agpl_files[@]}" -gt 0 ]; then
   apply_group "$repo/.spdx/header.tmpl" "AGPL-3.0-or-later" \
     "${agpl_files[@]}"

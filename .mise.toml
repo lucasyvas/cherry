@@ -4,12 +4,10 @@
 [tools]
 "aqua:google/addlicense" = "latest"
 "aqua:moonrepo/moon" = "latest"
-lefthook = "latest"
 rust = "stable"
 "cargo:cargo-bloat" = "latest"
 "cargo:cargo-nextest" = "latest"
 "cargo:cargo-llvm-cov" = "latest"
-"cargo:wasm-pack" = "latest"
 node = "latest"
 pnpm = "latest"
 "npm:@devcontainers/cli" = "latest"
@@ -109,7 +107,7 @@ mise run dev:exec 'export RUSTUP_PERMIT_COPY_RENAME=1 && mise self-update -y && 
 
 [tasks."deps:install"]
 description = "Install workspace application dependencies"
-run = "mise run dev:exec 'lefthook install && pnpm install --frozen-lockfile && cargo fetch'"
+run = "mise run dev:exec 'git config core.hooksPath .githooks && pnpm install --frozen-lockfile && cargo fetch'"
 
 [tasks."deps:update"]
 description = "Update workspace application dependencies"
@@ -216,9 +214,9 @@ mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :t
 exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 84 --fail-under-functions 86 --fail-under-lines 87"
 '''
 
-[tasks."cherry-sdui:clean"]
-description = "Clean cherry-sdui build artifacts"
-run = "moon run cherry-sdui:clean"
+[tasks."cherry-a2ui:clean"]
+description = "Clean cherry-a2ui build artifacts"
+run = "moon run cherry-a2ui:clean"
 
 [tasks."cherry-ui:clean"]
 description = "Clean cherry-ui build artifacts"
@@ -239,10 +237,6 @@ run = "moon run cherry-core:clean"
 [tasks."cherry-ai:clean"]
 description = "Clean cherry-ai build artifacts"
 run = "moon run cherry-ai:clean"
-
-[tasks."cherry-sdk:clean"]
-description = "Clean cherry-sdk build artifacts"
-run = "moon run cherry-sdk:clean"
 
 [tasks."cherry-sdk-react:clean"]
 description = "Clean cherry-sdk-react build artifacts"
@@ -265,7 +259,7 @@ description = "Remove all gitignored build output (keeps .env)"
 run = "git clean -Xdf -e '!.env'"
 
 [tasks."license:stamp"]
-description = "Write the SPDX header into the given files (used by the pre-commit hook)"
+description = "Write the SPDX header into the given files (used by Zed and manual runs)"
 usage = 'arg "[files]" var=#true'
 run = '''
 #!/usr/bin/env bash
@@ -290,6 +284,51 @@ run = '''
 set -euo pipefail
 export LICENSE_MODE=check
 git ls-files -z | xargs -0 bash .spdx/apply.sh
+'''
+
+[tasks."gate:precommit"]
+description = "Run the pre-commit gate (used by .githooks/pre-commit)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Keep these extension sets in sync with .spdx/apply.sh: the gate only runs
+# work when matching files are staged.
+spdx_exts=" rs ts tsx js jsx mjs cjs css sql toml yml yaml sh bash html "
+check_exts=" rs toml lock ts tsx js jsx json sql yml yaml sh astro mdx css "
+
+spdx_files=()
+check_files=()
+rust_files=()
+
+while IFS= read -r -d '' file; do
+  base="${file##*/}"
+
+  case "$base" in
+  *.*) ext="${base##*.}" ;;
+  *) continue ;;
+  esac
+
+  case "$spdx_exts" in *" $ext "*) spdx_files+=("$file") ;; esac
+  case "$check_exts" in *" $ext "*) check_files+=("$file") ;; esac
+
+  if [ "$ext" = "rs" ]; then
+    rust_files+=("$file")
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ -n "${spdx_files[*]-}" ]; then
+  LICENSE_MODE=stamp bash .spdx/apply.sh "${spdx_files[@]}"
+  git add -- "${spdx_files[@]}"
+fi
+
+if [ -n "${rust_files[*]-}" ]; then
+  cargo fmt --all -- --check
+fi
+
+if [ -n "${check_files[*]-}" ]; then
+  moon run :precommit --affected --status=staged
+fi
 '''
 
 [tasks."cherry-server:dev"]

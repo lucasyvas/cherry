@@ -4,38 +4,27 @@
  */
 
 /**
- * The render plan, as produced by `cherry-sdk`'s `parseNode`. Every prop value
- * is tagged with its kind, so a nested node is unambiguous from an
- * object-shaped value.
+ * The rendered A2UI v1.0 surface served by Cherry: a pinned catalog id, the
+ * complete flat component graph, and the composed data model (`/data` from the
+ * view query, `/ui` from filter state).
  */
 
-/** A primitive prop value. */
-export type Scalar = string | number | boolean;
-
-/** A tagged prop value in the render plan. */
-export type PlanValue =
-  | { kind: 'scalar'; value: Scalar }
-  | { kind: 'node'; value: PlanNode }
-  | { kind: 'array'; value: PlanValue[] }
-  | { kind: 'object'; value: Record<string, PlanValue> };
-
-/** A node in the render plan. */
-export interface PlanNode {
-  /** The catalogue components name. */
-  type: string;
-  /** The node's typed props, keyed by prop name. */
-  props: Record<string, PlanValue>;
-  /**
-   * Bound props: a prop name mapped to a `CherryStore` key declared by an
-   * enclosing store. The binder resolves the key's value into the prop instead
-   * of reading it from `props`.
-   */
-  bind?: Record<string, string>;
-  /** The node's children. */
-  children: PlanNode[];
+/** One A2UI component in the flat surface graph. */
+export interface A2uiComponent {
+  /** Unique component id within the surface; the root is `root`. */
+  id: string;
+  /** Catalog component name, e.g. `screen` or `table_row`. */
+  component: string;
+  /** Additional A2UI component properties. */
+  [key: string]: unknown;
 }
 
-/** Read a scalar prop value, or `undefined` for a non-scalar/absent value. */
-export function scalar(value: PlanValue | undefined): Scalar | undefined {
-  return value?.kind === 'scalar' ? value.value : undefined;
+/** A materialized A2UI surface, ready to wrap in a `createSurface` message. */
+export interface RenderedSurface {
+  /** The pinned A2UI catalog id the surface was validated against. */
+  catalogId: string;
+  /** The flat A2UI component graph. */
+  components: A2uiComponent[];
+  /** The resolved data model. */
+  dataModel: Record<string, unknown>;
 }

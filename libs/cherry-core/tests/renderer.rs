@@ -15,7 +15,7 @@ mod utils;
 
 use cherry_core::{RendererError, Version};
 use cherry_render::Params;
-use utils::Harness;
+use utils::{Harness, surface_layout};
 
 #[tokio::test]
 async fn prepares_a_render_job() {
@@ -188,10 +188,13 @@ async fn a_stored_layout_that_cannot_run_is_a_render_error() {
         .upsert_layout(
             Some(&mut tx.as_org()),
             org,
-            fixture.view.id,
-            fixture.catalogue.components_id,
-            fixture.catalogue.id,
-            "SELECT 1",
+            cherry_core::views::ViewLayout::new(
+                fixture.view.id,
+                fixture.catalogue.components_id,
+                fixture.catalogue.id,
+                "SELECT 1".to_owned(),
+                surface_layout(),
+            ),
         )
         .await
         .unwrap();
@@ -227,10 +230,13 @@ async fn an_unused_supplied_param_is_rejected() {
         .upsert_layout(
             Some(&mut tx.as_org()),
             org,
-            fixture.view.id,
-            fixture.catalogue.components_id,
-            fixture.catalogue.id,
-            "SELECT 1",
+            cherry_core::views::ViewLayout::new(
+                fixture.view.id,
+                fixture.catalogue.components_id,
+                fixture.catalogue.id,
+                "SELECT 1".to_owned(),
+                surface_layout(),
+            ),
         )
         .await
         .unwrap();

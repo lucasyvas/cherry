@@ -15,11 +15,11 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use cherry_core::databases::Name;
-use cherry_core::views::{PromptText, View, ViewId, ViewsService};
+use cherry_core::views::{PromptText, View, ViewId, ViewLayout, ViewsService};
 
 use cherry_core::{
-    AppId, ComponentsId, ComponentsVersionId, Materialized, Pagination, RenderJob, RendererError,
-    RendererService, SduiNode, V1Services, Version, ViewsError,
+    AppId, ComponentsId, ComponentsVersionId, Materialized, Pagination, RenderJob, RenderedSurface,
+    RendererError, RendererService, V1Services, Version, ViewsError,
 };
 
 use serde::{Deserialize, Serialize};
@@ -81,11 +81,11 @@ pub(crate) struct ViewResponse {
     /// The resolved components version's id, when one was resolvable.
     #[serde(skip_serializing_if = "Option::is_none")]
     components_version_id: Option<ComponentsVersionId>,
-    /// The materialized layout, absent until the view has an artifact for the
-    /// resolved version.
+    /// The materialized A2UI surface, absent until the view has an artifact for
+    /// the resolved version.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
-    layout: Option<SduiNode>,
+    layout: Option<RenderedSurface>,
 }
 
 impl ViewResponse {
@@ -565,8 +565,9 @@ fn render_precheck_error(
 }
 
 /// Run the engine in the background for an already-prepared render and upsert
-/// the winning query as the view's layout for the resolved version. Failures
-/// are logged; readiness is observed by polling the view's GET.
+/// the winning query and A2UI surface as the view's layout for the resolved
+/// version. Failures are logged; readiness is observed by polling the view's
+/// GET.
 fn spawn_render(
     request_id: Option<RequestId>,
     views: Arc<ViewsService>,
@@ -589,35 +590,59 @@ fn spawn_render(
     }
 
     tokio::spawn(
-        async move {
-            match renderer.run_render(job).await {
-                Ok((components_id, components_version_id, query)) => {
-                    if let Err(err) = views
-                        .upsert_layout(
-                            None,
-                            org_id,
-                            view_id,
-                            components_id,
-                            components_version_id,
-                            &query,
-                        )
-                        .await
-                    {
-                        tracing::error!(
-                            error = %anyhow::Error::new(err),
-                            "saving the rendered layout failed"
-                        );
-                    } else {
-                        tracing::info!(%components_version_id, "render materialized");
-                    }
-                }
-
-                Err(err) => tracing::error!(
-                    error = %anyhow::Error::new(err),
-                    "render failed"
-                ),
-            }
-        }
-        .instrument(span),
+        async move { render_and_save(views, renderer, org_id, view_id, job).await }
+            .instrument(span),
     );
+}
+
+/// Run the prepared render, then persist the winning query and A2UI surface.
+async fn render_and_save(
+    views: Arc<ViewsService>,
+    renderer: Arc<RendererService>,
+    org_id: cherry_core::OrgId,
+    view_id: ViewId,
+    job: RenderJob,
+) {
+    match renderer.run_render(job).await {
+        Ok((components_id, components_version_id, query, surface)) => {
+            let layout = ViewLayout::new(
+                view_id,
+                components_id,
+                components_version_id,
+                query,
+                surface,
+            );
+
+            save_rendered_layout(&views, org_id, layout).await;
+        }
+
+        Err(err) => {
+            let error = anyhow::Error::new(err);
+
+            tracing::error!(error = %format!("{error:#}"), "render failed");
+        }
+    }
+}
+
+/// Save a rendered layout and log the outcome; the view's `GET` observes the
+/// result by polling.
+async fn save_rendered_layout(
+    views: &ViewsService,
+    org_id: cherry_core::OrgId,
+    layout: ViewLayout,
+) {
+    let components_version_id = layout.components_version_id;
+
+    if let Err(err) = views.upsert_layout(None, org_id, layout).await {
+        let error = anyhow::Error::new(err);
+
+        tracing::error!(
+            error = %format!("{error:#}"),
+            "saving the rendered layout failed"
+        );
+
+        return;
+    }
+
+    tracing::info!(%components_version_id, "render materialized");
 }

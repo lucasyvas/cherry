@@ -3,7 +3,7 @@
 
 //! Fixture types and documents shared by the integration tests.
 
-use cherry_core::{App, ComponentsVersion, Database, View};
+use cherry_core::{App, ComponentsVersion, Database, SurfaceLayout, View};
 use uuid::Uuid;
 
 /// A renderable view and the resources it hangs off.
@@ -18,12 +18,29 @@ pub struct ViewFixture {
     pub view: View,
 }
 
-/// A minimal valid catalogue: one component with no props.
+/// A minimal valid A2UI catalog: a single root `screen` component.
 pub fn catalogue_document() -> serde_json::Value {
     serde_json::json!({
-        "schemaVersion": "1",
-        "components": { "box": { "description": "test box" } }
+        "protocolVersion": "1.0",
+        "catalogId": "urn:cherry:catalog:test",
+        "components": {
+            "screen": {
+                "type": "object",
+                "allowedParents": ["Surface"],
+                "properties": { "component": { "const": "screen" } },
+                "required": ["component"],
+                "additionalProperties": false
+            }
+        }
     })
+}
+
+/// A minimal valid A2UI surface: a root screen with no children.
+pub fn surface_layout() -> SurfaceLayout {
+    serde_json::from_value(serde_json::json!({
+        "components": [{ "id": "root", "component": "screen" }]
+    }))
+    .unwrap()
 }
 
 /// A short, globally unique name suffix. Random so the separate test binaries

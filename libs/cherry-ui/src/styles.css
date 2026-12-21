@@ -13,7 +13,7 @@
 @import 'shadcn/tailwind.css';
 @import './tokens.css';
 
-/* Scan the vendored shadcn components and the SDUI registry. */
+/* Scan the vendored shadcn components and the A2UI catalog. */
 @source './';
 
 @layer base {

@@ -1,6 +1,6 @@
 # Cherry — Architecture
 
-Server-driven UI compiler: a model compiles intents into validated SDUI layouts by
+Server-driven UI compiler: a model compiles intents into validated A2UI v1.0 surfaces by
 querying an org's database through tools. B2B multi-tenant, self-hosted OSS; Cherry is
 **tenant zero**, and `cherry-docs` is the product documentation site and dog-food reference
 consumer — it renders tenant zero's seeded `cherry` app, with its own datastore, and embeds
@@ -11,24 +11,25 @@ the code itself is the source of the patterns.
 
 | Crate / package | Kind | Role |
 |---|---|---|
-| `cherry-sdui` | lib | The open SDUI schema: typed `Catalogue`, loosely-typed `SduiNode` (incl. `bind`, the reserved `CherryStore` scope, and a `param` prop that must name a declared view param), parse-don't-validate conversion, a static node-envelope JSON Schema, and a `catalogue validate <path>` bin (`cli` feature) |
+| `cherry-a2ui` | lib | A2UI v1.0 contract crate (producer subset): JSON Schema catalogs with Cherry query-param metadata, validated flat `SurfaceLayout`, `RenderedSurface` materialization, `createSurface` message assembly, static output schema, and a `catalog validate <path>` bin (`cli` feature) |
 | `cherry-ai` | lib | Provider-agnostic facade over any OpenAI-compatible endpoint: one `generate()` with tools, stop conditions, and schema-emulated structured output |
-| `cherry-render` | lib | Intent → SDUI agent loop over `cherry-ai` (AI provider, DB tools, catalogue type-checking) + `materialize` |
+| `cherry-render` | lib | Intent → A2UI surface agent loop over `cherry-ai` (AI provider, DB tools, catalog/surface validation, filter/query checks) + `materialize` |
 | `cherry-core` | lib (+ `cli` bin) | Shared app layer: `{domain}/v1/{error, model, schema, repository, service}.rs`, RLS + scoped txs, secrets store, config, programmatic migrations, seed, and an optional `cherry-core` CLI (`cli` feature) with `migrate` + `seed`. **Stops at the service layer — no routers** |
 | `cherry-server` | bin | Axum app: v1 HTTP API, envelope, extractors, composition root; serves by default, plus `migrate` (re-surfacing `cherry_core::cli`) |
-| `cherry-sdk` | lib | Client SDK core in Rust: parses a catalogue + tree into a tagged render plan (carrying `bind`); built to WASM (later bound natively) |
-| `cherry-sdk-js` | pkg | Framework-agnostic TS layer over the WASM core: plan types, the `CherryStore` scope runtime, parsing, HTTP client |
-| `cherry-sdk-react` | pkg | React binder: component registry + `SduiView` + the `CherryStore`/`useCherryStore` binding |
-| `cherry-ui` | pkg | shadcn (Base UI) components, the slug → `ComponentsRenderer` registry, view-reload context, and the design tokens (`tokens.css`, imported without preflight by `cherry-docs`) |
-| `cherry-docs` | app | Astro/Starlight documentation site with the embedded SDUI playground (dog-food consumer of tenant zero's `cherry` app; talks to the server over HTTP only) |
+| `cherry-sdk-js` | pkg | Framework-agnostic TypeScript HTTP client returning materialized A2UI surfaces |
+| `cherry-sdk-react` | pkg | React host over the official `@a2ui/react` renderer: builds a per-surface `MessageProcessor`, sends one `createSurface` message, intercepts `cherry.reloadView` |
+| `cherry-ui` | pkg | shadcn (Base UI) implementations of Cherry's 22-component A2UI catalog (`createCherryCatalog`), plus the design tokens (`tokens.css`, imported without preflight by `cherry-docs`) |
+| `cherry-docs` | app | Astro/Starlight documentation site with the embedded A2UI playground (dog-food consumer of tenant zero's `cherry` app; talks to the server over HTTP only) |
 
 ```
 cherry-server  → {cherry-render, cherry-core}
 cherry-core    → cherry-render
-cherry-render  → {cherry-ai, cherry-sdui}
+cherry-render  → {cherry-ai, cherry-a2ui}
 cherry-ai      → reqwest (OpenAI-compatible chat completions)
-cherry-sdk     → cherry-sdui
-cherry-docs → cherry-sdk-react → cherry-sdk-js → cherry-sdk (WASM)
+cherry-core    → cherry-a2ui
+cherry-docs → cherry-sdk-react → cherry-sdk-js
+cherry-docs → cherry-ui → @a2ui/react + @a2ui/web_core
+cherry-sdk-react → @a2ui/react + @a2ui/web_core
 ```
 
 ## Domain stack (cherry-core)
@@ -133,38 +134,37 @@ org id; an organization is soft-deleted only when it has no live dependents.
 
 - **Stateless** `Cherry` built once from boot-env config (sync build); tenant inputs
   travel per call in `GenerateArgs { dialect, database_url, schema, components, ai }`,
-  where `components` is the view's inherited `cherry_sdui::Catalogue` (non-optional).
-  `GenerateArgs.ai` overrides the default per call (an app's bound model).
-- `generate_text` runs the agentic loop through `cherry-ai`, type-checks the final
-  answer against the catalogue (`SduiNode: parse, don't validate`), and returns
-  `View { layout: SduiNode, query: String }`; pool + toolset are per call. The output
-  parser is a **whole-result check**: it also sees every tool call, so it rejects a
-  layout whose `filter` does not bind its parameter and the structured-output loop
-  re-asks. The system prompt also teaches the reserved `CherryStore` node and its `bind`
-  map (the catalogue tool does not carry them).
-- `materialize(dialect, url, sql, &Catalogue, &Params) -> SduiNode` runs the winning
-  read-only query and parses its single JSON column into a tree — the layout is
-  reconstructed on read, never stored. Components may declare view `params`; the
-  catalogue exposes their union, a filter node selects one with its `param` prop (which
-  `parse_node` requires to be declared), and at generation every selected parameter must
-  appear as a bare `{{name}}` token in the winning query — never inside a string literal,
-  where it would bind as text — otherwise the answer is re-asked.
-  On read, a supplied request parameter the stored query does not reference is a `400`
-  rather than a silent no-op. Tokens are rewritten by `regex` to bound dialect
-  placeholders (`$1…`, or `?`).
+  where `components` is the view's inherited `cherry_a2ui::Catalog` (non-optional) and
+  `Catalog::query_params` supplies the declared SQL filter parameters.
+- `generate_text` runs the agentic loop through `cherry-ai`, validates the final answer
+  against the catalog as an A2UI v1.0 `SurfaceLayout` (`components` flat graph rooted at
+  `id: "root"` with `component: "screen"`, optional static `dataModel`; model output must not
+  contain a top-level `data` key), and returns `View { layout: SurfaceLayout, query: String }`.
+  The whole-result parser also sees every tool call, so it rejects a layout whose `filter`
+  is not bound by a bare `{{param}}` token in the winning query and re-asks via the
+  structured-output corrective loop. The system prompt teaches flat components, `/data`
+  and `/ui/<param>` paths, child-list templates, and filter normalization.
+- `materialize(dialect, url, sql, &SurfaceLayout, &Catalog, &Params) -> RenderedSurface`
+  runs the winning read-only query, parses its single JSON column, composes the data model
+  with SQL results at `/data` and filter state at `/ui/<param>`, normalizes each `filter`
+  component (`value` bound to `/ui/<param>`; `cherry.reloadView` action with context
+  `{param, value: {"@path": "/ui/<param>"}}`), validates against the pinned catalog, and
+  returns `{ catalogId, components, dataModel }`. Filter params must appear as bare
+  `{{name}}` tokens in the query (never inside a string literal); a supplied request
+  parameter the stored query does not reference is a `400` rather than a silent no-op.
+  Tokens are rewritten by `regex` to bound dialect placeholders (`$1…`, or `?`).
 - Four tools: `get_db_schema` (information_schema introspection),
-  `get_ui_components_index` (a runtime `name -> description` map of the view's
-  catalogue), `get_ui_component` (one component's full definition, by name), and
-  `query_db` (single read-only `SELECT`, exactly one row with one JSON column — no
-  semicolons, no `?` markers; any `{{name}}` tokens bind to the declared defaults for a
-  preview). Tools are `cherry_ai::Tool`s; async closures bridge `cherry-ai`'s sync
-  executor via `block_in_place` (multi-threaded runtime required).
-- Driver boundary: cherry-render → `sqlx::Any` + `Dialect` (Postgres only for
-  launch; the enum stays for future backends); access control is the per-org
-  connection string. The dialect is canonical SCREAMING_SNAKE (`POSTGRES` —
-  CHECK `cherry.is_enum`); strum parses only that form. cherry-core →
-  `sqlx::Postgres` + sea-query; the one time crate is `time` (RFC 3339 via
-  `cherry_core::utils::time::serde`).
+  `get_ui_components_index` (a runtime `name -> description` map of the view's catalog),
+  `get_ui_component` (one component's full definition, by name), and `query_db` (single
+  read-only `SELECT`, exactly one row with one JSON column — no semicolons, no `?` markers;
+  any `{{name}}` tokens bind to the declared defaults for a preview). Tools are
+  `cherry_ai::Tool`s; async closures bridge `cherry-ai`'s sync executor via
+  `block_in_place` (multi-threaded runtime required).
+- Driver boundary: cherry-render → `sqlx::Any` + `Dialect` (Postgres only for launch; the
+  enum stays for future backends); access control is the per-org connection string. The
+  dialect is canonical SCREAMING_SNAKE (`POSTGRES` — CHECK `cherry.is_enum`); strum parses
+  only that form. cherry-core → `sqlx::Postgres` + sea-query; the one time crate is `time`
+  (RFC 3339 via `cherry_core::utils::time::serde`).
 
 ## AI layer — `cherry-ai`
 
@@ -188,9 +188,10 @@ org id; an organization is soft-deleted only when it has no live dependents.
 - **Retries are scoped.** `max_retries` retries transient provider failures (same
   request); `max_output_attempts` bounds the structured-output re-ask loop. The
   corrective text is caller-supplied, keeping domain wording in `cherry-render`.
-- The layout schema handed to the model is the **static SDUI node envelope**
-  (`cherry_sdui::node_schema()`): a small constant that enumerates no components. The
-  model discovers them through the catalogue tools; `parse_node` remains the authority.
+- The layout schema handed to the model is the **static A2UI surface output schema**
+  (`cherry_a2ui::output_schema()`): a small constant for `{components, dataModel?}` that
+  enumerates no components. The model discovers them through the catalog tools; catalog
+  and surface validation remain the authority.
 
 ## HTTP API — `cherry-server`
 
@@ -214,8 +215,8 @@ org id; an organization is soft-deleted only when it has no live dependents.
   **databases** (`POST /databases`
   registers or updates by name, `{name, url, schema, dialect}`; `GET /databases`; and
   `GET|PATCH|DELETE /databases/{database_id}`); **components catalogues**
-  (`POST|GET /components`, `{name, catalogue}` creates the catalogue and its first
-  version atomically; `GET|PATCH|DELETE /components/{components_id}`) and their
+  (`POST|GET /components`, `{name, catalogue}` where `catalogue` is an A2UI v1.0 catalog,
+  creating the catalogue and its first version atomically; `GET|PATCH|DELETE /components/{components_id}`) and their
   versions (`GET|POST /components/{components_id}/versions`,
   `GET|DELETE /components/{components_id}/versions/{version}`);   **models**
   (`POST|GET /models`, `{model, open_ai_url, api_key}`; `GET|PATCH|DELETE /models/{model_id}`);
@@ -235,7 +236,9 @@ org id; an organization is soft-deleted only when it has no live dependents.
 - **Rendering is background and version-pinned.** A view is pure intent
   (`app_id`, `prompt`, `database_id`) that inherits its app's catalogue; its compiled
   layouts are `view_layouts` rows, one per `(view, components version)`, pinned to the
-  catalogue version the query was generated and validated against.
+  catalogue version the query was generated and validated against. Each row stores the
+  winning `query` and the validated A2UI `SurfaceLayout` (flat components + optional static
+  data model); reads materialize a `RenderedSurface { catalogId, components, dataModel }`.
   `POST /apps/{app_id}/views/{view_id}/render` (or the versioned `.../{version}/render`)
   is validated synchronously before returning `202`: the view/app must exist and a
   version must resolve within the app's catalogue (explicit must exist → `404`; default
@@ -244,8 +247,8 @@ org id; an organization is soft-deleted only when it has no live dependents.
   newest version **that already has a layout** (so an unrendered new catalogue version
   does not blank the view), falling back to the catalogue's latest version with
   `layout: null` when none has one; `GET .../views/{view_id}/{version}` returns that
-  exact layout or `404`. The layout is reconstructed on read, never stored; the
-  **pinned** catalogue is used, never "latest".
+  exact rendered surface or `404`. The query runs on each read and the data model is
+  composed fresh (`/data` + `/ui`); the **pinned** catalog is used, never "latest".
   Any `{{name}}` tokens bind from the request's query string.
 - Error mapping: malformed input / unknown dialect / a missing referenced row in a body
   (database, catalogue, model), or an invalid catalogue → 400; a duplicate name, a
@@ -289,7 +292,9 @@ org id; an organization is soft-deleted only when it has no live dependents.
   `databases` (`UNIQUE (org_id, name)`, `secret_id` → secrets),
   `views` (→ apps and the app's `components_id`, prompt, `database_id` → databases),
   `view_layouts` (→ views, `components_id` + `components_version_id` → components
-  versions; one per view+version, holds the winning `query`).
+  versions; one per view+version, holds the winning `query` and the validated A2UI
+  `layout jsonb NOT NULL`). The initial migration owns the A2UI schema directly;
+  there is no follow-up migration.
 - Every table: audit cols (`created_/updated_/deleted_` + `*_by` → `users`, trigger-fed),
   a `vw_<table>` view (`security_invoker`, live rows only, no tombstone cols) that the
   app reads/writes **exclusively** — `DELETE` on a view soft-deletes via `INSTEAD OF`
@@ -338,75 +343,79 @@ for the workspace crates (`cherry=debug`).
 
 ## Frontend & client SDK
 
-- `cherry-sdk` is the client core in Rust, built to WASM with `wasm-pack --target web`
-  (Vite resolves `new URL(..., import.meta.url)` with no extra plugins). `cherry-sdk-js`
-  owns the render-plan types, the `CherryStore` scope runtime (`createStore`), the WASM
-  init/parse bridge, and the HTTP create → render → poll client; `cherry-sdk-react` adds
-  the component registry, `SduiView`, and the `CherryStore`/`useCherryStore` binding.
-- **Interactivity is client state + bindings, no URL, no action DSL.** The reserved
-  `CherryStore` node declares a scope whose props are its keys/initial scalars; nested
-  stores inherit their parent. A node's `bind` maps a prop name to a store key; the
-  schema validates that every bound key is declared by an enclosing store. `SduiView`
-  resolves bindings via `useCherryStore` and injects them as the component's `bound`
-  props (e.g. `bound.value.set`), so component authors write a normal controlled
-  component and never see the key.
-- `cherry-ui` vendors the shadcn (Base UI) primitives (`components.json` style
-  `base-nova`, theme in `styles.css`) and owns `registry`, the slug →
-  `ComponentsRenderer` map, plus `ViewReloadProvider`/`useViewReload`: a composite
-  (`filter`) reloads the saved view with
-  `GET /apps/{app_id}/views/{id}?<param>=<value>` (or `.../{version}`), binding the view
-  query's `{{param}}` tokens — interactivity without an action DSL.
-- The catalogue (`libs/cherry-ui/catalogue.json`) is authored by hand as a versioned
-  document — `{ "schemaVersion": "1", "components": {…} }` — one slug per renderable
-  export (`CardHeader` → `card_header`, plus Cherry-native `screen`/`grid`/`filter`).
-  Its contract is `cherry_sdui::catalogue_schema_v1()`, the JSON Schema embedded from
-  `libs/cherry-sdui/schema/catalogue.schema.v1.json`; `Catalogue::parse` enforces it by
-  deserializing every catalogue into the typed shape (unknown versions fail as
-  `UnsupportedSchemaVersion`), with a dev-only test keeping the two in agreement.
-  `cherry-sdui catalogue validate <path>` (task
-  `cherry-sdui:catalogue-check`) fails when the committed document drifts, and
-  `cherry-ui`'s registry is typed against the same JSON so a slug without a renderer
-  fails `tsc`.
+- **A2UI owns rendering.** `cherry-ui` exposes `createCherryCatalog(catalogId)` — a
+  `@a2ui/web_core` `Catalog` for protocol `1.0` built from 22 `createComponentImplementation`
+  components that mirror `libs/cherry-ui/catalogue.json` (Zod schemas match the JSON catalog;
+  `screen` is root-only via `allowedParents`). Children are rendered with A2UI's resolved
+  child list (`string | {id, basePath}` tokens) through `buildChild`. Dynamic props such as
+  filter `value` receive A2UI setters (`setValue`).
+- `cherry-sdk-js` is a thin HTTP client (`create` → render → poll); it returns
+  `RenderedSurface { catalogId, components, dataModel }` and has no WASM, parser, store, or
+  UI dependency.
+- `cherry-sdk-react` exports `CherrySurface`: for each `layout` it builds a fresh v1.0
+  `MessageProcessor([createCatalog(layout.catalogId)])`, sends one inline `createSurface`
+  message (`components` + `dataModel`), renders with `A2uiSurface`, and intercepts the
+  `cherry.reloadView` action to call `onReload({[param]: value})`. Other actions are ignored
+  by the default host; errors surface via `onError` or an inline alert.
+- **Filter reload contract:** server normalization binds the filter input to `/ui/<param>`
+  and sets action context `{ param, value: {"@path": "/ui/<param>"} }`; the host merges the
+  value into its params, calls `loadView(id, params)`, and replaces the surface (new
+  `MessageProcessor`). Query params bind the view query's `{{param}}` tokens server-side.
+- `cherry-ui` vendors the shadcn (Base UI) primitives (`components.json` style `base-nova`,
+  theme in `styles.css`) plus the catalog renderers and `tokens.css`.
+- The catalog (`libs/cherry-ui/catalogue.json`) is authored by hand as an A2UI v1.0 catalog
+  (JSON Schema components + `catalogId`, `protocolVersion`, `instructions`, A2UI common-type
+  `$ref`s). `cherry-a2ui` validates it (with vendored v1.0 common types) and
+  `cherry-a2ui catalog validate` (task `cherry-a2ui:catalogue-check`) gates drift; `cherry-ui`
+  typechecks its React catalog against the same component set.
+- Seed pins seeded catalog ids to stable `urn:cherry:catalog:{components_id}`; API-authored
+  catalogs keep their authored `catalogId`. Clients build their catalog from the surface's
+  `catalogId`.
 - `cherry-docs` (Astro + Starlight + React 19 + Tailwind v4) is the product documentation
   site and dog-food consumer of tenant zero's seeded `cherry` app. Its playground is a
-  client-only React island (`src/components/Playground.tsx`) that imports `cherry-ui`'s
-  registry and renders the plan over HTTP only; the rest of the site is Starlight MDX. The
-  Astro dev server keeps port 5173 and proxies `/api` → `127.0.0.1:3000`; targets default to
-  tenant zero and can be overridden with the `PUBLIC_CHERRY_*` build vars or at runtime in
-  the island's Settings (persisted in localStorage). It either generates from a prompt
-  (`loadLayout`) or opens a saved view by id (`loadView`, via the view-id field or
-  `?view=<uuid>`). Its `register-datasource` task registers its `demo` datasource into tenant
-  zero with a docs-owned SQL file; `load-data` loads its `data.sql` fixture (customers,
-  products, orders, order_items, expenses). Tailwind is layered under Starlight, and
-  `cherry-ui` exports `tokens.css` (design tokens without preflight) for exactly this host.
+  client-only React island (`src/components/Playground.tsx`) that imports
+  `createCherryCatalog` and `CherrySurface` and renders A2UI surfaces over HTTP only; the rest
+  of the site is Starlight MDX. The Astro dev server keeps port 5173 and proxies `/api` →
+  `127.0.0.1:3000`; targets default to tenant zero and can be overridden with the
+  `PUBLIC_CHERRY_*` build vars or at runtime in the island's Settings (persisted in
+  localStorage). It either generates from a prompt (`loadLayout`) or opens a saved view by id
+  (`loadView`, via the view-id field or `?view=<uuid>`). Its `register-datasource` task
+  registers its `demo` datasource into tenant zero with a docs-owned SQL file; `load-data`
+  loads its `data.sql` fixture (customers, products, orders, order_items, expenses). Tailwind
+  is layered under Starlight, and `cherry-ui` exports `tokens.css` (design tokens without
+  preflight) for exactly this host.
 
 ## Tooling & conventions
 
-- **Gate:** the `lefthook` pre-commit runs spdx stamp → `cargo fmt --all -- --check` →
+- **Gate:** `.githooks/pre-commit` runs `gate:precommit` inside the devcontainer: on the
+  host it ensures the container via `devcontainer up` and runs `devcontainer exec`; inside
+  the container it runs `mise exec -- mise run gate:precommit` directly. The task filters
+  staged files by the same extension sets, stamps SPDX and re-stages, runs
+  `cargo fmt --all -- --check` for Rust, then
   `moon run :precommit --affected --status=staged` (each project's `precommit` picks its
-  gate — Rust `clippy`, JS `check` — and the hook is glob-gated to code/config files, so a
-  docs-only change skips the devcontainer); the full local gate is
+  gate — Rust `clippy`, JS `check`); docs-only changes skip the checks, although a host
+  commit still ensures the container is up. The full local gate is
   `moon run :check :clippy :test-doc :test-unit :test-integration :test-e2e :build` plus
   `license:check`, all green. Pure system toolchain; tool versions pinned via mise (`rust`
   stable, node, pnpm, `moon` — `latest` must be ≥2.6 for the `:ready` tasks' `deps` `wait` type — nextest,
-  wasm-pack, `lefthook`, `addlicense`, the `devcontainer` CLI; mise's
+  `addlicense`, the `devcontainer` CLI; mise's
   `npm:` tools install via pnpm, selected by `[settings.npm] package_manager`).
 - **Lints:** `unsafe_code = forbid`, `missing_docs = warn`; clippy denies `unwrap_used`,
   `expect_used`, `await_holding_lock`, `await_holding_refcell_ref`. Edition 2024,
   resolver 3, no `rust-version` (the compiler tracks mise `stable`).
 - **License:** split (see `README.md`). The server/engine (`cherry-server`, `cherry-core`,
   `cherry-render`, `cherry-ai`), `cherry-ui`, `cherry-docs`, and repo tooling are
-  **AGPL-3.0-or-later** (`LICENSE`); the client SDK and open schema (`cherry-sdk`,
-  `cherry-sdui`, `cherry-sdk-js`, `cherry-sdk-react`) are **MIT OR Apache-2.0**
+  **AGPL-3.0-or-later** (`LICENSE`); the client SDK and A2UI contract crate (`cherry-a2ui`,
+  `cherry-sdk-js`, `cherry-sdk-react`) are **MIT OR Apache-2.0**
   (`LICENSE-MIT` / `LICENSE-APACHE`, symlinked into each package). The permissive crates set
   `license` inline instead of `license.workspace = true`; permissive packages set it in
   `package.json`. There is no CLA: a contributor keeps copyright and contributes under the
   license already covering the files they change.
 - **SPDX headers:** every tracked source file carries a header (`2026 Lucas Vasilakopoulos`).
   `.spdx/apply.sh` picks the template from `.spdx/permissive-paths`
-  (`.spdx/header.tmpl` vs `.spdx/header.permissive.tmpl`); the `lefthook` `spdx` pre-commit
-  stamps changed files and re-stages them, `license:annotate` rewrites all tracked files,
-  and `license:check` verifies the expected license per path.
+  (`.spdx/header.tmpl` vs `.spdx/header.permissive.tmpl`); `gate:precommit` stamps changed
+  files and re-stages them, `license:annotate` rewrites all tracked files, and
+  `license:check` verifies the expected license per path.
   Files with no comment syntax (JSON, Markdown) are skipped and `pnpm-lock.yaml` is ignored.
   Zed runs the same task on save via `.zed/settings.json` + `.zed/spdx-format.sh`, passing
   the real buffer path so a permissive file keeps its license.
@@ -458,12 +467,11 @@ for the workspace crates (`cherry=debug`).
   workspace root in favor of its `native-tls` feature, and `sqlx` uses `tls-native-tls`.
   rustls is not built by any task.
 - **JS workspace:** pnpm workspace (`pnpm-workspace.yaml`: `apps/cherry-docs`,
-  `libs/cherry-ui`, `libs/cherry-sdk`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react`) with one root
+  `libs/cherry-ui`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react`) with one root
   `pnpm-lock.yaml`; inter-package deps use `workspace:*` and versions live in the workspace
   `catalog:`. There are **no `package.json` scripts** — moon invokes the binaries directly
   (`pnpm exec tsc -p tsconfig.json …`, `pnpm exec astro …`). pnpm 12 blocks dependency build
-  scripts by default, so `esbuild` is allowlisted via `allowBuilds`. `cherry-sdk` builds its WASM
-  via `moon run cherry-sdk:build` (`pkg/` is gitignored). `cherry-docs` pins TypeScript 6
+  scripts by default, so `esbuild` is allowlisted via `allowBuilds`. `cherry-docs` pins TypeScript 6
   (`~6.0.3`) because `astro check` does not yet support TypeScript 7.
 - **Compose DBs:** `cherry-pg` (the `cherry` schema) and `cherry-docs-pg` (the docs app's own
   datastore, `cherry_docs`) share the external `cherry` Docker network (created by
@@ -501,7 +509,7 @@ for the workspace crates (`cherry=debug`).
   feature so compose runs from either side without touching the host socket's permissions, and
   publishes 3000/5173 to the
   host (`runArgs`; Astro binds `0.0.0.0` by default and runs on port 5173). `.mise.toml` owns the toolchain
-  (Rust, Node, pnpm, `moon`, nextest, wasm-pack, cargo-llvm-cov, `lefthook`, `addlicense`, the `devcontainer` CLI) and the DX tasks,
+  (Rust, Node, pnpm, `moon`, nextest, cargo-llvm-cov, `addlicense`, the `devcontainer` CLI) and the DX tasks,
   namespaced `area:action`. The dev container image bakes the toolchain in (`tools:install`
   runs `mise install --locked` at build — `build.context` is the repo root so the image can
   read `.mise.toml` and `mise.lock`), so `deps:*` cover only application packages and
@@ -513,9 +521,10 @@ for the workspace crates (`cherry=debug`).
   activation, so this is what puts `pnpm`/`moon`/etc. on `PATH`; a login shell would reset
   `PATH` via Debian's `/etc/profile`), and on the host it starts the container and runs the
   same through `devcontainer exec`. `postStartCommand` re-runs
-  `deps:install` (app packages + git hooks) on every start. `tools:*`, `deps:*`,
-  and the project run tasks (as well as the lefthook `moon run :precommit` pre-commit)
-  route through `dev:exec`. `stack:init` (one-time
+  `deps:install` (app packages + `core.hooksPath`) on every start. `tools:*`, `deps:*`,
+  and the project run tasks route through `dev:exec`; `.githooks/pre-commit` is the
+  exception, invoking `devcontainer up`/`devcontainer exec` directly on the host so it
+  needs no host mise. `stack:init` (one-time
   bootstrap: deps + `db:seed`) and `stack:up`/`stack:down` (frequent: devcontainer +
   datastores + every app's `dev` task) are the defaults; all app processes run in the
   devcontainer via `moon run :dev`, each app `dev` task persistent. The `dev:*`/`db:*`
@@ -528,7 +537,7 @@ for the workspace crates (`cherry=debug`).
   `dev:up`/`dev:down`/`dev:shell`, and `docker:network`
   (which depends on `check:docker`) creates the `cherry` network and gates
   `db:*`/`dev:up`/`dev:shell`. Cleanup is layered: every project has a `clean` task (Rust
-  `cargo clean -p <crate>`,   `cherry-sdk` also drops `pkg/`, JS drops `dist`/`*.tsbuildinfo`, and `cherry-docs` also drops `.astro/`),
+  `cargo clean -p <crate>`, JS drops `dist`/`*.tsbuildinfo`, and `cherry-docs` also drops `.astro/`),
   `<project>:clean` references each via `moon run <project>:clean` (run directly, so it works
   with the container down), `clean:projects` runs them all, and `clean:all` removes every
   gitignored path with `git clean -Xdf -e '!.env'` — sparing only `.env` (root and
@@ -538,14 +547,6 @@ for the workspace crates (`cherry=debug`).
   on `cherry-core:migrate`; `dev:exec`,
   `tools:*`, `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
   hands it the TTY rather than capturing/prefixing its I/O.
-
-## Next up
-
-- **Container-owned git hooks.** The host should need only `git` + `docker` + `lefthook`:
-  every pre-commit check (`spdx`, `fmt`, `check`/`clippy`) and `tools:update`
-  should run inside the devcontainer, so the host carries no mise or toolchain and
-  `mise.lock` stays `linux-x64`/`linux-arm64` only. Design, options, and open decisions are
-  tabled in [`docs/plans/container-owned-hooks.md`](docs/plans/container-owned-hooks.md).
 
 ## Deferred / known gaps
 
@@ -559,9 +560,9 @@ for the workspace crates (`cherry=debug`).
 - **Non-Postgres dialects (exploratory).** `cherry-render` runs on `sqlx::Any` and
   `Dialect` is enum-shaped for future backends, but cherry-core's repositories,
   sea-query builder, migrations, and `ConnectionUrl` are Postgres-specific.
-- **Native SDK bindings.** `cherry-sdk` builds to WASM for JS hosts; native Swift/Kotlin
-  bindings are not built (the core is binding-agnostic and could be wrapped, e.g.
-  UniFFI).
+- **Other A2UI renderers.** Cherry ships a React host (`@a2ui/react`); other official A2UI
+  renderer hosts can consume the same `RenderedSurface` wrapped in a v1.0 `createSurface`
+  message, but no non-React host is implemented here.
 - **`cherry-worker`.** Renders run in-process via `tokio::spawn` and work is discovered
   by polling the view; a separate worker process is not built (cherry-core is
   consumer-agnostic and could be reused).

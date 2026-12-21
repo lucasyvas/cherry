@@ -5,7 +5,7 @@
 //! converted from the `vw_components` / `vw_components_versions` row entities
 //! (see [`crate::components::v1::schema`]).
 
-use cherry_sdui::Catalogue;
+use cherry_a2ui::Catalog;
 use time::OffsetDateTime;
 
 use crate::components::v1::error::ComponentsError;
@@ -79,8 +79,8 @@ pub struct ComponentsVersion {
     /// The catalogue's per-catalogue version number (1-based, monotonic).
     pub version: Version,
     /// The components catalogue document.
-    #[cfg_attr(feature = "openapi", schema(value_type = cherry_sdui::Catalogue))]
-    pub catalogue: Catalogue,
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    pub catalogue: Catalog,
     /// When the version was created.
     #[serde(with = "crate::utils::time::serde")]
     pub created_at: OffsetDateTime,
@@ -99,7 +99,7 @@ pub struct NewComponentsVersion {
     /// The catalogue the version belongs to.
     pub components_id: ComponentsId,
     /// The parsed components definitions.
-    pub catalogue: Catalogue,
+    pub catalogue: Catalog,
 }
 
 impl NewComponentsVersion {
@@ -111,7 +111,7 @@ impl NewComponentsVersion {
         Ok(Self {
             id: ComponentsVersionId::new(),
             components_id,
-            catalogue: Catalogue::parse(&catalogue)?,
+            catalogue: Catalog::parse(&catalogue)?,
         })
     }
 }
@@ -126,7 +126,7 @@ impl TryFrom<schema::ComponentsVersion> for ComponentsVersion {
             id: version.id,
             components_id: version.components_id,
             version: version.version,
-            catalogue: Catalogue::parse(&version.catalogue)?,
+            catalogue: Catalog::parse(&version.catalogue)?,
             created_at: version.created_at,
             updated_at: version.updated_at,
         })

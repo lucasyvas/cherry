@@ -1,52 +1,68 @@
 ---
 title: React SDK
-description: Render Cherry plans as React components.
+description: Render Cherry A2UI surfaces with the official A2UI React renderer.
 ---
 
-`cherry-sdk-react` is the React binder: a component registry, `SduiView`, and the
-`CherryStore`/`useCherryStore` binding.
+`cherry-sdk-react` is the Cherry host for the official `@a2ui/react` renderer. It wraps one
+materialized surface in a v1.0 `createSurface` message, owns the `MessageProcessor`, and
+bridges the `cherry.reloadView` filter action to your reload callback. All rendering,
+property binding, template expansion, and surface state are handled by A2UI.
 
-## Render a plan
+## Render a surface
 
 ```tsx
-import { createCherryClient, SduiProvider, SduiView } from 'cherry-sdk-react';
+import { createCherryCatalog } from 'cherry-ui';
+import {
+  CherrySurface,
+  createCherryClient,
+  type RenderedSurface,
+} from 'cherry-sdk-react';
 
 const client = createCherryClient({ organizationId, appId, database });
-const plan = await client.loadView('<view-id>');
 
-<SduiProvider components={components}>
-  <SduiView node={plan} />
-</SduiProvider>
+function View({ surface, onReload }: {
+  surface: RenderedSurface;
+  onReload: (params: Record<string, string>) => void;
+}) {
+  return (
+    <CherrySurface
+      layout={surface}
+      createCatalog={createCherryCatalog}
+      onReload={onReload}
+    />
+  );
+}
 ```
 
-`SduiProvider` takes a **registry**: your mapping from catalogue slug to React component.
-`SduiView` walks the plan and renders each node through it, so you decide exactly what every
-slug looks like:
+`CherrySurface` takes:
 
-```tsx
-import type { ComponentsRenderer } from 'cherry-sdk-react';
+- **`layout`** — the `RenderedSurface` returned by the client.
+- **`createCatalog`** — a factory `(catalogId) => Catalog`. It receives the surface's pinned
+  `catalogId`, so `createCherryCatalog` builds a renderer catalog that matches the server's
+  validation catalog.
+- **`onReload`** — receives the filter's `{[param]: value}` object. Merge it into your
+  current params, call `client.loadView(viewId, merged)`, and store the returned surface.
 
-const components: Record<string, ComponentsRenderer> = {
-  text: ({ props }) => <p>{String(props.text ?? '')}</p>,
-  button: ({ props }) => <button>{String(props.label ?? '')}</button>,
-};
-```
+`cherry-ui` provides the all-Cherry shadcn catalog of 22 components. To ship your own design
+system instead, author an A2UI catalog and a matching React catalog of
+`createComponentImplementation` component implementations, then pass its factory here.
 
-A renderer receives the node's `props`, its resolved `bound` values, and its `children`;
-`SduiProvider` always adds the built-in `CherryStore` renderer. Type the registry against
-your catalogue's slug union and a missing renderer fails your typecheck — but an unmapped
-slug still renders a visible `Unknown components` placeholder rather than failing at runtime.
+## How it works
 
-## Bindings and reloads
+On each new `layout`, `CherrySurface` creates a fresh `MessageProcessor` for the surface's
+catalog, sends a single inline `createSurface` message containing `components` and
+`dataModel`, and renders the resulting surface with `A2uiSurface`.
 
-`SduiProvider` renders the reserved `CherryStore` node and resolves each node's `bind` map
-through `useCherryStore`, injecting the bound value as a normal prop — a component author
-writes a plain controlled component and never touches a store key.
+A `filter` component emits an A2UI action named `cherry.reloadView` with context
+`{ param, value }`. `CherrySurface` intercepts that action (other actions are ignored by the
+default host) and calls `onReload`. Dynamic bindings such as the filter's `/ui/<param>`
+value, and child-list templates, are resolved by A2UI itself.
 
-`CherryStore` is **local** to a subtree: it shares state between nested components and
-carries no side effects. Events and app-level behaviour (navigation, mutations, dialogs) are
-the component's own responsibility — the schema describes none of them.
+Validation or processing errors are surfaced through the optional `onError` callback; if the
+surface cannot be created, the component renders an alert instead of crashing.
 
-A `filter` composite uses `useViewReload` to reload the saved view with query parameters,
-binding the view query's `{{name}}` tokens. The schema behind all of this — nodes, prop types,
-and stores — is covered in [The SDUI schema](/concepts/sdui-schema/).
+## The A2UI specification
+
+The underlying model — flat components, data-model paths, child templates, and actions — is
+covered in [The A2UI surface](/concepts/a2ui/). For the full protocol, see the
+[A2UI documentation](https://a2ui.org/).

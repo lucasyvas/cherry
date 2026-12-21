@@ -44,6 +44,12 @@ impl From<sqlx::Error> for ViewsError {
     }
 }
 
+impl From<serde_json::Error> for ViewsError {
+    fn from(err: serde_json::Error) -> Self {
+        Self::Error(Box::new(err))
+    }
+}
+
 impl From<(sqlx::Error, AppId)> for ViewsError {
     fn from((err, app_id): (sqlx::Error, AppId)) -> Self {
         if is_fk_violation(&err) {

@@ -21,8 +21,7 @@ tasks:
       - components.json
       - '@group(pnpm-manifest)'
     deps:
-      - cherry-sdk-react:check
-      - cherry-sdui:catalogue-check
+      - cherry-a2ui:catalogue-check
 
   clean:
     script: rm -rf dist *.tsbuildinfo

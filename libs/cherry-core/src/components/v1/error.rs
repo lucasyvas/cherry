@@ -36,10 +36,10 @@ pub enum ComponentsError {
     #[error("a catalogue must keep at least one version")]
     LastVersion,
 
-    /// The catalogue is malformed (the underlying SDUI error is carried as the
+    /// The catalogue is malformed (the underlying A2UI error is carried as the
     /// source, not interpolated into the message).
     #[error("invalid components catalogue")]
-    InvalidCatalogue(#[from] cherry_sdui::Error),
+    InvalidCatalogue(#[from] cherry_a2ui::Error),
 
     /// An unexpected failure.
     #[error("an unexpected error occurred")]

@@ -4,12 +4,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Card, Input, Label, ViewReloadProvider, registry } from 'cherry-ui';
-import type { CherryClientConfig, PlanNode } from 'cherry-sdk-react';
-import { SduiProvider, SduiView, createCherryClient } from 'cherry-sdk-react';
+import { Button, Card, Input, Label, createCherryCatalog } from 'cherry-ui';
+import type { CherryClientConfig, RenderedSurface } from 'cherry-sdk-react';
+import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
 type Status = 'idle' | 'loading' | 'done' | 'error';
-type Tab = 'preview' | 'plan';
+type Tab = 'preview' | 'surface';
 
 const SAMPLES = [
   'show a grid of my expenses',
@@ -65,7 +65,7 @@ export default function Playground() {
   const [params, setParams] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [plan, setPlan] = useState<PlanNode | null>(null);
+  const [surface, setSurface] = useState<RenderedSurface | null>(null);
   const [tab, setTab] = useState<Tab>('preview');
   const [showSettings, setShowSettings] = useState(false);
 
@@ -98,9 +98,9 @@ export default function Playground() {
     try {
       if (id === '') {
         // Ad-hoc generation: keep the created view id so a filter can reload it.
-        setPlan(await client.loadLayout(prompt, { onViewCreated: setViewId }));
+        setSurface(await client.loadLayout(prompt, { onViewCreated: setViewId }));
       } else {
-        setPlan(await client.loadView(id));
+        setSurface(await client.loadView(id));
         setParams({});
 
         const url = new URL(window.location.href);
@@ -127,7 +127,7 @@ export default function Playground() {
     void generate();
   }, [generate]);
 
-  // A composite (the `filter`) asks the host to rebind the view's query params.
+  // The A2UI `filter` action asks the host to rebind the view's query params.
   const reload = useCallback(
     (next: Record<string, string>) => {
       const id = viewId.trim();
@@ -143,8 +143,8 @@ export default function Playground() {
 
       client
         .loadView(id, merged)
-        .then((nextPlan) => {
-          setPlan(nextPlan);
+        .then((nextSurface) => {
+          setSurface(nextSurface);
           setStatus('done');
         })
         .catch((err: unknown) => {
@@ -155,7 +155,7 @@ export default function Playground() {
     [client, viewId, params],
   );
 
-  const raw = plan === null ? '' : JSON.stringify(plan, null, 2);
+  const raw = surface === null ? '' : JSON.stringify(surface, null, 2);
   const canSubmit = status !== 'loading' && (prompt.trim() !== '' || viewId.trim() !== '');
 
   return (
@@ -165,8 +165,8 @@ export default function Playground() {
           <div className="flex flex-col gap-1">
             <h2 className="text-lg font-semibold tracking-tight">Playground</h2>
             <p className="text-sm text-muted-foreground">
-              Describe an interface and Cherry compiles it into a validated SDUI layout from your
-              data.
+              Describe an interface and Cherry compiles it into a validated A2UI surface from
+              your data.
             </p>
           </div>
 
@@ -258,7 +258,7 @@ export default function Playground() {
 
       <section className="flex min-w-0 flex-col gap-3">
         <div className="flex gap-1">
-          {(['preview', 'plan'] as const).map((value) => (
+          {(['preview', 'surface'] as const).map((value) => (
             <Button
               key={value}
               type="button"
@@ -266,7 +266,7 @@ export default function Playground() {
               size="sm"
               onClick={() => setTab(value)}
             >
-              {value === 'preview' ? 'Preview' : 'Plan'}
+              {value === 'preview' ? 'Preview' : 'A2UI'}
             </Button>
           ))}
         </div>
@@ -282,19 +282,16 @@ export default function Playground() {
             </div>
           )}
           {tab === 'preview' ? (
-            plan !== null ? (
-              <SduiProvider components={registry}>
-                <ViewReloadProvider
-                  viewId={viewId.trim() === '' ? null : viewId.trim()}
-                  reload={reload}
-                >
-                  <SduiView node={plan} />
-                </ViewReloadProvider>
-              </SduiProvider>
+            surface !== null ? (
+              <CherrySurface
+                layout={surface}
+                createCatalog={createCherryCatalog}
+                onReload={reload}
+              />
             ) : (
               status === 'idle' && (
                 <p className="text-sm text-muted-foreground">
-                  Generate a layout to see it here.
+                  Generate a view to see its A2UI surface here.
                 </p>
               )
             )

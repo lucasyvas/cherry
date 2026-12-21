@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Materialization integration: the stored, read-only query is run against the
-//! live cherry database and its single JSON text column parsed into a
-//! catalogue-checked node tree.
+//! Materialization integration: the stored A2UI surface plus the read-only
+//! query's single JSON text column compose a complete rendered surface.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,8 +10,9 @@
     reason = "integration test assertions"
 )]
 
-use cherry_render::{Catalogue, Dialect, Error, Params, materialize};
+use cherry_render::{Catalog, Dialect, Error, Params, SurfaceLayout, materialize};
 use secrecy::SecretString;
+use serde_json::json;
 
 /// The app-role connection URL, assembled from the process environment.
 fn database_url() -> SecretString {
@@ -27,28 +27,64 @@ fn database_url() -> SecretString {
     .into()
 }
 
-/// A catalogue with a single `box` component.
-fn catalogue() -> Catalogue {
-    Catalogue::parse(&serde_json::json!({
-        "schemaVersion": "1",
-        "components": { "box": { "description": "test box" } }
+/// An A2UI catalog with `screen` and `text`.
+fn catalog() -> Catalog {
+    Catalog::parse(&json!({
+        "protocolVersion": "1.0",
+        "catalogId": "urn:cherry:catalog:test",
+        "components": {
+            "screen": {
+                "type": "object",
+                "allowedParents": ["Surface"],
+                "properties": {
+                    "component": { "const": "screen" },
+                    "children": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/ChildList" }
+                },
+                "required": ["component"],
+                "additionalProperties": false
+            },
+            "text": {
+                "type": "object",
+                "properties": {
+                    "component": { "const": "text" },
+                    "text": { "$ref": "https://a2ui.org/specification/v1_0/common_types.json#/$defs/DynamicString" }
+                },
+                "required": ["component", "text"],
+                "additionalProperties": false
+            }
+        }
     }))
-    .expect("catalogue")
+    .expect("catalog")
+}
+
+/// A surface with a root screen and a data-bound text child.
+fn layout() -> SurfaceLayout {
+    catalog()
+        .parse_surface(json!({
+            "components": [
+                { "id": "root", "component": "screen", "children": ["message"] },
+                { "id": "message", "component": "text", "text": { "@path": "/data/message" } }
+            ]
+        }))
+        .expect("surface")
 }
 
 #[tokio::test]
-async fn materializes_a_single_json_text_column() {
-    let node = materialize(
+async fn materializes_data_into_a_rendered_surface() {
+    let surface = materialize(
         Dialect::Postgres,
         &database_url(),
-        "SELECT json_build_object('type', 'box')::text",
-        &catalogue(),
+        "SELECT json_build_object('message', 'hi')::text",
+        &layout(),
+        &catalog(),
         &Params::new(),
     )
     .await
     .unwrap();
 
-    assert_eq!(node.components.as_str(), "box");
+    assert_eq!(surface.catalog_id, "urn:cherry:catalog:test");
+    assert_eq!(surface.components.len(), 2);
+    assert_eq!(surface.data_model["data"]["message"], json!("hi"));
 }
 
 #[tokio::test]
@@ -57,7 +93,8 @@ async fn rejects_a_non_select_query() {
         Dialect::Postgres,
         &database_url(),
         "DELETE FROM cherry.users",
-        &catalogue(),
+        &layout(),
+        &catalog(),
         &Params::new(),
     )
     .await;
@@ -71,7 +108,8 @@ async fn rejects_a_result_that_is_not_one_json_text_column() {
         Dialect::Postgres,
         &database_url(),
         "SELECT 1",
-        &catalogue(),
+        &layout(),
+        &catalog(),
         &Params::new(),
     )
     .await;
@@ -84,8 +122,9 @@ async fn rejects_an_unreachable_database() {
     let error = materialize(
         Dialect::Postgres,
         &"postgres://user:pass@127.0.0.1:1/cherry".to_owned().into(),
-        "SELECT json_build_object('type', 'box')::text",
-        &catalogue(),
+        "SELECT json_build_object('message', 'hi')::text",
+        &layout(),
+        &catalog(),
         &Params::new(),
     )
     .await;
@@ -100,8 +139,9 @@ async fn rejects_a_supplied_but_unbound_parameter() {
     let error = materialize(
         Dialect::Postgres,
         &database_url(),
-        "SELECT json_build_object('type', 'box')::text",
-        &catalogue(),
+        "SELECT json_build_object('message', 'hi')::text",
+        &layout(),
+        &catalog(),
         &params,
     )
     .await;
@@ -114,8 +154,9 @@ async fn rejects_a_result_with_no_rows() {
     let error = materialize(
         Dialect::Postgres,
         &database_url(),
-        "SELECT json_build_object('type', 'box')::text WHERE false",
-        &catalogue(),
+        "SELECT json_build_object('message', 'hi')::text WHERE false",
+        &layout(),
+        &catalog(),
         &Params::new(),
     )
     .await;
@@ -129,10 +170,31 @@ async fn rejects_a_result_with_more_than_one_column() {
         Dialect::Postgres,
         &database_url(),
         "SELECT 1, 2",
-        &catalogue(),
+        &layout(),
+        &catalog(),
         &Params::new(),
     )
     .await;
 
     assert!(matches!(error, Err(Error::Tool(_))));
+}
+
+#[tokio::test]
+async fn rejects_a_stored_surface_that_violates_its_pinned_catalog() {
+    let invalid = SurfaceLayout {
+        components: vec![json!({ "id": "root", "component": "ghost" })],
+        data_model: None,
+    };
+
+    let error = materialize(
+        Dialect::Postgres,
+        &database_url(),
+        "SELECT json_build_object('message', 'hi')::text",
+        &invalid,
+        &catalog(),
+        &Params::new(),
+    )
+    .await;
+
+    assert!(matches!(error, Err(Error::A2ui(_))));
 }

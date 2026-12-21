@@ -18,8 +18,6 @@ tasks:
       - src/**
       - tsconfig.json
       - '@group(pnpm-manifest)'
-    deps:
-      - cherry-sdk:build
 
   clean:
     script: rm -rf dist *.tsbuildinfo

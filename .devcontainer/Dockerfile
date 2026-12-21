@@ -59,7 +59,7 @@ ENV PATH=/home/dev/.local/bin:$PATH
 USER dev
 
 # mise owns the toolchain (Rust, Node, pnpm, moon, nextest, wasm-pack, cargo-llvm-cov,
-# lefthook, addlicense, the devcontainer CLI). Install it into the image so tests and the
+# addlicense, the devcontainer CLI). Install it into the image so tests and the
 # dev container start with it: `tools:install`/`tools:update` own the toolchain, and app
 # dependencies (`deps:*`) are installed separately. `mise.lock` pins the resolved versions
 # (both linux arches), so `--locked` is reproducible and any tool bump invalidates the

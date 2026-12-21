@@ -34,7 +34,7 @@ pub mod utils;
 pub mod views;
 
 pub use apps::{App, AppId, AppsError};
-pub use cherry_render::SduiNode;
+pub use cherry_render::{RenderedSurface, SurfaceLayout};
 
 pub use components::{
     Components, ComponentsError, ComponentsId, ComponentsVersion, ComponentsVersionId,

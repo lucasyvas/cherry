@@ -6,7 +6,7 @@
 
 pub mod v1;
 
-pub use cherry_sdui::Catalogue;
+pub use cherry_a2ui::Catalog;
 
 pub use v1::{
     Components, ComponentsError, ComponentsId, ComponentsService, ComponentsVersion,

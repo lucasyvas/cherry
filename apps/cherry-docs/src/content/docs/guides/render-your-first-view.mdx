@@ -6,7 +6,7 @@ description: Drive the compile → render → read loop over the HTTP API.
 import { Steps, Aside } from '@astrojs/starlight/components';
 
 A view is created from a prompt, rendered in the background, then read back as a materialized
-plan. This guide drives the whole loop with `curl`.
+A2UI surface. This guide drives the whole loop with `curl`.
 
 Set up your shell with an organization, an app, and a database you have registered:
 
@@ -54,14 +54,20 @@ The response wraps everything in a `data` envelope:
     "id": "…",
     "prompt": "list my recent orders",
     "version": 1,
-    "layout": { "type": "screen", "children": [ … ] }
+    "layout": {
+      "catalogId": "urn:cherry:catalog:…",
+      "components": [
+        { "id": "root", "component": "screen", "children": [ … ] }
+      ],
+      "dataModel": { "data": { … }, "ui": { … } }
+    }
   }
 }
 ```
 
 <Aside type="note">
-The `layout` is rebuilt from your data on every read. Saving a new catalogue version does not
-overwrite the plan — the view stays pinned to the version it was validated against.
+The A2UI surface is materialized from your data on every read. Saving a new catalogue version
+does not overwrite the layout — the view stays pinned to the version it was validated against.
 </Aside>
 
-Next: [Embed the SDK](/guides/embed-the-sdk/) to render this plan in your own app.
+Next: [Embed the SDK](/guides/embed-the-sdk/) to render this surface in your own app.

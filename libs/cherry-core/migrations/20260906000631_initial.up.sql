@@ -634,9 +634,9 @@ CREATE INDEX idx_views_components_id_not_deleted ON cherry.views (org_id, compon
 CREATE INDEX idx_views_database_id_not_deleted ON cherry.views (database_id) WHERE deleted_at IS NULL;
 
 -- View layouts: a view's compiled artifacts. Each row pins the exact catalogue
--- version the winning query was generated and validated against; the two
--- composite FKs guarantee the version belongs to the view's (== its app's)
--- catalogue. One row per (view, version); a re-render upserts it.
+-- version the winning query and validated A2UI surface layout were generated
+-- against; the two composite FKs guarantee the version belongs to the view's
+-- (== its app's) catalogue. One row per (view, version); a re-render upserts it.
 CREATE FUNCTION cherry.soft_delete_view_layout() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = cherry
 AS $$
@@ -656,6 +656,7 @@ CREATE TABLE cherry.view_layouts (
     components_id         uuid NOT NULL,
     components_version_id uuid NOT NULL,
     query                 text NOT NULL,
+    layout                jsonb NOT NULL,
     created_at            timestamptz NOT NULL DEFAULT now(),
     updated_at            timestamptz NOT NULL DEFAULT now(),
     deleted_at            timestamptz,
@@ -674,7 +675,7 @@ CREATE POLICY org_isolation ON cherry.view_layouts USING (cherry.org_scope(org_i
 CREATE TRIGGER set_audit_fields BEFORE INSERT OR UPDATE ON cherry.view_layouts FOR EACH ROW EXECUTE FUNCTION cherry.set_audit_fields();
 
 CREATE VIEW cherry.vw_view_layouts WITH (security_invoker = true) AS
-    SELECT org_id, id, view_id, components_id, components_version_id, query, created_at, updated_at, created_by, updated_by
+    SELECT org_id, id, view_id, components_id, components_version_id, query, layout, created_at, updated_at, created_by, updated_by
     FROM cherry.view_layouts WHERE deleted_at IS NULL;
 
 CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_view_layouts

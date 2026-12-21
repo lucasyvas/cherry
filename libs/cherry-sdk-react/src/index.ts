@@ -4,36 +4,21 @@
  */
 
 /**
- * cherry-sdk-react: the React binder over `cherry-sdk-js`.
- *
- * Only the registry + `SduiView` walk live here; the plan types, parsing, and
- * HTTP client are re-exported from `cherry-sdk-js` so an app needs one import.
+ * cherry-sdk-react: the Cherry host over the official `@a2ui/react` renderer,
+ * plus re-exports of the framework-agnostic HTTP client and surface types.
  */
 
-export { SduiProvider, SduiView, defineComponents, useRegistry } from './render';
-export type { Bound, ComponentsRenderer } from './render';
+export { CherrySurface } from './surface';
+export type { CherryCatalogFactory, CherrySurfaceProps } from './surface';
 
-export { CherryStore, useCherryStore, useStore } from './store';
-
-export {
-  CHERRY_STORE,
-  canonicalCatalogue,
-  createCherryClient,
-  createStore,
-  initSdk,
-  parseNode,
-  scalar,
-  storeState,
-} from 'cherry-sdk-js';
+export { createCherryClient } from 'cherry-sdk-js';
 
 export type {
+  A2uiComponent,
   CherryClient,
   CherryClientConfig,
   Components,
   ComponentsVersion,
-  PlanNode,
-  PlanValue,
-  Scalar,
-  Store,
+  RenderedSurface,
   View,
 } from 'cherry-sdk-js';

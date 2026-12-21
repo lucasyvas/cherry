@@ -8,7 +8,7 @@
 //! declared primitive so an absent value can be a correctly-typed `NULL`.
 //! Single braces are ordinary SQL text.
 
-use cherry_sdui::{ParamDefinition, ParamType, Scalar};
+use cherry_a2ui::{ParamDefinition, ParamType, Scalar};
 use regex::Regex;
 use sqlx::any::AnyArguments;
 use sqlx::query::Query;

@@ -44,7 +44,7 @@ pub struct CreateComponents {
     /// The catalogue document to store as the first version.
     #[cfg_attr(
         feature = "openapi",
-        schema(value_type = cherry_core::components::Catalogue)
+        schema(value_type = Object)
     )]
     pub catalogue: Value,
 }
@@ -61,7 +61,7 @@ pub struct CreateComponentsVersion {
     /// The catalogue document to store as the next version.
     #[cfg_attr(
         feature = "openapi",
-        schema(value_type = cherry_core::components::Catalogue)
+        schema(value_type = Object)
     )]
     pub catalogue: Value,
 }

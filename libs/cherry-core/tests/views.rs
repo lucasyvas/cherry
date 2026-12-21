@@ -14,7 +14,7 @@ mod utils;
 
 use cherry_core::databases::Name;
 use cherry_core::{AppId, AppsError, Pagination, PromptText, ViewId, ViewsError};
-use utils::{Harness, catalogue_document};
+use utils::{Harness, catalogue_document, surface_layout};
 
 const URL: &str = "postgres://user:pass@localhost/view-fixture";
 
@@ -69,10 +69,13 @@ async fn upserts_a_view_layout() {
         .upsert_layout(
             Some(&mut tx.as_org()),
             org,
-            fixture.view.id,
-            fixture.catalogue.components_id,
-            fixture.catalogue.id,
-            "SELECT 1",
+            cherry_core::views::ViewLayout::new(
+                fixture.view.id,
+                fixture.catalogue.components_id,
+                fixture.catalogue.id,
+                "SELECT 1".to_owned(),
+                surface_layout(),
+            ),
         )
         .await
         .unwrap();
@@ -108,10 +111,13 @@ async fn returns_the_newest_rendered_version() {
         .upsert_layout(
             Some(&mut tx.as_org()),
             org,
-            fixture.view.id,
-            fixture.catalogue.components_id,
-            fixture.catalogue.id,
-            "SELECT 1",
+            cherry_core::views::ViewLayout::new(
+                fixture.view.id,
+                fixture.catalogue.components_id,
+                fixture.catalogue.id,
+                "SELECT 1".to_owned(),
+                surface_layout(),
+            ),
         )
         .await
         .unwrap();
