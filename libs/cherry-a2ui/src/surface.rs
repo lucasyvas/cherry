@@ -257,4 +257,156 @@ mod tests {
             "urn:cherry:catalog:test"
         );
     }
+
+    #[test]
+    fn reports_accessors_and_distinct_filter_params() {
+        let layout = SurfaceLayout {
+            components: vec![
+                json!({ "id": "root", "component": "screen" }),
+                json!({ "id": "a", "component": "filter", "param": "status" }),
+                json!({ "id": "b", "component": "filter", "param": "search" }),
+                json!({ "id": "c", "component": "filter", "param": "status" }),
+                json!({ "id": "d", "component": "filter" }),
+                json!({ "id": "e", "component": "text", "param": "ignored" }),
+            ],
+            data_model: None,
+        };
+
+        assert_eq!(layout.components().len(), 6);
+        assert_eq!(layout.data_model(), None);
+
+        assert_eq!(
+            layout.query_params(),
+            vec!["search".to_owned(), "status".to_owned()]
+        );
+    }
+
+    #[test]
+    fn composes_defaults_and_reports_invalid_ui_state() {
+        let catalog = catalog();
+
+        let layout = SurfaceLayout {
+            components: Vec::new(),
+            data_model: None,
+        };
+
+        let model = layout
+            .compose_data_model(&catalog, None, &BTreeMap::new())
+            .unwrap();
+
+        assert_eq!(model["ui"]["search"], json!(""));
+
+        let invalid_value = layout.compose_data_model(
+            &catalog,
+            None,
+            &BTreeMap::from([("search".to_owned(), "x".to_owned())]),
+        );
+
+        assert!(invalid_value.is_ok());
+
+        let mut bad_ui = SurfaceLayout {
+            components: Vec::new(),
+            data_model: Some(
+                json!({ "ui": "not-an-object" })
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+        };
+
+        assert!(matches!(
+            bad_ui.compose_data_model(&catalog, None, &BTreeMap::new()),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        // A numeric parameter rejects a non-numeric request value.
+        let numeric = Catalog::parse(&json!({
+            "protocolVersion": "1.0",
+            "catalogId": "urn:cherry:catalog:test",
+            "components": {
+                "screen": {
+                    "type": "object",
+                    "properties": { "component": { "const": "screen" } },
+                    "required": ["component"]
+                }
+            },
+            "metadata": {
+                "extensions": {
+                    "cherryQueryParams": {
+                        "limit": { "description": "limit", "type": "number" }
+                    }
+                }
+            }
+        }))
+        .unwrap();
+
+        bad_ui.data_model = None;
+
+        assert!(matches!(
+            bad_ui.compose_data_model(
+                &numeric,
+                None,
+                &BTreeMap::from([("limit".to_owned(), "nope".to_owned())])
+            ),
+            Err(Error::InvalidParamValue { .. })
+        ));
+    }
+
+    #[test]
+    fn ignores_malformed_components_and_filter_params_in_query_params() {
+        let layout = SurfaceLayout {
+            components: vec![
+                json!("not-an-object"),
+                json!(42),
+                json!({ "component": "filter", "param": 7 }),
+                json!({ "id": "f", "component": "filter", "param": "search" }),
+            ],
+            data_model: None,
+        };
+
+        assert_eq!(layout.query_params(), vec!["search".to_owned()]);
+    }
+
+    #[test]
+    fn composes_without_query_data_or_declared_params() {
+        let catalog = Catalog::parse(&json!({
+            "protocolVersion": "1.0",
+            "catalogId": "urn:cherry:catalog:test",
+            "components": {
+                "screen": {
+                    "type": "object",
+                    "properties": { "component": { "const": "screen" } },
+                    "required": ["component"]
+                }
+            }
+        }))
+        .unwrap();
+
+        let layout = SurfaceLayout {
+            components: Vec::new(),
+            data_model: Some(
+                json!({ "ui": { "existing": true }, "static": "value" })
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+        };
+
+        assert_eq!(
+            layout.data_model().unwrap().get("static"),
+            Some(&json!("value"))
+        );
+
+        let model = layout
+            .compose_data_model(&catalog, None, &BTreeMap::new())
+            .unwrap();
+
+        assert!(model.get("data").is_none());
+        assert_eq!(model["ui"]["existing"], json!(true));
+
+        let serialized = serde_json::to_value(&layout).unwrap();
+        let round_tripped: SurfaceLayout = serde_json::from_value(serialized).unwrap();
+
+        assert_eq!(round_tripped, layout);
+    }
 }

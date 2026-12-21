@@ -417,4 +417,73 @@ mod tests {
         assert!(!should_stop(&request, 1, &["get_db_schema".into()]));
         assert!(should_stop(&request, 2, &["query_db".into()]));
     }
+
+    #[test]
+    fn stop_conditions_are_optional() {
+        assert!(!should_stop(&request(None), 1, &["query_db".into()]));
+    }
+
+    #[test]
+    fn default_retry_and_empty_details_are_handled() {
+        let request = request(None);
+        let default_message = retry_message(&request);
+
+        assert!(default_message.contains("did not conform"));
+        assert_eq!(correction_message(&request, ""), default_message);
+        assert_eq!(error_chain(&Detail("alone")), "alone");
+    }
+
+    #[test]
+    fn outbound_calls_echo_the_provider_shape() {
+        let call = ClientToolCall {
+            id: "call-1".into(),
+            name: "query_db".into(),
+            arguments: r#"{"sql":"SELECT 1"}"#.into(),
+        };
+
+        let outbound = outbound_call(&call);
+
+        assert_eq!(outbound.id, "call-1");
+        assert_eq!(outbound.kind, "function");
+        assert_eq!(outbound.function.name, "query_db");
+        assert_eq!(outbound.function.arguments, r#"{"sql":"SELECT 1"}"#);
+    }
+
+    #[test]
+    fn execute_tool_returns_outputs_and_model_visible_errors() {
+        let ok_tool = Tool::new("echo", "echo", serde_json::json!({}), |args| {
+            Ok(format!("echoed {args}"))
+        });
+        let error_tool = Tool::new("fail", "fail", serde_json::json!({}), |_| {
+            Err("tool exploded".into())
+        });
+
+        let tools = vec![ok_tool, error_tool];
+
+        let call = |name: &str, arguments: &str| ClientToolCall {
+            id: "id".into(),
+            name: name.into(),
+            arguments: arguments.into(),
+        };
+
+        assert_eq!(
+            execute_tool(&tools, &call("echo", r#"{"x":1}"#)),
+            r#"echoed {"x":1}"#
+        );
+
+        assert_eq!(
+            execute_tool(&tools, &call("fail", "{}")),
+            "Error: tool exploded"
+        );
+
+        assert_eq!(
+            execute_tool(&tools, &call("missing", "{}")),
+            "Error: unknown tool `missing`"
+        );
+
+        assert_eq!(
+            execute_tool(&tools, &call("echo", "not-json")),
+            r#"echoed "not-json""#
+        );
+    }
 }

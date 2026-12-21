@@ -96,3 +96,52 @@ impl Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn details_and_displays_every_variant() {
+        let cases = [
+            Error::InvalidCatalog {
+                detail: "bad".into(),
+            },
+            Error::UnsupportedProtocol {
+                found: "0.9".into(),
+            },
+            Error::InvalidSurface {
+                detail: "bad".into(),
+            },
+            Error::UnknownComponent {
+                component: "card".into(),
+            },
+            Error::UnknownParam { param: "q".into() },
+            Error::UnboundParam { param: "q".into() },
+            Error::InvalidParamValue {
+                param: "limit".into(),
+                detail: "not a number".into(),
+            },
+        ];
+
+        assert!(cases[0].detail().contains("bad"));
+        assert!(cases[1].detail().contains("0.9"));
+        assert_eq!(cases[2].detail(), "bad");
+        assert!(cases[3].detail().contains("card"));
+        assert!(cases[4].detail().contains("q"));
+        assert!(cases[5].detail().contains("q"));
+        assert!(cases[6].detail().contains("limit"));
+
+        for case in &cases {
+            assert!(!case.to_string().is_empty());
+        }
+
+        let json = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+        let json = Error::from(json);
+
+        assert!(!json.detail().is_empty());
+        assert_eq!(json.to_string(), "invalid JSON");
+    }
+}

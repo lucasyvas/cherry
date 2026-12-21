@@ -598,4 +598,147 @@ mod tests {
             .is_ok()
         );
     }
+
+    #[test]
+    fn builder_requires_an_ai_config() {
+        let error = Cherry::builder().build().err().unwrap();
+        assert!(matches!(error, Error::Tool(message) if message.contains("AI config")));
+    }
+
+    #[test]
+    fn winning_query_is_the_last_sql_tool_call() {
+        let calls = vec![
+            cherry_ai::ToolCall {
+                name: "get_ui_component".into(),
+                input: serde_json::json!({ "sql": "SELECT 'ignored'" }),
+            },
+            cherry_ai::ToolCall {
+                name: "query_db".into(),
+                input: serde_json::json!({ "sql": "SELECT 1" }),
+            },
+            cherry_ai::ToolCall {
+                name: "query_db".into(),
+                input: serde_json::json!({ "sql": "SELECT 2" }),
+            },
+        ];
+
+        assert_eq!(winning_query(&calls), "SELECT 2");
+        assert_eq!(winning_query(&[]), "");
+
+        assert_eq!(
+            winning_query(&[cherry_ai::ToolCall {
+                name: "query_db".into(),
+                input: serde_json::json!({}),
+            }]),
+            ""
+        );
+    }
+
+    #[test]
+    fn corrective_message_restates_the_contract() {
+        let message = corrective_message();
+
+        assert!(message.contains("A2UI surface"));
+        assert!(message.contains("query_db"));
+        assert!(message.contains("ASCII component ids"));
+        assert!(message.contains("{{name}}"));
+    }
+
+    #[test]
+    fn verify_query_params_rejects_unknown_and_malformed_input() {
+        let catalog = filter_catalog();
+
+        let layout = SurfaceLayout {
+            components: vec![
+                serde_json::json!({ "id": "root", "component": "screen", "children": ["f"] }),
+                serde_json::json!({
+                    "id": "f",
+                    "component": "filter",
+                    "param": "unknown",
+                    "label": "Unknown"
+                }),
+            ],
+            data_model: None,
+        };
+
+        assert!(matches!(
+            verify_query_params(&catalog, &layout, "SELECT 1", Dialect::Postgres),
+            Err(Error::UnknownParam { param }) if param == "unknown"
+        ));
+
+        let layout = filter_layout(&catalog);
+
+        assert!(matches!(
+            verify_query_params(&catalog, &layout, "SELECT {{search", Dialect::Postgres),
+            Err(Error::Tool(_))
+        ));
+    }
+
+    fn ai_config() -> AiConfig {
+        AiConfig {
+            base_url: "http://localhost".into(),
+            api_key: "k".into(),
+            model: "m".into(),
+            provider_name: "t".into(),
+        }
+    }
+
+    #[test]
+    fn parse_layout_trims_surrounding_whitespace() {
+        let catalog = screen_catalog();
+
+        assert!(
+            parse_layout(
+                &catalog,
+                "\n  {\"components\":[{\"id\":\"root\",\"component\":\"screen\",\"title\":\"x\"}]}  \n"
+            )
+            .is_ok()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn verify_query_result_rejects_an_empty_query_before_using_the_pool() {
+        sqlx::any::install_default_drivers();
+
+        let pool = sqlx::any::AnyPoolOptions::new()
+            .connect_lazy("postgres://user:pass@127.0.0.1:1/cherry")
+            .unwrap();
+
+        let layout = SurfaceLayout {
+            components: vec![
+                serde_json::json!({ "id": "root", "component": "screen", "title": "x" }),
+            ],
+            data_model: None,
+        };
+
+        let error = verify_query_result(&pool, &layout, "   ", Dialect::Postgres, &BTreeMap::new())
+            .unwrap_err();
+
+        assert!(matches!(error, Error::Query(message) if message.contains("no SQL")));
+    }
+
+    #[tokio::test]
+    async fn generate_text_reports_a_database_connection_failure() {
+        let cherry = Cherry::builder()
+            .ai(ai_config())
+            .max_attempts(2)
+            .build()
+            .unwrap();
+
+        let error = cherry
+            .generate_text(
+                "show customers",
+                GenerateArgs {
+                    dialect: Dialect::Postgres,
+                    database_url: SecretString::from("not a database url".to_owned()),
+                    schema: "public".into(),
+                    components: screen_catalog(),
+                    ai: None,
+                },
+            )
+            .await
+            .unwrap_err();
+
+        assert!(matches!(error, Error::Tool(message) if message.contains("failed to connect")));
+    }
 }

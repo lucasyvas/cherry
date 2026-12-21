@@ -69,6 +69,8 @@ impl From<cherry_ai::Error<Error>> for Error {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
     use super::Error;
     use cherry_ai::Error as AiError;
 
@@ -109,5 +111,34 @@ mod tests {
             error.to_string(),
             "the surface did not satisfy the components catalog"
         );
+    }
+
+    #[test]
+    fn every_variant_has_a_message() {
+        let cases = [
+            Error::Ai("provider".into()),
+            Error::Tool("tool".into()),
+            Error::Query("query".into()),
+            Error::A2ui(cherry_a2ui::Error::UnknownComponent {
+                component: "card".into(),
+            }),
+            Error::Serde(serde_json::from_str::<serde_json::Value>("{").unwrap_err()),
+            Error::EmptyResponse,
+            Error::UnknownParam { param: "q".into() },
+            Error::UnboundParam { param: "q".into() },
+            Error::UnusedParam { param: "q".into() },
+            Error::InvalidBinding {
+                detail: "missing".into(),
+            },
+        ];
+
+        for case in &cases {
+            assert!(!case.to_string().is_empty());
+        }
+
+        assert_eq!(cases[0].to_string(), "ai error: provider");
+        assert_eq!(cases[1].to_string(), "tool error: tool");
+        assert_eq!(cases[2].to_string(), "the view query is invalid: query");
+        assert_eq!(cases[5].to_string(), "the model returned an empty response");
     }
 }

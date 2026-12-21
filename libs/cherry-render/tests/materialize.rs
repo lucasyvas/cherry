@@ -198,3 +198,42 @@ async fn rejects_a_stored_surface_that_violates_its_pinned_catalog() {
 
     assert!(matches!(error, Err(Error::A2ui(_))));
 }
+
+#[tokio::test]
+async fn rejects_a_query_that_fails_at_execution_time() {
+    let error = materialize(
+        Dialect::Postgres,
+        &database_url(),
+        "SELECT * FROM cherry.missing_table_for_materialize_test",
+        &layout(),
+        &catalog(),
+        &Params::new(),
+    )
+    .await;
+
+    assert!(matches!(error, Err(Error::Tool(_))));
+}
+
+#[tokio::test]
+async fn rejects_a_stored_non_object_ui_data_model() {
+    let mut surface = layout();
+
+    surface.data_model = Some(
+        json!({ "ui": "not-an-object" })
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+
+    let error = materialize(
+        Dialect::Postgres,
+        &database_url(),
+        "SELECT json_build_object('message', 'hi')::text",
+        &surface,
+        &catalog(),
+        &Params::new(),
+    )
+    .await;
+
+    assert!(matches!(error, Err(Error::A2ui(_))));
+}

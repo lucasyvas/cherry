@@ -81,3 +81,73 @@ async fn validate(path: &Path) -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+    use serde_json::json;
+
+    fn unique_path(name: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        std::env::temp_dir().join(format!(
+            "cherry-a2ui-{name}-{}-{nanos}.json",
+            std::process::id()
+        ))
+    }
+
+    fn temp_file(name: &str, contents: &str) -> std::path::PathBuf {
+        let path = unique_path(name);
+
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+
+    fn valid_catalog() -> String {
+        json!({
+            "protocolVersion": "1.0",
+            "catalogId": "urn:cherry:catalog:test",
+            "components": {
+                "screen": {
+                    "type": "object",
+                    "properties": { "component": { "const": "screen" } },
+                    "required": ["component"]
+                }
+            }
+        })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn validate_accepts_a_valid_catalog_file() {
+        let path = temp_file("valid", &valid_catalog());
+        let code = validate(&path).await;
+        let _ = std::fs::remove_file(path);
+
+        assert_eq!(code, ExitCode::SUCCESS);
+    }
+
+    #[tokio::test]
+    async fn validate_rejects_unreadable_invalid_json_and_invalid_catalog_files() {
+        let missing = unique_path("missing-catalog");
+
+        assert_eq!(validate(&missing).await, ExitCode::FAILURE);
+
+        let invalid_json = temp_file("invalid-json", "{");
+        let code = validate(&invalid_json).await;
+        let _ = std::fs::remove_file(invalid_json);
+
+        assert_eq!(code, ExitCode::FAILURE);
+
+        let invalid_catalog = temp_file("invalid-catalog", r#"{"protocolVersion":"1.0"}"#);
+        let code = validate(&invalid_catalog).await;
+        let _ = std::fs::remove_file(invalid_catalog);
+
+        assert_eq!(code, ExitCode::FAILURE);
+    }
+}

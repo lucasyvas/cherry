@@ -522,4 +522,286 @@ mod tests {
         assert!(detail.contains("/data/categories"));
         assert!(detail.contains("category"));
     }
+
+    #[test]
+    fn accepts_root_ui_and_static_data_model_bindings() {
+        let mut layout = layout(vec![
+            json!(1),
+            json!({ "id": 5, "component": "ignored" }),
+            json!({
+                "id": "root",
+                "component": "screen",
+                "children": ["card"],
+                "title": { "@path": "/" },
+                "value": { "@path": "/ui/search" },
+                "all": { "@path": "/data" },
+                "staticValue": { "@path": "/static" },
+                "nestedStatic": { "@path": "/static/flag" }
+            }),
+            json!({
+                "id": "card",
+                "component": "text",
+                "text": { "@path": "/data/nested/value" }
+            }),
+        ]);
+
+        layout.data_model = Some(
+            json!({ "static": { "flag": true } })
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+
+        let data = json!({ "nested": { "value": "ok" } });
+
+        assert!(verify(&layout, &data).is_ok());
+    }
+
+    #[test]
+    fn reports_missing_data_when_the_result_is_not_an_object() {
+        let surface = layout(vec![
+            json!({
+                "id": "root",
+                "component": "screen",
+                "children": ["card"]
+            }),
+            json!({
+                "id": "card",
+                "component": "text",
+                "text": { "@path": "/data/missing" }
+            }),
+            json!({
+                "id": "unused",
+                "component": "text",
+                "text": { "@path": "/data/missing2" }
+            }),
+        ]);
+
+        let error = verify(&surface, &json!(42)).unwrap_err();
+
+        let Error::InvalidBinding { detail } = error else {
+            panic!("expected InvalidBinding");
+        };
+
+        assert!(detail.contains("/data/missing"));
+        assert!(detail.contains("available keys: none"));
+
+        let mut root_layout = layout(vec![json!({
+            "id": "root",
+            "component": "screen",
+            "title": { "@path": "/unused" }
+        })]);
+
+        root_layout.data_model = None;
+
+        let error = verify(&root_layout, &json!({})).unwrap_err();
+
+        assert!(error.to_string().contains("missing query data"));
+    }
+
+    #[test]
+    fn reports_non_array_template_paths_and_valid_nested_templates() {
+        let layout = layout(vec![
+            json!({
+                "id": "root",
+                "component": "screen",
+                "children": { "componentId": "row", "path": "/data/rows" }
+            }),
+            json!({
+                "id": "row",
+                "component": "table_row",
+                "children": { "componentId": "cell", "path": "cells" }
+            }),
+            json!({
+                "id": "cell",
+                "component": "table_cell",
+                "text": { "@path": "name" }
+            }),
+        ]);
+
+        let ok = verify(
+            &layout,
+            &json!({
+                "rows": [
+                    { "cells": [{ "name": "Ada" }] },
+                    { "cells": [{ "name": "Grace" }] }
+                ]
+            }),
+        );
+
+        assert!(ok.is_ok());
+
+        let error = verify(&layout, &json!({ "rows": [{ "cells": "not-an-array" }] })).unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("template path `cells` is not an array")
+        );
+
+        let error = verify(
+            &layout,
+            &json!({ "rows": [{ "cells": [{ "other": "x" }] }] }),
+        )
+        .unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("binding `name` does not exist in items")
+        );
+    }
+
+    #[test]
+    fn ignores_unresolvable_template_paths_without_panicking() {
+        let root_with_path = |path: &str| {
+            layout(vec![
+                json!({
+                    "id": "root",
+                    "component": "screen",
+                    "children": { "componentId": "row", "path": path }
+                }),
+                json!({
+                    "id": "row",
+                    "component": "text",
+                    "text": { "@path": "name" }
+                }),
+            ])
+        };
+
+        let data = json!({ "rows": [{ "name": "Ada" }] });
+
+        assert!(verify(&root_with_path("/data"), &data).is_ok());
+        assert!(verify(&root_with_path("relative"), &data).is_ok());
+
+        for path in ["/datafoo", "/other"] {
+            let error = verify(&root_with_path(path), &data).unwrap_err();
+            assert!(
+                error.to_string().contains("does not exist"),
+                "unexpected error for {path}: {error}"
+            );
+        }
+
+        // A template child with a missing path is left to structural validation.
+        let missing_path = layout(vec![
+            json!({
+                "id": "root",
+                "component": "screen",
+                "children": { "componentId": "row" }
+            }),
+            json!({ "id": "row", "component": "text", "text": "x" }),
+        ]);
+
+        assert!(verify(&missing_path, &data).is_ok());
+    }
+
+    #[test]
+    fn tolerates_cycles_unknown_children_and_non_template_children() {
+        let cyclic = layout(vec![
+            json!({ "id": "root", "component": "screen", "children": ["child"] }),
+            json!({ "id": "child", "component": "text", "text": "x", "children": ["root"] }),
+        ]);
+
+        assert!(verify(&cyclic, &json!({})).is_ok());
+
+        let unknown_child = layout(vec![json!({
+            "id": "root",
+            "component": "screen",
+            "children": ["ghost"]
+        })]);
+
+        assert!(verify(&unknown_child, &json!({})).is_ok());
+
+        let invalid_children = layout(vec![json!({
+            "id": "root",
+            "component": "screen",
+            "children": 42
+        })]);
+
+        assert!(verify(&invalid_children, &json!({})).is_ok());
+
+        let template_without_component = layout(vec![json!({
+            "id": "root",
+            "component": "screen",
+            "children": { "path": "/data/rows" }
+        })]);
+
+        assert!(verify(&template_without_component, &json!({ "rows": [] })).is_ok());
+    }
+
+    #[test]
+    fn reports_empty_object_and_non_object_template_item_keys() {
+        let empty_object = layout(vec![json!({
+            "id": "root",
+            "component": "screen",
+            "text": { "@path": "/data/missing" }
+        })]);
+
+        let error = verify(&empty_object, &json!({})).unwrap_err();
+
+        assert!(error.to_string().contains("available keys: none"));
+
+        let non_object_items = layout(vec![
+            json!({
+                "id": "root",
+                "component": "screen",
+                "children": { "componentId": "row", "path": "/data/rows" }
+            }),
+            json!({
+                "id": "row",
+                "component": "text",
+                "text": { "@path": "name" }
+            }),
+        ]);
+
+        let error = verify(&non_object_items, &json!({ "rows": [1, 2] })).unwrap_err();
+
+        assert!(error.to_string().contains("available keys: none"));
+    }
+
+    #[test]
+    fn skips_nested_template_items_that_lack_the_relative_path() {
+        let nested = layout(vec![
+            json!({
+                "id": "root",
+                "component": "screen",
+                "children": { "componentId": "row", "path": "/data/rows" }
+            }),
+            json!({
+                "id": "row",
+                "component": "row",
+                "children": { "componentId": "cell", "path": "cells" }
+            }),
+            json!({
+                "id": "cell",
+                "component": "text",
+                "text": { "@path": "name" }
+            }),
+        ]);
+
+        let data = json!({
+            "rows": [
+                { "cells": [{ "name": "Ada" }] },
+                {}
+            ]
+        });
+
+        assert!(verify(&nested, &data).is_ok());
+    }
+
+    #[test]
+    fn root_key_errors_include_static_data_model_keys() {
+        let mut layout = layout(vec![json!({
+            "id": "root",
+            "component": "screen",
+            "title": { "@path": "/missing" }
+        })]);
+
+        layout.data_model = Some(json!({ "static": true }).as_object().unwrap().clone());
+
+        let error = verify(&layout, &json!({})).unwrap_err();
+        let message = error.to_string();
+
+        assert!(message.contains("available root keys: data, static, ui"));
+    }
 }

@@ -725,13 +725,15 @@ fn register_child_link(
         });
     }
 
-    if let Some(existing) = parent_of.insert(child_id.to_owned(), id.to_owned()) {
+    if let Some(existing) = parent_of.get(child_id) {
         return Err(Error::InvalidSurface {
             detail: format!(
                 "component `{child_id}` has multiple parents (`{existing}` and `{id}`)"
             ),
         });
     }
+
+    parent_of.insert(child_id.to_owned(), id.to_owned());
 
     children_of
         .entry(id.to_owned())
@@ -1033,5 +1035,717 @@ mod tests {
         }));
 
         assert!(matches!(reserved, Err(Error::InvalidSurface { .. })));
+    }
+
+    fn detail_of(error: Error) -> String {
+        match error {
+            Error::InvalidCatalog { detail }
+            | Error::InvalidSurface { detail }
+            | Error::InvalidParamValue { detail, .. } => detail,
+            other => other.to_string(),
+        }
+    }
+
+    #[test]
+    fn exposes_catalog_metadata_and_component_accessors() {
+        let catalog = Catalog::parse(&catalog_value()).unwrap();
+
+        assert_eq!(catalog.value()["protocolVersion"], "1.0");
+        assert!(!catalog.is_empty());
+        assert_eq!(catalog.component("nope"), None);
+
+        let names: Vec<&str> = catalog.iter().map(|(name, _)| name).collect();
+
+        assert_eq!(names, vec!["filter", "screen", "text"]);
+
+        let screen = catalog.component("screen").unwrap();
+
+        assert_eq!(screen.name(), "screen");
+        assert_eq!(screen.description(), "root");
+
+        assert_eq!(
+            screen.schema()["properties"]["component"]["const"],
+            "screen"
+        );
+
+        assert_eq!(screen.allowed_parents(), Some(&["Surface".to_owned()][..]));
+        assert_eq!(screen.allowed_children(), None);
+
+        let mut with_children = catalog_value();
+
+        with_children["components"]["screen"]["allowedChildren"] = json!(["text"]);
+
+        let catalog = Catalog::parse(&with_children).unwrap();
+        let screen = catalog.component("screen").unwrap();
+
+        assert_eq!(screen.allowed_children(), Some(&["text".to_owned()][..]));
+    }
+
+    #[test]
+    fn round_trips_catalog_json_and_replaces_its_id() {
+        let catalog = Catalog::parse(&catalog_value()).unwrap();
+        let serialized = serde_json::to_value(&catalog).unwrap();
+
+        assert_eq!(serialized, catalog_value());
+
+        let deserialized: Catalog = serde_json::from_value(serialized).unwrap();
+
+        assert_eq!(deserialized, catalog);
+
+        let renamed = catalog
+            .with_catalog_id("urn:cherry:catalog:renamed")
+            .unwrap();
+
+        assert_eq!(renamed.catalog_id(), "urn:cherry:catalog:renamed");
+
+        assert!(matches!(
+            catalog.with_catalog_id(""),
+            Err(Error::InvalidCatalog { .. })
+        ));
+
+        assert!(
+            serde_json::from_value::<Catalog>(json!({
+                "protocolVersion": "0.9",
+                "catalogId": "urn:cherry:catalog:test"
+            }))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn reports_catalog_shape_and_extension_errors() {
+        let assert_catalog_error = |value: Value| {
+            assert!(matches!(
+                Catalog::parse(&value),
+                Err(Error::InvalidCatalog { .. })
+            ));
+        };
+
+        assert_catalog_error(json!([]));
+        assert_catalog_error(json!({ "catalogId": "urn:cherry:catalog:test" }));
+        assert_catalog_error(json!({ "protocolVersion": "1.0" }));
+
+        let mut empty_id = catalog_value();
+        empty_id["catalogId"] = json!("");
+
+        assert_catalog_error(empty_id);
+
+        let mut missing_components = catalog_value();
+
+        missing_components
+            .as_object_mut()
+            .unwrap()
+            .remove("components");
+
+        assert_catalog_error(missing_components);
+
+        let mut empty_components = catalog_value();
+        empty_components["components"] = json!({});
+
+        assert_catalog_error(empty_components);
+
+        let mut wrong_const = catalog_value();
+        wrong_const["components"]["text"]["properties"]["component"]["const"] = json!("nope");
+
+        assert_catalog_error(wrong_const);
+
+        let mut malformed_params = catalog_value();
+        malformed_params["metadata"]["extensions"]["cherryQueryParams"] = json!("nope");
+
+        assert_catalog_error(malformed_params);
+
+        let mut empty_param_name = catalog_value();
+        empty_param_name["metadata"]["extensions"]["cherryQueryParams"] = json!({
+            "": { "description": "empty", "type": "string" }
+        });
+
+        assert_catalog_error(empty_param_name);
+
+        let mut mismatched_default = catalog_value();
+        mismatched_default["metadata"]["extensions"]["cherryQueryParams"] = json!({
+            "search": { "description": "search", "type": "string", "default": 5 }
+        });
+
+        assert_catalog_error(mismatched_default);
+    }
+
+    #[test]
+    fn handles_private_catalog_helpers() {
+        assert_eq!(parse_string_list(None, "field").unwrap(), None);
+
+        assert_eq!(
+            parse_string_list(Some(&json!(["a", "b"])), "field").unwrap(),
+            Some(vec!["a".to_owned(), "b".to_owned()])
+        );
+
+        assert!(parse_string_list(Some(&json!("a")), "field").is_err());
+        assert!(parse_string_list(Some(&json!(["a", 1])), "field").is_err());
+
+        assert!(is_component_id("customersTable"));
+        assert!(is_component_id("_internal"));
+        assert!(!is_component_id(""));
+        assert!(!is_component_id("1table"));
+        assert!(!is_component_id("customers-table"));
+        assert!(!is_component_id("caf\u{e9}"));
+
+        assert!(matches!(
+            validate_component_ids(&[json!(1)]),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            validate_component_ids(&[json!({ "component": "text" })]),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            validate_component_ids(&[json!({ "id": 1, "component": "text" })]),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            validate_component_ids(&[json!({ "id": "bad-id", "component": "text" })]),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            validate_component_ids(&[
+                json!({ "id": "root", "component": "screen" }),
+                json!({ "id": "root", "component": "text" })
+            ]),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(validate_component_ids(&[json!({ "id": "root", "component": "screen" })]).is_ok());
+
+        let object = |value: Value| value.as_object().unwrap().clone();
+
+        assert_eq!(
+            child_refs(&object(json!({ "child": "a" })), "root").unwrap(),
+            vec!["a"]
+        );
+
+        assert_eq!(
+            child_refs(
+                &object(json!({ "child": "a", "children": ["b", "c"] })),
+                "root"
+            )
+            .unwrap(),
+            vec!["a", "b", "c"]
+        );
+
+        assert_eq!(
+            child_refs(&object(json!({})), "root").unwrap(),
+            Vec::<String>::new()
+        );
+
+        assert_eq!(
+            child_refs(
+                &object(json!({ "children": { "componentId": "row", "path": "/data/rows" } })),
+                "root"
+            )
+            .unwrap(),
+            vec!["row"]
+        );
+
+        assert!(child_refs(&object(json!({ "child": 1 })), "root").is_err());
+        assert!(child_refs(&object(json!({ "children": ["a", 1] })), "root").is_err());
+        assert!(child_refs(&object(json!({ "children": 42 })), "root").is_err());
+
+        assert!(
+            child_refs(
+                &object(json!({ "children": { "path": "/data/x" } })),
+                "root"
+            )
+            .is_err()
+        );
+
+        let mut parents = BTreeMap::new();
+        let mut children = BTreeMap::new();
+
+        assert!(matches!(
+            register_child_link("a", "a", &mut parents, &mut children),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            register_child_link("a", "root", &mut parents, &mut children),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        register_child_link("root", "a", &mut parents, &mut children).unwrap();
+
+        assert!(matches!(
+            register_child_link("b", "a", &mut parents, &mut children),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert_eq!(parents["a"], "root");
+        assert_eq!(children["root"], vec!["a"]);
+    }
+
+    #[test]
+    fn checks_child_placement_rules() {
+        let definition = |name: &str, parents: Option<Vec<&str>>, children: Option<Vec<&str>>| {
+            ComponentDefinition {
+                name: name.to_owned(),
+                description: String::new(),
+                schema: json!({}),
+                allowed_parents: parents
+                    .map(|items| items.into_iter().map(str::to_owned).collect()),
+                allowed_children: children
+                    .map(|items| items.into_iter().map(str::to_owned).collect()),
+            }
+        };
+
+        let definitions = BTreeMap::from([
+            (
+                "parent".to_owned(),
+                definition("parent", None, Some(vec!["allowed"])),
+            ),
+            (
+                "allowed".to_owned(),
+                definition("allowed", Some(vec!["parent"]), None),
+            ),
+            (
+                "child".to_owned(),
+                definition("child", Some(vec!["other"]), None),
+            ),
+            (
+                "leaf".to_owned(),
+                definition("leaf", Some(vec!["other"]), None),
+            ),
+        ]);
+
+        assert!(
+            validate_child_placement("parent", "parent", "allowed", "allowed", &definitions)
+                .is_ok()
+        );
+
+        assert!(
+            validate_child_placement("parent", "parent", "leaf", "leaf", &definitions).is_err()
+        );
+
+        assert!(validate_child_placement("child", "child", "leaf", "leaf", &definitions).is_err());
+    }
+
+    fn placement_catalog(
+        root_parents: &[&str],
+        child_parents: &[&str],
+        parent_allows_child: bool,
+    ) -> Catalog {
+        let mut value = catalog_value();
+
+        value["components"]["screen"]["allowedParents"] = json!(root_parents);
+
+        value["components"]["screen"]["allowedChildren"] = if parent_allows_child {
+            json!(["child"])
+        } else {
+            json!(["text"])
+        };
+
+        value["components"]["child"] = json!({
+            "type": "object",
+            "description": "child",
+            "allowedParents": child_parents,
+            "properties": { "component": { "const": "child" } },
+            "required": ["component"],
+            "additionalProperties": false
+        });
+
+        Catalog::parse(&value).unwrap()
+    }
+
+    #[test]
+    fn rejects_surface_structure_and_graph_errors() {
+        let catalog = Catalog::parse(&catalog_value()).unwrap();
+
+        assert!(matches!(
+            catalog.parse_surface(json!({})),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({ "components": [1] })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({ "components": [] })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({ "components": [{ "component": "text", "text": "x" }] })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x" },
+                    { "id": "root", "component": "text", "text": "x" }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [{
+                    "id": "root",
+                    "component": "screen",
+                    "title": "x",
+                    "@catalogId": "urn:other"
+                }]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({ "components": [{ "id": "root" }] })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [{ "id": "root", "component": "Surface" }]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [{ "id": "root", "component": "missing" }]
+            })),
+            Err(Error::UnknownComponent { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [{ "id": "text", "component": "text", "text": "hi" }]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["root"] }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["child"] },
+                    { "id": "child", "component": "text", "text": "x", "children": ["root"] }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["a", "b"] },
+                    { "id": "a", "component": "text", "text": "x", "children": ["shared"] },
+                    { "id": "b", "component": "text", "text": "x", "children": ["shared"] },
+                    { "id": "shared", "component": "text", "text": "x" }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x" },
+                    { "id": "orphan", "component": "text", "text": "x" }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        let disallowed_child = placement_catalog(&["Surface"], &["surface"], false);
+
+        assert!(matches!(
+            disallowed_child.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["child"] },
+                    { "id": "child", "component": "child" }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        let disallowed_parent = placement_catalog(&["Surface"], &["other"], true);
+
+        assert!(matches!(
+            disallowed_parent.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["child"] },
+                    { "id": "child", "component": "child" }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        let root_not_allowed = placement_catalog(&["Other"], &["Surface", "screen"], true);
+
+        assert!(matches!(
+            root_not_allowed.parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["child"] },
+                    { "id": "child", "component": "child" }
+                ]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        let allowed = placement_catalog(&["Surface"], &["Surface", "screen"], true);
+
+        assert!(allowed
+            .parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["child"] },
+                    { "id": "child", "component": "child" }
+                ]
+            }))
+            .is_ok());
+    }
+
+    #[test]
+    fn validates_already_normalized_layouts_and_filter_normalization() {
+        let catalog = Catalog::parse(&catalog_value()).unwrap();
+
+        let empty = SurfaceLayout {
+            components: Vec::new(),
+            data_model: None,
+        };
+
+        assert!(matches!(
+            catalog.validate_surface(&empty),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        let unknown_param = SurfaceLayout {
+            components: vec![
+                json!({ "id": "root", "component": "screen", "children": ["f"] }),
+                json!({
+                    "id": "f",
+                    "component": "filter",
+                    "param": "missing",
+                    "label": "Search",
+                    "value": { "@path": "/ui/missing" },
+                    "action": { "event": { "name": "cherry.reloadView" } }
+                }),
+            ],
+            data_model: None,
+        };
+
+        assert!(matches!(
+            catalog.validate_surface(&unknown_param),
+            Err(Error::UnknownParam { .. })
+        ));
+
+        let existing_value_and_action = catalog
+            .parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "children": ["f"] },
+                    {
+                        "id": "f",
+                        "component": "filter",
+                        "param": "search",
+                        "label": "Search",
+                        "value": { "@path": "/ui/search" },
+                        "action": { "event": { "name": "custom" } }
+                    }
+                ]
+            }))
+            .unwrap();
+
+        assert_eq!(
+            existing_value_and_action.components[1]["action"]["event"]["name"],
+            "custom"
+        );
+
+        let missing_param = catalog.parse_surface(json!({
+            "components": [{ "id": "root", "component": "filter", "label": "Search" }]
+        }));
+
+        assert!(matches!(missing_param, Err(Error::InvalidSurface { .. })));
+
+        let single_non_template_child = catalog
+            .parse_surface(json!({
+                "components": [
+                    { "id": "root", "component": "screen", "title": "x", "children": ["text"] },
+                    { "id": "text", "component": "text", "text": "x" }
+                ]
+            }))
+            .unwrap();
+
+        assert_eq!(
+            single_non_template_child.components[0]["children"],
+            json!(["text"])
+        );
+
+        let detail = detail_of(Error::InvalidSurface {
+            detail: "bad".into(),
+        });
+
+        assert_eq!(detail, "bad");
+    }
+
+    #[test]
+    fn normalizes_a_filter_and_rejects_unknown_components_during_validation() {
+        let catalog = Catalog::parse(&catalog_value()).unwrap();
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [{ "id": "root", "component": "screen", "title": "x", "extra": 1 }]
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        let bad_children = catalog.parse_surface(json!({
+            "components": [{
+                "id": "root",
+                "component": "screen",
+                "title": { "literalString": 1 },
+                "children": ["text"]
+            }]
+        }));
+
+        assert!(matches!(bad_children, Err(Error::InvalidSurface { .. })));
+    }
+
+    #[test]
+    fn child_template_normalization_skips_malformed_shapes() {
+        let mut value = json!({
+            "components": [
+                1,
+                { "id": "root", "component": "screen", "children": "not-a-list" },
+                {
+                    "id": "wrapped",
+                    "component": "text",
+                    "children": [{ "componentId": "a", "path": "/data/a" }]
+                },
+                {
+                    "id": "single_non_template",
+                    "component": "text",
+                    "children": [{ "componentId": "a" }]
+                },
+                {
+                    "id": "list",
+                    "component": "text",
+                    "children": [{ "componentId": "a", "path": "/data/a" }, "b"]
+                }
+            ]
+        });
+
+        Catalog::normalize_child_templates(&mut value);
+
+        assert_eq!(
+            value["components"][2]["children"],
+            json!({ "componentId": "a", "path": "/data/a" })
+        );
+
+        assert_eq!(
+            value["components"][3]["children"],
+            json!([{ "componentId": "a" }])
+        );
+
+        assert_eq!(
+            value["components"][4]["children"],
+            json!([{ "componentId": "a", "path": "/data/a" }, "b"])
+        );
+
+        let mut no_components = json!({ "components": "not-an-array" });
+
+        Catalog::normalize_child_templates(&mut no_components);
+
+        assert_eq!(no_components, json!({ "components": "not-an-array" }));
+    }
+
+    #[test]
+    fn filter_normalization_handles_missing_components_and_skips_non_matching_entries() {
+        let catalog = Catalog::parse(&catalog_value()).unwrap();
+
+        let mut missing = json!({});
+
+        assert!(matches!(
+            catalog.normalize_filters(&mut missing),
+            Err(Error::InvalidSurface { .. })
+        ));
+
+        let mut value = json!({
+            "components": [
+                1,
+                { "id": "text", "component": "text", "param": "search" },
+                { "id": "no-param", "component": "filter", "label": "Search" },
+                {
+                    "id": "filter",
+                    "component": "filter",
+                    "param": "search",
+                    "label": "Search"
+                }
+            ]
+        });
+
+        catalog.normalize_filters(&mut value).unwrap();
+
+        assert!(value["components"][2].get("value").is_none());
+
+        assert_eq!(
+            value["components"][3]["value"],
+            json!({ "@path": "/ui/search" })
+        );
+
+        assert_eq!(
+            value["components"][3]["action"]["event"]["name"],
+            "cherry.reloadView"
+        );
+    }
+
+    #[test]
+    fn accepts_matching_catalog_overrides_and_strips_a2ui_metadata() {
+        let catalog = Catalog::parse(&catalog_value()).unwrap();
+
+        let layout = catalog
+            .parse_surface(json!({
+                "components": [{
+                    "id": "root",
+                    "component": "screen",
+                    "title": "x",
+                    "@catalogId": "urn:cherry:catalog:test",
+                    "@accessibility": { "label": "Root" },
+                    "@metadata": { "source": "test" }
+                }]
+            }))
+            .unwrap();
+
+        assert_eq!(layout.components.len(), 1);
+
+        let mut without_description = catalog_value();
+
+        without_description["components"]["text"]
+            .as_object_mut()
+            .unwrap()
+            .remove("description");
+
+        let catalog = Catalog::parse(&without_description).unwrap();
+
+        assert_eq!(catalog.component("text").unwrap().description(), "");
+
+        assert!(matches!(
+            catalog.parse_surface(json!({
+                "components": [{ "id": "root", "component": "screen", "title": "x" }],
+                "data": {}
+            })),
+            Err(Error::InvalidSurface { .. })
+        ));
     }
 }

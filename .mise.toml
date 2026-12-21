@@ -210,8 +210,8 @@ mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :t
 
 # Baseline ratchet: only the entrypoint/migrate/seed CLIs, live-provider AI,
 # and defensive branches behind a service precondition stay uncovered; raise
-# the 84/86/87 floors as those gaps shrink.
-exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 84 --fail-under-functions 86 --fail-under-lines 87"
+# the 89/90/90 floors as those gaps shrink.
+exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 89 --fail-under-functions 90 --fail-under-lines 90"
 '''
 
 [tasks."cherry-a2ui:clean"]

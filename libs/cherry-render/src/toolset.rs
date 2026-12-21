@@ -352,4 +352,118 @@ mod tests {
         assert_eq!(tools.component("card".into()).unwrap(), "component card");
         assert_eq!(tools.query("SELECT 2".into()).unwrap(), "ran SELECT 2");
     }
+
+    #[test]
+    fn each_missing_tool_is_reported_by_name() {
+        let missing_db_schema = Toolset::builder()
+            .get_ui_components_index(async || Ok("index".into()))
+            .get_ui_component(async |name| Ok(name))
+            .query_db(async |sql| Ok(sql))
+            .build();
+
+        assert!(matches!(
+            missing_db_schema,
+            Err(Error::Tool(message)) if message.contains("get_db_schema")
+        ));
+
+        let missing_index = Toolset::builder()
+            .get_db_schema(async || Ok("schema".into()))
+            .get_ui_component(async |name| Ok(name))
+            .query_db(async |sql| Ok(sql))
+            .build();
+
+        assert!(matches!(
+            missing_index,
+            Err(Error::Tool(message)) if message.contains("get_ui_components_index")
+        ));
+
+        let missing_component = Toolset::builder()
+            .get_db_schema(async || Ok("schema".into()))
+            .get_ui_components_index(async || Ok("index".into()))
+            .query_db(async |sql| Ok(sql))
+            .build();
+
+        assert!(matches!(
+            missing_component,
+            Err(Error::Tool(message)) if message.contains("get_ui_component")
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn adapters_accept_object_arguments_and_propagate_failures() {
+        let tools = Toolset::builder()
+            .get_db_schema(async || Err("schema failed".into()))
+            .get_ui_components_index(async || Ok("index".into()))
+            .get_ui_component(async |name| Ok(format!("component {name}")))
+            .query_db(async |sql| Ok(format!("ran {sql}")))
+            .build()
+            .unwrap();
+
+        assert!(
+            matches!(tools.db_schema(), Err(Error::Tool(message)) if message == "schema failed")
+        );
+
+        assert_eq!(
+            (tools.component)(serde_json::json!({ "name": "card" })).unwrap(),
+            "component card"
+        );
+
+        assert_eq!(
+            (tools.query)(serde_json::json!({ "sql": "SELECT 1" })).unwrap(),
+            "ran SELECT 1"
+        );
+
+        assert_eq!((tools.component)(Value::Null).unwrap(), "component ");
+        assert_eq!((tools.query)(Value::Null).unwrap(), "ran ");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn adapters_accept_raw_strings_and_propagate_every_failure() {
+        let tools = Toolset::builder()
+            .get_db_schema(async || Ok("schema".into()))
+            .get_ui_components_index(async || Err("index failed".into()))
+            .get_ui_component(async |name| {
+                if name == "bad" {
+                    Err("component failed".into())
+                } else {
+                    Ok(name)
+                }
+            })
+            .query_db(async |sql| {
+                if sql.is_empty() {
+                    Err("query failed".into())
+                } else {
+                    Ok(sql)
+                }
+            })
+            .build()
+            .unwrap();
+
+        assert!(
+            matches!(tools.components_index(), Err(Error::Tool(message)) if message == "index failed")
+        );
+
+        assert_eq!(
+            (tools.component)(Value::String("raw".into())).unwrap(),
+            "raw"
+        );
+
+        assert!(
+            matches!(tools.component("bad".into()), Err(Error::Tool(message)) if message == "component failed")
+        );
+
+        assert!(
+            matches!(tools.query(String::new()), Err(Error::Tool(message)) if message == "query failed")
+        );
+
+        assert_eq!(
+            (tools.query)(Value::String("SELECT 1".into())).unwrap(),
+            "SELECT 1"
+        );
+
+        assert!(matches!(
+            (tools.query)(serde_json::json!({})),
+            Err(message) if message == "query failed"
+        ));
+    }
 }
