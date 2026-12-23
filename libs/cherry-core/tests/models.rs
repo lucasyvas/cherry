@@ -12,6 +12,7 @@
 
 mod utils;
 
+use cherry_core::db::Actor;
 use cherry_core::{ModelId, ModelName};
 use cherry_core::{ModelsError, OpenAiUrl, Pagination, SecretValue};
 use secrecy::ExposeSecret;
@@ -45,6 +46,7 @@ async fn updates_a_model_name() {
         .models
         .update(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             model.id,
             Some(ModelName::try_from("renamed-model").unwrap()),
@@ -71,7 +73,7 @@ async fn decrypts_a_model_api_key() {
 
     let config = services
         .models
-        .ai_config(tx.as_scoped(), org, model.id)
+        .ai_config(tx.as_scoped(), Actor::System, org, model.id)
         .await
         .unwrap();
 
@@ -93,7 +95,7 @@ async fn reads_and_lists_models() {
 
     let fetched = services
         .models
-        .get(Some(&mut tx.as_org()), org, model.id)
+        .get(Some(&mut tx.as_org()), Actor::System, org, model.id)
         .await
         .unwrap();
 
@@ -101,7 +103,7 @@ async fn reads_and_lists_models() {
 
     let absent = services
         .models
-        .get(Some(&mut tx.as_org()), org, ModelId::new())
+        .get(Some(&mut tx.as_org()), Actor::System, org, ModelId::new())
         .await
         .unwrap();
 
@@ -109,7 +111,12 @@ async fn reads_and_lists_models() {
 
     let page = services
         .models
-        .list(Some(&mut tx.as_org()), org, Pagination::first())
+        .list(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            Pagination::first(),
+        )
         .await
         .unwrap();
 
@@ -134,6 +141,7 @@ async fn updates_a_model_url_and_key() {
         .models
         .update(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             model.id,
             None,
@@ -147,7 +155,7 @@ async fn updates_a_model_url_and_key() {
 
     let config = services
         .models
-        .ai_config(tx.as_scoped(), org, model.id)
+        .ai_config(tx.as_scoped(), Actor::System, org, model.id)
         .await
         .unwrap();
 
@@ -163,7 +171,7 @@ async fn rejects_updating_a_missing_model() {
 
     let not_found = services
         .models
-        .update(None, org, ModelId::new(), None, None, None)
+        .update(None, Actor::System, org, ModelId::new(), None, None, None)
         .await;
 
     assert!(matches!(not_found, Err(ModelsError::NotFound)));
@@ -180,7 +188,7 @@ async fn rejects_ai_config_for_a_missing_model() {
 
     let missing = services
         .models
-        .ai_config(tx.as_scoped(), org, ModelId::new())
+        .ai_config(tx.as_scoped(), Actor::System, org, ModelId::new())
         .await;
 
     assert!(matches!(missing, Err(ModelsError::NotFound)));
@@ -201,6 +209,7 @@ async fn upserts_a_model_binding() {
         .models
         .upsert(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             ModelId::new(),
             ModelName::try_from("upserted-model").unwrap(),
@@ -227,13 +236,13 @@ async fn deletes_a_model() {
 
     services
         .models
-        .delete(Some(&mut tx.as_org()), org, model.id)
+        .delete(Some(&mut tx.as_org()), Actor::System, org, model.id)
         .await
         .unwrap();
 
     let gone = services
         .models
-        .get(Some(&mut tx.as_org()), org, model.id)
+        .get(Some(&mut tx.as_org()), Actor::System, org, model.id)
         .await
         .unwrap();
 
@@ -255,13 +264,20 @@ async fn rejects_deleting_a_model_bound_to_an_app() {
 
     services
         .apps
-        .update(Some(&mut tx.as_org()), org, app.id, None, Some(model.id))
+        .update(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            app.id,
+            None,
+            Some(model.id),
+        )
         .await
         .unwrap();
 
     let blocked = services
         .models
-        .delete(Some(&mut tx.as_org()), org, model.id)
+        .delete(Some(&mut tx.as_org()), Actor::System, org, model.id)
         .await;
 
     assert!(matches!(blocked, Err(ModelsError::Bound)));
@@ -285,6 +301,7 @@ async fn pages_models_by_id() {
         .models
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, None).unwrap(),
         )
@@ -301,6 +318,7 @@ async fn pages_models_by_id() {
         .models
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, Some(older)).unwrap(),
         )

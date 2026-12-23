@@ -1,13 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-mod extractors;
+pub(crate) mod extractors;
 mod routes;
 
 pub mod responses;
 
 use axum::Router;
 use cherry_core::V1Services;
+use std::sync::Arc;
+
+use crate::auth::AuthState;
 
 /// The v1 OpenAPI document; operation paths are relative to the `/v1` mount.
 #[cfg(feature = "openapi")]
@@ -19,6 +22,7 @@ use cherry_core::V1Services;
         routes::organizations::get_organization,
         routes::organizations::update_organization,
         routes::organizations::delete_organization,
+        routes::auth::me,
         routes::databases::register_database,
         routes::databases::list_databases,
         routes::databases::get_database,
@@ -55,6 +59,8 @@ use cherry_core::V1Services;
     components(schemas(
         cherry_core::Organization,
         cherry_core::OrgId,
+        routes::auth::AuthMeResponse,
+        crate::api::v1::responses::DataResponse<routes::auth::AuthMeResponse>,
         cherry_core::organizations::Name,
         cherry_core::Cursor,
         crate::api::v1::responses::DataResponse<cherry_core::Organization>,
@@ -111,6 +117,7 @@ use cherry_core::V1Services;
     )),
     tags(
         (name = "Organizations", description = "The header organization (a tenant)."),
+        (name = "Authentication", description = "The bearer token's resolved Cherry principal."),
         (name = "Databases", description = "An org's database definitions."),
         (name = "AI Models", description = "An org's AI provider bindings."),
         (name = "Components", description = "An org's components catalogues and their append-only versions."),
@@ -120,14 +127,19 @@ use cherry_core::V1Services;
 )]
 pub struct ApiDocV1;
 
-pub fn router() -> Router<V1Services> {
+pub fn router(auth: Arc<AuthState>) -> Router<V1Services> {
     Router::new().nest(
         "/v1",
         Router::new()
             .merge(routes::apps())
+            .merge(routes::auth())
             .merge(routes::databases())
             .merge(routes::components())
             .merge(routes::models())
-            .merge(routes::organizations()),
+            .merge(routes::organizations())
+            .layer(axum::middleware::from_fn_with_state(
+                auth,
+                crate::auth::require_auth,
+            )),
     )
 }

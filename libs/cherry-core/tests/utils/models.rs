@@ -3,7 +3,7 @@
 
 //! Model binding fixtures.
 
-use cherry_core::db::{ScopedTx, Tx};
+use cherry_core::db::{Actor, ScopedTx, Tx};
 use cherry_core::{Model, ModelName, OpenAiUrl, OrgId, SecretValue, V1Services};
 
 use super::Session;
@@ -42,6 +42,7 @@ impl Models<'_, '_> {
             .models
             .create(
                 Some(self.tx.as_scoped()),
+                Actor::System,
                 org,
                 ModelName::try_from(name).unwrap(),
                 OpenAiUrl::try_from("http://localhost:8080/v1").unwrap(),

@@ -15,7 +15,7 @@ use utils::{Harness, app, catalogue, database, view};
 #[tokio::test(flavor = "multi_thread")]
 async fn gets_a_database() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let did = session
         .databases
@@ -32,7 +32,7 @@ async fn gets_a_database() {
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_a_database() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let did = session
         .databases
@@ -53,7 +53,7 @@ async fn updates_a_database() {
 #[tokio::test(flavor = "multi_thread")]
 async fn deletes_a_database() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let did = session
         .databases
@@ -70,7 +70,7 @@ async fn deletes_a_database() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_deleting_a_database_used_by_a_view() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -109,7 +109,7 @@ async fn rejects_deleting_a_database_used_by_a_view() {
 #[tokio::test(flavor = "multi_thread")]
 async fn lists_databases_and_handles_missing() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let _: DatabaseId = session
         .databases
@@ -146,7 +146,7 @@ async fn lists_databases_and_handles_missing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn re_registers_and_rejects_duplicate_names() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     assert_eq!(
         session
@@ -190,7 +190,7 @@ async fn re_registers_and_rejects_duplicate_names() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_bad_database_bodies() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let missing_dialect = session
         .databases

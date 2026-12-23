@@ -17,7 +17,7 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [features]
-cli = ["dep:clap", "dep:tracing-subscriber", "tokio/rt-multi-thread"]
+cli = ["dep:clap", "dep:reqwest", "dep:tracing-subscriber", "tokio/rt-multi-thread"]
 openapi = ["dep:utoipa", "cherry-render/openapi"]
 
 [dependencies]
@@ -25,6 +25,7 @@ base64.workspace = true
 cherry-a2ui.workspace = true
 cherry-render.workspace = true
 clap = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true, features = ["form", "json", "native-tls", "system-proxy"] }
 config.workspace = true
 sea-query = { workspace = true, features = ["backend-postgres", "with-json", "with-time", "with-uuid"] }
 sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "with-json", "with-time", "with-uuid"] }
@@ -32,6 +33,7 @@ secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["json", "macros", "migrate", "postgres", "runtime-tokio", "time", "tls-native-tls", "uuid"] }
+strum.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["formatting", "macros", "parsing", "serde"] }
 tokio = { workspace = true, features = ["fs", "macros"] }

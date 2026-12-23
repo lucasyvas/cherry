@@ -10,7 +10,8 @@
 //! whole module, so a release build can drop it with `--no-default-features`.
 
 use axum::Router;
-use utoipa::OpenApi;
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
 use utoipa_scalar::{Scalar, Servable};
 
 use super::v1;
@@ -23,9 +24,32 @@ use super::v1;
         description = "Server-driven UI compiler: manage organizations, databases, components catalogues, models, apps, and views.",
         license(name = "AGPL-3.0-or-later"),
     ),
-    nest((path = "/v1", api = v1::ApiDocV1))
+    nest((path = "/v1", api = v1::ApiDocV1)),
+    modifiers(&SecurityAddon),
+    security(("bearer_auth" = []))
 )]
 pub struct ApiDoc;
+
+struct SecurityAddon;
+
+impl Modify for SecurityAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        if let Some(components) = &mut openapi.components {
+            components.add_security_scheme(
+                "bearer_auth",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .bearer_format("JWT")
+                        .description(Some(
+                            "Access token from the configured identity provider. Send it as `Authorization: Bearer <token>`.",
+                        ))
+                        .build(),
+                ),
+            );
+        }
+    }
+}
 
 const HTML: &str = include_str!("docs/scalar.html");
 

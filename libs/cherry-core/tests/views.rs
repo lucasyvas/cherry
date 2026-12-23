@@ -13,6 +13,7 @@
 mod utils;
 
 use cherry_core::databases::Name;
+use cherry_core::db::Actor;
 use cherry_core::{AppId, AppsError, Pagination, PromptText, ViewId, ViewsError};
 use utils::{Harness, catalogue_document, surface_layout};
 
@@ -46,7 +47,7 @@ async fn returns_none_when_a_view_has_no_layout() {
 
     let layout = services
         .views
-        .latest_layout(Some(&mut tx.as_org()), org, fixture.view.id)
+        .latest_layout(Some(&mut tx.as_org()), Actor::System, org, fixture.view.id)
         .await
         .unwrap();
 
@@ -68,6 +69,7 @@ async fn upserts_a_view_layout() {
         .views
         .upsert_layout(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             cherry_core::views::ViewLayout::new(
                 fixture.view.id,
@@ -84,6 +86,7 @@ async fn upserts_a_view_layout() {
         .views
         .find_layout(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.view.id,
             fixture.catalogue.id,
@@ -110,6 +113,7 @@ async fn returns_the_newest_rendered_version() {
         .views
         .upsert_layout(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             cherry_core::views::ViewLayout::new(
                 fixture.view.id,
@@ -127,6 +131,7 @@ async fn returns_the_newest_rendered_version() {
         .components
         .append_version(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.catalogue.components_id,
             catalogue_document(),
@@ -136,7 +141,7 @@ async fn returns_the_newest_rendered_version() {
 
     let latest = services
         .views
-        .latest_layout(Some(&mut tx.as_org()), org, fixture.view.id)
+        .latest_layout(Some(&mut tx.as_org()), Actor::System, org, fixture.view.id)
         .await
         .unwrap()
         .expect("a rendered version is returned");
@@ -157,7 +162,7 @@ async fn rejects_deleting_an_app_with_a_live_view() {
 
     let blocked = services
         .apps
-        .delete(Some(&mut tx.as_org()), org, fixture.app.id)
+        .delete(Some(&mut tx.as_org()), Actor::System, org, fixture.app.id)
         .await;
 
     assert!(matches!(blocked, Err(AppsError::HasViews)));
@@ -178,6 +183,7 @@ async fn lists_an_apps_views() {
         .views
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.app.id,
             Pagination::first(),
@@ -191,6 +197,7 @@ async fn lists_an_apps_views() {
         .views
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             AppId::new(),
             Pagination::first(),
@@ -213,7 +220,13 @@ async fn gets_a_view_and_returns_none_for_an_unknown_one() {
 
     let fetched = services
         .views
-        .get(Some(&mut tx.as_org()), org, fixture.app.id, fixture.view.id)
+        .get(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            fixture.app.id,
+            fixture.view.id,
+        )
         .await
         .unwrap();
 
@@ -221,7 +234,13 @@ async fn gets_a_view_and_returns_none_for_an_unknown_one() {
 
     let absent = services
         .views
-        .get(Some(&mut tx.as_org()), org, fixture.app.id, ViewId::new())
+        .get(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            fixture.app.id,
+            ViewId::new(),
+        )
         .await
         .unwrap();
 
@@ -245,6 +264,7 @@ async fn rejects_an_unknown_app_and_database_on_create() {
         .views
         .create(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             AppId::new(),
             PromptText::try_from("prompt").unwrap(),
@@ -258,6 +278,7 @@ async fn rejects_an_unknown_app_and_database_on_create() {
         .views
         .create(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             app.id,
             PromptText::try_from("prompt").unwrap(),
@@ -291,6 +312,7 @@ async fn updates_a_view_prompt_and_database() {
         .views
         .update(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -319,6 +341,7 @@ async fn rejects_updating_a_missing_view_or_unknown_database() {
         .views
         .update(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.app.id,
             ViewId::new(),
@@ -333,6 +356,7 @@ async fn rejects_updating_a_missing_view_or_unknown_database() {
         .views
         .update(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -359,6 +383,7 @@ async fn find_layout_returns_none_when_absent() {
         .views
         .find_layout(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.view.id,
             fixture.catalogue.id,
@@ -382,13 +407,25 @@ async fn deletes_a_view() {
 
     services
         .views
-        .delete(Some(&mut tx.as_org()), org, fixture.app.id, fixture.view.id)
+        .delete(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            fixture.app.id,
+            fixture.view.id,
+        )
         .await
         .unwrap();
 
     let gone = services
         .views
-        .get(Some(&mut tx.as_org()), org, fixture.app.id, fixture.view.id)
+        .get(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            fixture.app.id,
+            fixture.view.id,
+        )
         .await
         .unwrap();
 
@@ -422,6 +459,7 @@ async fn pages_views_by_id() {
         .views
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             app.id,
             Pagination::new(1, None).unwrap(),
@@ -439,6 +477,7 @@ async fn pages_views_by_id() {
         .views
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             app.id,
             Pagination::new(1, Some(older)).unwrap(),

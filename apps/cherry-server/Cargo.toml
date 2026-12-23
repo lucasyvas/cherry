@@ -21,22 +21,27 @@ axum.workspace = true
 cherry-core = { workspace = true, features = ["cli"] }
 cherry-render.workspace = true
 clap.workspace = true
+jsonwebtoken.workspace = true
+jsonwebtoken-jwks-cache.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "tls-native-tls"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync"] }
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 utoipa = { workspace = true, optional = true }
 utoipa-scalar = { workspace = true, optional = true }
+url.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
 base64.workspace = true
+ed25519-dalek = "2"
+reqwest = { workspace = true, features = ["form", "json", "native-tls", "system-proxy"] }
 sea-query = { workspace = true, features = ["backend-postgres", "with-uuid"] }
 sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "with-uuid"] }
 tower = { workspace = true, features = ["util"] }

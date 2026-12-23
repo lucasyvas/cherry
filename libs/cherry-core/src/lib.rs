@@ -15,6 +15,7 @@
 //! the v1 services (each held by `Arc` in [`V1Services`]) in its axum state.
 
 pub mod apps;
+pub mod auth;
 #[cfg(feature = "cli")]
 pub mod cli;
 pub mod components;
@@ -22,6 +23,7 @@ pub mod config;
 pub mod databases;
 pub mod db;
 pub mod error;
+pub mod mail;
 pub mod migrate;
 pub mod models;
 pub mod organizations;
@@ -34,6 +36,12 @@ pub mod utils;
 pub mod views;
 
 pub use apps::{App, AppId, AppsError};
+
+pub use auth::{
+    AuthError, AuthService, AuthenticatedPrincipal, PolicyId, PrincipalClaims, PrincipalId, Scope,
+    Subject,
+};
+
 pub use cherry_render::{RenderedSurface, SurfaceLayout};
 
 pub use components::{
@@ -43,7 +51,7 @@ pub use components::{
 
 pub use config::{AdminSettings, Settings};
 pub use databases::{Database, DatabaseId, DatabasesError};
-pub use db::{AdminTx, OrgId, OrgTx, ScopedTx};
+pub use db::{Actor, AdminTx, OrgId, OrgTx, ScopedTx};
 pub use models::{Model, ModelId, ModelName, ModelsError, OpenAiUrl};
 pub use organizations::{Organization, OrganizationsError};
 pub use pagination::{Cursor, CursorError, Keyset, Page, Pagination};

@@ -25,10 +25,13 @@ mod fixtures;
 mod harness;
 mod purge;
 
+pub mod auth;
+
+pub use auth::{TestPrincipal, Zitadel};
 pub use client::{Client, RequestBuilder, Response};
 
 pub use fixtures::{
     app, catalogue, catalogue_document, database, model, reachable_database, surface_layout, view,
 };
 
-pub use harness::{Harness, Session};
+pub use harness::{Harness, HarnessPrincipal, Session};

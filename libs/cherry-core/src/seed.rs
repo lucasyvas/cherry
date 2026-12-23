@@ -15,6 +15,7 @@ use thiserror::Error;
 
 use crate::apps::Name as AppName;
 use crate::components::Name as ComponentsName;
+use crate::db::Actor;
 
 use crate::{
     AppId, ComponentsId, ModelId, ModelName, OpenAiUrl, OrgId, SecretId, ServicesArgs, V1Services,
@@ -109,7 +110,7 @@ async fn seed_catalogue(
 
     if let Some(components) = v1
         .components
-        .get_catalogue_by_name(None, org_id, &spec.components_name)
+        .get_catalogue_by_name(None, Actor::System, org_id, &spec.components_name)
         .await
         .map_err(unexpected_error)?
     {
@@ -119,7 +120,7 @@ async fn seed_catalogue(
 
         if let Some(latest) = v1
             .components
-            .latest_version(None, org_id, components.id)
+            .latest_version(None, Actor::System, org_id, components.id)
             .await
             .map_err(unexpected_error)?
             && latest.catalogue == pinned
@@ -132,7 +133,7 @@ async fn seed_catalogue(
 
         let version = v1
             .components
-            .append_version(None, org_id, components.id, canonical)
+            .append_version(None, Actor::System, org_id, components.id, canonical)
             .await
             .map_err(unexpected_error)?;
 
@@ -151,6 +152,7 @@ async fn seed_catalogue(
         .components
         .create_catalogue(
             None,
+            Actor::System,
             org_id,
             spec.components_id,
             spec.components_name.clone(),
@@ -173,7 +175,7 @@ async fn seed_app(
 ) -> Result<(), Error> {
     if v1
         .apps
-        .get(None, org_id, spec.app_id)
+        .get(None, Actor::System, org_id, spec.app_id)
         .await
         .map_err(unexpected_error)?
         .is_some()
@@ -184,6 +186,7 @@ async fn seed_app(
     v1.apps
         .create(
             None,
+            Actor::System,
             org_id,
             spec.app_id,
             spec.app_name.clone(),
@@ -211,7 +214,13 @@ async fn seed_model(
     let name: crate::secrets::Name = API_KEY_NAME.try_into().map_err(unexpected_error)?;
 
     v1.secrets
-        .store(None, spec.secret_id, name, settings.ai_api_key.clone())
+        .store(
+            None,
+            Actor::System,
+            spec.secret_id,
+            name,
+            settings.ai_api_key.clone(),
+        )
         .await
         .map_err(unexpected_error)?;
 
@@ -219,12 +228,27 @@ async fn seed_model(
     let model = ModelName::try_from(settings.ai_model.as_str()).map_err(model_error)?;
 
     v1.models
-        .upsert(None, org_id, spec.model_id, model, url, spec.secret_id)
+        .upsert(
+            None,
+            Actor::System,
+            org_id,
+            spec.model_id,
+            model,
+            url,
+            spec.secret_id,
+        )
         .await
         .map_err(unexpected_error)?;
 
     v1.apps
-        .update(None, org_id, spec.app_id, None, Some(spec.model_id))
+        .update(
+            None,
+            Actor::System,
+            org_id,
+            spec.app_id,
+            None,
+            Some(spec.model_id),
+        )
         .await
         .map_err(unexpected_error)?;
 

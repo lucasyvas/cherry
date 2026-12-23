@@ -10,11 +10,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use cherry_core::Pagination;
+use cherry_core::Scope;
 use cherry_core::V1Services;
 use cherry_core::databases::{ConnectionUrl, Database, DatabaseId, DatabasesError, Name, Schema};
 use cherry_render::Dialect;
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::auth::AuthContext;
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
@@ -103,12 +106,23 @@ pub fn router() -> Router<V1Services> {
     )
 )]
 pub(crate) async fn register_database(
+    auth: AuthContext,
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<RegisterDatabase>,
 ) -> HandlerResult<Database> {
+    auth.authorize(org_id, [Scope::DatabasesWrite])?;
+
     let database = databases
-        .register(None, org_id, body.name, body.url, body.schema, body.dialect)
+        .register(
+            None,
+            auth.actor(),
+            org_id,
+            body.name,
+            body.url,
+            body.schema,
+            body.dialect,
+        )
         .await?;
 
     Ok(Response::Success(StatusCode::CREATED, database))
@@ -132,11 +146,17 @@ pub(crate) async fn register_database(
     )
 )]
 pub(crate) async fn list_databases(
+    auth: AuthContext,
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination<DatabaseId>>,
 ) -> HandlerListResult<Database> {
-    let databases = databases.list(None, org_id, pagination).await?;
+    auth.authorize(org_id, [Scope::DatabasesRead])?;
+
+    let databases = databases
+        .list(None, auth.actor(), org_id, pagination)
+        .await?;
+
     Ok(ResponseList::page(databases))
 }
 
@@ -161,11 +181,17 @@ pub(crate) async fn list_databases(
     )
 )]
 pub(crate) async fn get_database(
+    auth: AuthContext,
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
 ) -> HandlerResult<Database> {
-    match databases.get(None, org_id, database_id).await? {
+    auth.authorize(org_id, [Scope::DatabasesRead])?;
+
+    match databases
+        .get(None, auth.actor(), org_id, database_id)
+        .await?
+    {
         Some(database) => Ok(Response::Success(StatusCode::OK, database)),
         None => Ok(database_not_found(database_id)),
     }
@@ -196,14 +222,18 @@ pub(crate) async fn get_database(
     )
 )]
 pub(crate) async fn update_database(
+    auth: AuthContext,
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
     ValidJson(body): ValidJson<UpdateDatabase>,
 ) -> HandlerResult<Database> {
+    auth.authorize(org_id, [Scope::DatabasesWrite])?;
+
     match databases
         .update(
             None,
+            auth.actor(),
             org_id,
             database_id,
             body.name,
@@ -250,11 +280,17 @@ pub(crate) async fn update_database(
     )
 )]
 pub(crate) async fn delete_database(
+    auth: AuthContext,
     State(V1Services { databases, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
 ) -> HandlerResult<Value> {
-    match databases.delete(None, org_id, database_id).await {
+    auth.authorize(org_id, [Scope::DatabasesWrite])?;
+
+    match databases
+        .delete(None, auth.actor(), org_id, database_id)
+        .await
+    {
         Ok(()) => Ok(Response::Success(
             StatusCode::OK,
             json!({ "status": "deleted" }),

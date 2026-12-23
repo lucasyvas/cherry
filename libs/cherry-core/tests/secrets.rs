@@ -12,6 +12,7 @@
 
 mod utils;
 
+use cherry_core::db::Actor;
 use cherry_core::secrets::Name;
 use cherry_core::{SecretId, SecretValue};
 use secrecy::ExposeSecret;
@@ -34,7 +35,7 @@ async fn decrypts_a_stored_secret() {
 
         services
             .secrets
-            .store(Some(&mut admin), id, name, value)
+            .store(Some(&mut admin), Actor::System, id, name, value)
             .await
             .unwrap();
     }
@@ -43,7 +44,7 @@ async fn decrypts_a_stored_secret() {
 
     let stored = services
         .secrets
-        .decrypt_by_id(Some(&mut admin), id)
+        .decrypt_by_id(Some(&mut admin), Actor::System, id)
         .await
         .unwrap()
         .expect("the secret is readable inside the transaction");
@@ -68,6 +69,7 @@ async fn updates_a_secret_value() {
             .secrets
             .store(
                 Some(&mut admin),
+                Actor::System,
                 id,
                 Name::try_from("updated-secret").unwrap(),
                 SecretValue::from("old-value".to_owned()),
@@ -83,6 +85,7 @@ async fn updates_a_secret_value() {
             .secrets
             .update_value(
                 Some(&mut admin),
+                Actor::System,
                 id,
                 SecretValue::from("new-value".to_owned()),
             )
@@ -94,7 +97,7 @@ async fn updates_a_secret_value() {
 
     let stored = services
         .secrets
-        .decrypt_by_id(Some(&mut admin), id)
+        .decrypt_by_id(Some(&mut admin), Actor::System, id)
         .await
         .unwrap()
         .expect("the secret is readable inside the transaction");
@@ -115,6 +118,7 @@ async fn rejects_updating_an_unknown_secret() {
         .secrets
         .update_value(
             Some(&mut admin),
+            Actor::System,
             SecretId::new(),
             SecretValue::from("value".to_owned()),
         )

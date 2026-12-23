@@ -17,7 +17,7 @@ async fn honors_and_generates_request_ids() {
     let harness = Harness::new().await;
 
     let response = harness
-        .client
+        .admin_client()
         .get("/health")
         .header("x-request-id", "my-test-id")
         .send()
@@ -26,7 +26,7 @@ async fn honors_and_generates_request_ids() {
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.headers["x-request-id"], "my-test-id");
 
-    let response = harness.client.get("/health").send().await;
+    let response = harness.admin_client().get("/health").send().await;
     assert_eq!(response.status, StatusCode::OK);
 
     let generated = response.headers["x-request-id"].to_str().unwrap();
@@ -38,7 +38,7 @@ async fn honors_and_generates_request_ids() {
 async fn trims_trailing_slashes() {
     let harness = Harness::new().await;
 
-    let response = harness.client.get("/health/").send().await;
+    let response = harness.admin_client().get("/health/").send().await;
 
     assert_eq!(response.status, StatusCode::OK);
 }
@@ -48,12 +48,18 @@ async fn rejects_a_missing_or_malformed_org_header() {
     let harness = Harness::new().await;
 
     assert_eq!(
-        harness.client.get("/v1/components").send().await.status,
+        harness
+            .non_admin_client()
+            .get("/v1/components")
+            .send()
+            .await
+            .status,
         StatusCode::BAD_REQUEST
     );
+
     assert_eq!(
         harness
-            .client
+            .non_admin_client()
             .get("/v1/components")
             .header("x-organization-id", "not-a-uuid")
             .send()
@@ -66,7 +72,7 @@ async fn rejects_a_missing_or_malformed_org_header() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_malformed_path_and_query() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     assert_eq!(
         session.get("/v1/components/not-a-uuid").send().await.status,

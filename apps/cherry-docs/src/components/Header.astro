@@ -14,6 +14,8 @@ import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
 import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
 
+import AuthControl from './AuthControl';
+
 const links = [
   { label: 'Concepts', href: '/concepts/organizations/' },
   { label: 'Guides', href: '/guides/render-your-first-view/' },
@@ -34,6 +36,8 @@ const links = [
     <Search />
   </div>
   <div class="sl-hidden md:sl-flex print:hidden right-group">
+    {/* AuthControl uses React hooks and only reads browser state, so keep it off the SSR path. */}
+    <AuthControl client:only="react" />
     <div class="sl-flex social-icons">
       <SocialIcons />
     </div>

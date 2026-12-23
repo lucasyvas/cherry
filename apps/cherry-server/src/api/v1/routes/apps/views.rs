@@ -14,6 +14,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use cherry_core::Scope;
 use cherry_core::databases::Name;
 use cherry_core::views::{PromptText, View, ViewId, ViewLayout, ViewsService};
 
@@ -27,6 +28,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tracing::Instrument;
+
+use crate::auth::AuthContext;
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
@@ -124,12 +127,18 @@ impl ViewResponse {
     )
 )]
 pub(crate) async fn list_views(
+    auth: AuthContext,
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidQuery(pagination): ValidQuery<Pagination<ViewId>>,
 ) -> HandlerListResult<View> {
-    match views.list(None, org_id, app_id, pagination).await {
+    auth.authorize(org_id, [Scope::ViewsRead])?;
+
+    match views
+        .list(None, auth.actor(), org_id, app_id, pagination)
+        .await
+    {
         Ok(found) => Ok(ResponseList::page(found)),
 
         Err(ViewsError::AppNotFound(app_id)) => Ok(ResponseList::error(
@@ -167,13 +176,23 @@ pub(crate) async fn list_views(
     )
 )]
 pub(crate) async fn create_view(
+    auth: AuthContext,
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidJson(body): ValidJson<CreateView>,
 ) -> HandlerResult<View> {
+    auth.authorize(org_id, [Scope::ViewsWrite])?;
+
     match views
-        .create(None, org_id, app_id, body.prompt, body.database)
+        .create(
+            None,
+            auth.actor(),
+            org_id,
+            app_id,
+            body.prompt,
+            body.database,
+        )
         .await
     {
         Ok(view) => Ok(Response::Success(StatusCode::CREATED, view)),
@@ -220,6 +239,7 @@ pub(crate) async fn create_view(
     )
 )]
 pub(crate) async fn get_view(
+    auth: AuthContext,
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,
@@ -227,13 +247,18 @@ pub(crate) async fn get_view(
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
     ValidQuery(params): ValidQuery<BTreeMap<String, String>>,
 ) -> HandlerResult<ViewResponse> {
-    let view = match views.get(None, org_id, app_id, view_id).await? {
+    auth.authorize(org_id, [Scope::ViewsRead])?;
+
+    let view = match views
+        .get(None, auth.actor(), org_id, app_id, view_id)
+        .await?
+    {
         Some(view) => view,
         None => return Ok(view_not_found(view_id)),
     };
 
     let materialized = match renderer
-        .materialize(None, org_id, app_id, view_id, None, &params)
+        .materialize(None, auth.actor(), org_id, app_id, view_id, None, &params)
         .await
     {
         Ok(materialized) => materialized,
@@ -272,6 +297,7 @@ pub(crate) async fn get_view(
     )
 )]
 pub(crate) async fn get_view_version(
+    auth: AuthContext,
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,
@@ -279,13 +305,26 @@ pub(crate) async fn get_view_version(
     ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, Version)>,
     ValidQuery(params): ValidQuery<BTreeMap<String, String>>,
 ) -> HandlerResult<ViewResponse> {
-    let view = match views.get(None, org_id, app_id, view_id).await? {
+    auth.authorize(org_id, [Scope::ViewsRead])?;
+
+    let view = match views
+        .get(None, auth.actor(), org_id, app_id, view_id)
+        .await?
+    {
         Some(view) => view,
         None => return Ok(view_not_found(view_id)),
     };
 
     let materialized = match renderer
-        .materialize(None, org_id, app_id, view_id, Some(version), &params)
+        .materialize(
+            None,
+            auth.actor(),
+            org_id,
+            app_id,
+            view_id,
+            Some(version),
+            &params,
+        )
         .await
     {
         Ok(materialized) => materialized,
@@ -332,13 +371,24 @@ pub(crate) async fn get_view_version(
     )
 )]
 pub(crate) async fn update_view(
+    auth: AuthContext,
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
     ValidJson(body): ValidJson<UpdateView>,
 ) -> HandlerResult<View> {
+    auth.authorize(org_id, [Scope::ViewsWrite])?;
+
     match views
-        .update(None, org_id, app_id, view_id, body.prompt, body.database)
+        .update(
+            None,
+            auth.actor(),
+            org_id,
+            app_id,
+            view_id,
+            body.prompt,
+            body.database,
+        )
         .await
     {
         Ok(view) => Ok(Response::Success(StatusCode::OK, view)),
@@ -382,11 +432,17 @@ pub(crate) async fn update_view(
     )
 )]
 pub(crate) async fn delete_view(
+    auth: AuthContext,
     State(V1Services { views, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
 ) -> HandlerResult<Value> {
-    match views.delete(None, org_id, app_id, view_id).await {
+    auth.authorize(org_id, [Scope::ViewsWrite])?;
+
+    match views
+        .delete(None, auth.actor(), org_id, app_id, view_id)
+        .await
+    {
         Ok(()) => Ok(Response::Success(
             StatusCode::OK,
             json!({ "status": "deleted" }),
@@ -428,6 +484,7 @@ pub(crate) async fn delete_view(
     )
 )]
 pub(crate) async fn render_view(
+    auth: AuthContext,
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,
@@ -435,8 +492,10 @@ pub(crate) async fn render_view(
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
     request_id: RequestId,
 ) -> HandlerResult<Value> {
+    auth.authorize(org_id, [Scope::ViewsWrite])?;
+
     let job = match renderer
-        .prepare_render(None, org_id, app_id, view_id, None)
+        .prepare_render(None, auth.actor(), org_id, app_id, view_id, None)
         .await
     {
         Ok(job) => job,
@@ -447,6 +506,7 @@ pub(crate) async fn render_view(
         Some(request_id),
         views,
         renderer,
+        auth.actor(),
         org_id,
         app_id,
         view_id,
@@ -484,6 +544,7 @@ pub(crate) async fn render_view(
     )
 )]
 pub(crate) async fn render_view_version(
+    auth: AuthContext,
     State(V1Services {
         views, renderer, ..
     }): State<V1Services>,
@@ -491,8 +552,10 @@ pub(crate) async fn render_view_version(
     ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, Version)>,
     request_id: RequestId,
 ) -> HandlerResult<Value> {
+    auth.authorize(org_id, [Scope::ViewsWrite])?;
+
     let job = match renderer
-        .prepare_render(None, org_id, app_id, view_id, Some(version))
+        .prepare_render(None, auth.actor(), org_id, app_id, view_id, Some(version))
         .await
     {
         Ok(job) => job,
@@ -503,6 +566,7 @@ pub(crate) async fn render_view_version(
         Some(request_id),
         views,
         renderer,
+        auth.actor(),
         org_id,
         app_id,
         view_id,
@@ -568,10 +632,15 @@ fn render_precheck_error(
 /// the winning query and A2UI surface as the view's layout for the resolved
 /// version. Failures are logged; readiness is observed by polling the view's
 /// GET.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "background render carries the request actor and routing identifiers"
+)]
 fn spawn_render(
     request_id: Option<RequestId>,
     views: Arc<ViewsService>,
     renderer: Arc<RendererService>,
+    actor: cherry_core::Actor,
     org_id: cherry_core::OrgId,
     app_id: AppId,
     view_id: ViewId,
@@ -590,7 +659,7 @@ fn spawn_render(
     }
 
     tokio::spawn(
-        async move { render_and_save(views, renderer, org_id, view_id, job).await }
+        async move { render_and_save(views, renderer, actor, org_id, view_id, job).await }
             .instrument(span),
     );
 }
@@ -599,6 +668,7 @@ fn spawn_render(
 async fn render_and_save(
     views: Arc<ViewsService>,
     renderer: Arc<RendererService>,
+    actor: cherry_core::Actor,
     org_id: cherry_core::OrgId,
     view_id: ViewId,
     job: RenderJob,
@@ -613,7 +683,7 @@ async fn render_and_save(
                 surface,
             );
 
-            save_rendered_layout(&views, org_id, layout).await;
+            save_rendered_layout(&views, actor, org_id, layout).await;
         }
 
         Err(err) => {
@@ -628,12 +698,13 @@ async fn render_and_save(
 /// result by polling.
 async fn save_rendered_layout(
     views: &ViewsService,
+    actor: cherry_core::Actor,
     org_id: cherry_core::OrgId,
     layout: ViewLayout,
 ) {
     let components_version_id = layout.components_version_id;
 
-    if let Err(err) = views.upsert_layout(None, org_id, layout).await {
+    if let Err(err) = views.upsert_layout(None, actor, org_id, layout).await {
         let error = anyhow::Error::new(err);
 
         tracing::error!(
@@ -645,4 +716,84 @@ async fn save_rendered_layout(
     }
 
     tracing::info!(%components_version_id, "render materialized");
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+    use axum::response::IntoResponse;
+
+    #[test]
+    fn error_mappers_cover_known_and_unexpected_failures() {
+        let view_id = ViewId::new();
+        let app_id = AppId::new();
+
+        let response = materialize_error(RendererError::ViewNotFound, view_id)
+            .ok()
+            .unwrap()
+            .into_response();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = materialize_error(RendererError::AppNotFound(app_id), view_id)
+            .ok()
+            .unwrap()
+            .into_response();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = materialize_error(
+            RendererError::UnknownParam {
+                param: "q".to_owned(),
+            },
+            view_id,
+        )
+        .ok()
+        .unwrap()
+        .into_response();
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        assert!(
+            materialize_error(RendererError::CatalogueEmpty(ComponentsId::new()), view_id).is_err()
+        );
+
+        let response = render_precheck_error(RendererError::ViewNotFound, app_id, view_id)
+            .ok()
+            .unwrap()
+            .into_response();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let response = render_precheck_error(RendererError::AppNotFound(app_id), app_id, view_id)
+            .ok()
+            .unwrap()
+            .into_response();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let version = Version::new(3).unwrap();
+
+        let response =
+            render_precheck_error(RendererError::VersionNotFound(version), app_id, view_id)
+                .ok()
+                .unwrap()
+                .into_response();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        assert!(
+            render_precheck_error(
+                RendererError::CatalogueEmpty(ComponentsId::new()),
+                app_id,
+                view_id
+            )
+            .is_err()
+        );
+
+        let response = view_not_found(view_id).into_response();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
 }

@@ -214,11 +214,16 @@ const ButtonComponent = createComponentImplementation(
       size: z.enum(BUTTON_SIZES).optional(),
     }),
   },
-  ({ props }) => (
-    <Button variant={props.variant} size={props.size}>
-      {props.label}
-    </Button>
-  ),
+  ({ props }) => {
+    const variant = props.variant as ButtonVariant | undefined;
+    const size = props.size as ButtonSize | undefined;
+
+    return (
+      <Button variant={variant} size={size}>
+        {props.label}
+      </Button>
+    );
+  },
 );
 
 const InputComponent = createComponentImplementation(
@@ -256,11 +261,15 @@ const CardComponent = createComponentImplementation(
       children: Children,
     }),
   },
-  ({ props, buildChild }) => (
-    <Card size={props.size === 'sm' ? 'sm' : 'default'}>
-      {renderChildren(props.children, buildChild)}
-    </Card>
-  ),
+  ({ props, buildChild }) => {
+    const size = props.size as 'default' | 'sm' | undefined;
+
+    return (
+      <Card size={size === 'sm' ? 'sm' : 'default'}>
+        {renderChildren(props.children, buildChild)}
+      </Card>
+    );
+  },
 );
 
 const CardHeaderComponent = createComponentImplementation(

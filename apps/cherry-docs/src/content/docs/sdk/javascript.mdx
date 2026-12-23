@@ -17,8 +17,13 @@ const client = createCherryClient({
   appId: '<app-id>',
   database: '<database-name>',
   baseUrl: '/api', // optional; defaults to `/api`
+  accessToken: '<access-token>', // or an async function returning the current token
 });
 ```
+
+Every `/v1` request must carry a bearer token. `accessToken` accepts either a static string
+or a (possibly async) provider called before each request, which is useful for refreshing
+OAuth access tokens.
 
 ## Compile and load
 

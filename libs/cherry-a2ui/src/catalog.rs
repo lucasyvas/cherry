@@ -1149,6 +1149,22 @@ mod tests {
 
         assert_catalog_error(wrong_const);
 
+        let mut bad_parents = catalog_value();
+        bad_parents["components"]["screen"]["allowedParents"] = json!("Surface");
+
+        assert!(matches!(
+            Catalog::parse(&bad_parents),
+            Err(Error::InvalidCatalog { detail }) if detail.contains("allowedParents")
+        ));
+
+        let mut bad_children = catalog_value();
+        bad_children["components"]["text"]["allowedChildren"] = json!("screen");
+
+        assert!(matches!(
+            Catalog::parse(&bad_children),
+            Err(Error::InvalidCatalog { detail }) if detail.contains("allowedChildren")
+        ));
+
         let mut malformed_params = catalog_value();
         malformed_params["metadata"]["extensions"]["cherryQueryParams"] = json!("nope");
 
@@ -1177,6 +1193,17 @@ mod tests {
             parse_string_list(Some(&json!(["a", "b"])), "field").unwrap(),
             Some(vec!["a".to_owned(), "b".to_owned()])
         );
+
+        assert!(parse_string_list(Some(&json!("nope")), "field").is_err());
+
+        assert_eq!(
+            detail_of(Error::UnsupportedProtocol {
+                found: "2.0".into()
+            }),
+            "unsupported A2UI protocol version `2.0`"
+        );
+
+        assert!(serde_json::from_str::<Catalog>("{").is_err());
 
         assert!(parse_string_list(Some(&json!("a")), "field").is_err());
         assert!(parse_string_list(Some(&json!(["a", 1])), "field").is_err());

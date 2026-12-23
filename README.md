@@ -52,7 +52,15 @@ mise run stack:reset  # destructive: wipe the devcontainer, DB volumes, and netw
 ```
 
 The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the docs site serves
-`127.0.0.1:5173`.
+`127.0.0.1:5173`. The stack also starts local auth and mail capture: Zitadel's hosted
+login/register is at `127.0.0.1:8080`, and Mailpit's inbox is at `127.0.0.1:8025`.
+`auth:up` ensures Mailpit is running, registers the docs OIDC client, and refreshes
+`apps/cherry-docs/.env`; sign up from the docs playground, follow the activation email in
+Mailpit, and the callback attaches the seeded default policy automatically.
+
+Compose services are grouped into independent profiles: `db` (`cherry-pg`,
+`cherry-docs-pg`), `auth` (`zitadel-pg`, `zitadel`, `zitadel-login`, `traefik`), and `mail` (`mailpit`). The `db:*`,
+`auth:*`, and `mail:*` mise tasks start each part separately; `stack:*` composes them.
 
 Commits run `.githooks/pre-commit` inside the devcontainer; `stack:init` (or a container
 start) sets `core.hooksPath`. Host commits need Docker and the `devcontainer` CLI
@@ -66,13 +74,16 @@ Tests run through moon via mise (nextest for Rust; see [`.config/nextest.toml`](
 mise run test:doc           # doctests only
 mise run test:unit          # fast: no datastore
 mise run test:integration   # cherry-core service-level rollback tests (Postgres)
-mise run test:e2e           # cherry-server real-router smoke tests (Postgres)
+mise run test:e2e           # cherry-server e2e tests against local Zitadel + Postgres
 mise run test:all           # everything (gated)
 ```
 
 The partial tasks accept moon flags to scope by changed projects, e.g. `mise run test:unit --affected`.
-The DB-backed suites depend on `cherry-core:migrate` and start the compose datastores. Test
-tasks set `cache: false` — a cached test is a silent skip — while `check`/`clippy` stay
+The DB-backed suites depend on `cherry-core:migrate` and start the compose datastores. E2E
+tests additionally require `mise run auth:up` (local Zitadel, its provisioning PAT in
+`.auth/pat`, and the docs-owned OIDC client); the harness dynamically provisions and cleans
+up real Zitadel machine users.
+Test tasks set `cache: false` — a cached test is a silent skip — while `check`/`clippy` stay
 cacheable. Every Rust task pulls in the workspace `rust-manifest` file group so a dependency
 bump marks its crates affected; JS tasks do the same via `pnpm-manifest`.
 

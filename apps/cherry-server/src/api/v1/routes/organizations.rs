@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::v1::extractors::{ValidJson, ValidPath, ValidQuery};
+use crate::auth::AdminContext;
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::extractors::PaginationParams;
@@ -68,10 +69,11 @@ pub fn router() -> Router<V1Services> {
     )
 )]
 pub(crate) async fn create_organization(
+    auth: AdminContext,
     State(V1Services { organizations, .. }): State<V1Services>,
     ValidJson(body): ValidJson<OrganizationPayload>,
 ) -> HandlerResult<Organization> {
-    match organizations.create(None, body.name).await {
+    match organizations.create(None, auth.actor(), body.name).await {
         Ok(organization) => Ok(Response::Success(StatusCode::CREATED, organization)),
 
         Err(OrganizationsError::AlreadyExists) => Ok(Response::error(
@@ -102,10 +104,11 @@ pub(crate) async fn create_organization(
     )
 )]
 pub(crate) async fn list_organizations(
+    auth: AdminContext,
     State(V1Services { organizations, .. }): State<V1Services>,
     ValidQuery(pagination): ValidQuery<Pagination<OrgId>>,
 ) -> HandlerListResult<Organization> {
-    let found = organizations.list(None, pagination).await?;
+    let found = organizations.list(None, auth.actor(), pagination).await?;
     Ok(ResponseList::page(found))
 }
 
@@ -127,10 +130,14 @@ pub(crate) async fn list_organizations(
     )
 )]
 pub(crate) async fn get_organization(
+    auth: AdminContext,
     State(V1Services { organizations, .. }): State<V1Services>,
     ValidPath(organization_id): ValidPath<OrgId>,
 ) -> HandlerResult<Organization> {
-    match organizations.get(None, organization_id).await? {
+    match organizations
+        .get(None, auth.actor(), organization_id)
+        .await?
+    {
         Some(organization) => Ok(Response::Success(StatusCode::OK, organization)),
         None => Ok(organization_not_found(organization_id)),
     }
@@ -156,11 +163,15 @@ pub(crate) async fn get_organization(
     )
 )]
 pub(crate) async fn update_organization(
+    auth: AdminContext,
     State(V1Services { organizations, .. }): State<V1Services>,
     ValidPath(organization_id): ValidPath<OrgId>,
     ValidJson(body): ValidJson<OrganizationPayload>,
 ) -> HandlerResult<Organization> {
-    match organizations.update(None, organization_id, body.name).await {
+    match organizations
+        .update(None, auth.actor(), organization_id, body.name)
+        .await
+    {
         Ok(organization) => Ok(Response::Success(StatusCode::OK, organization)),
         Err(OrganizationsError::NotFound) => Ok(organization_not_found(organization_id)),
         Err(err) => Err(err.into()),
@@ -186,10 +197,14 @@ pub(crate) async fn update_organization(
     )
 )]
 pub(crate) async fn delete_organization(
+    auth: AdminContext,
     State(V1Services { organizations, .. }): State<V1Services>,
     ValidPath(organization_id): ValidPath<OrgId>,
 ) -> HandlerResult<Value> {
-    match organizations.delete(None, organization_id).await {
+    match organizations
+        .delete(None, auth.actor(), organization_id)
+        .await
+    {
         Ok(()) => Ok(Response::Success(
             StatusCode::OK,
             json!({ "status": "deleted" }),

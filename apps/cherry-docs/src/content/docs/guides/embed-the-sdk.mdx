@@ -18,6 +18,8 @@ const client = createCherryClient({
   database: '<database-name>',
   // Defaults to `/api`; point it at your server for production.
   baseUrl: 'https://cherry.example',
+  // A static bearer token, or an async function returning a fresh token.
+  accessToken: () => getAccessToken(),
 });
 ```
 

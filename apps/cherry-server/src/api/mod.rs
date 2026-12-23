@@ -8,10 +8,15 @@ pub mod v1;
 
 use axum::Router;
 use cherry_core::V1Services;
+use std::sync::Arc;
 
-pub fn router(services: V1Services) -> Router {
+use crate::auth::AuthState;
+
+/// Build the API router. The v1 router owns its bearer-auth layer; `/api/docs`
+/// stays public.
+pub fn router(services: V1Services, auth: Arc<AuthState>) -> Router {
     let router = Router::<V1Services>::new()
-        .merge(v1::router())
+        .merge(v1::router(auth))
         .with_state(services);
 
     #[cfg(feature = "openapi")]

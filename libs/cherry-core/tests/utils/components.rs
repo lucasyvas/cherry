@@ -4,7 +4,7 @@
 //! Component catalogue fixtures.
 
 use cherry_core::components::Name as ComponentsName;
-use cherry_core::db::{ScopedTx, Tx};
+use cherry_core::db::{Actor, ScopedTx, Tx};
 use cherry_core::{ComponentsId, ComponentsVersion, OrgId, V1Services};
 
 use super::Session;
@@ -43,6 +43,7 @@ impl Components<'_, '_> {
             .components
             .create_catalogue(
                 Some(&mut self.tx.as_org()),
+                Actor::System,
                 org,
                 ComponentsId::new(),
                 ComponentsName::try_from(name).unwrap(),
@@ -64,6 +65,7 @@ impl Components<'_, '_> {
             .components
             .append_version(
                 Some(&mut self.tx.as_org()),
+                Actor::System,
                 org,
                 components_id,
                 catalogue_document(),

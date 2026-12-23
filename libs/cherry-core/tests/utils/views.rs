@@ -3,7 +3,7 @@
 
 //! View intent fixtures.
 
-use cherry_core::db::{ScopedTx, Tx};
+use cherry_core::db::{Actor, ScopedTx, Tx};
 use cherry_core::{AppId, Database, OrgId, PromptText, V1Services, View};
 
 use super::Session;
@@ -36,6 +36,7 @@ impl Views<'_, '_> {
             .views
             .create(
                 Some(&mut self.tx.as_org()),
+                Actor::System,
                 org,
                 app_id,
                 PromptText::try_from("view-prompt").unwrap(),

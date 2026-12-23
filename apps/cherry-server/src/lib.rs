@@ -12,6 +12,7 @@ mod app;
 mod extractors;
 mod middleware;
 
+pub mod auth;
 pub mod error;
 pub mod result;
 pub mod settings;

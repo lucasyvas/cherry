@@ -11,7 +11,7 @@ use crate::components::v1::error::ComponentsError;
 use crate::components::v1::model::{Components, ComponentsVersion, NewComponentsVersion};
 use crate::components::v1::repository::ComponentsRepository;
 use crate::components::v1::schema::{ComponentsId, ComponentsVersionId, Name, Version};
-use crate::db::{OrgTx, Tx};
+use crate::db::{Actor, OrgTx, Tx};
 use crate::pagination::{Page, Pagination};
 
 /// The components domain service.
@@ -32,6 +32,7 @@ impl ComponentsService {
     pub async fn create_catalogue(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
         name: Name,
@@ -40,7 +41,7 @@ impl ComponentsService {
         let components = Components::new(components_id, name);
         let version = NewComponentsVersion::new(components.id, catalogue)?;
 
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         let raw_tx = tx.inner().await?;
 
         self.repository
@@ -61,10 +62,11 @@ impl ComponentsService {
     pub async fn list_catalogues(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         pagination: Pagination<ComponentsId>,
     ) -> Result<Page<Components>, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let catalogues = self
             .repository
@@ -80,10 +82,11 @@ impl ComponentsService {
     pub async fn get_catalogue(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
     ) -> Result<Option<Components>, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let components = self
             .repository
@@ -91,6 +94,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(components)
     }
 
@@ -98,10 +102,11 @@ impl ComponentsService {
     pub async fn get_catalogue_by_name(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         name: &Name,
     ) -> Result<Option<Components>, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let components = self
             .repository
@@ -109,6 +114,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(components)
     }
 
@@ -117,11 +123,12 @@ impl ComponentsService {
     pub async fn update_catalogue(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
         name: Option<Name>,
     ) -> Result<Components, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         let raw_tx = tx.inner().await?;
 
         let existing = self
@@ -149,10 +156,11 @@ impl ComponentsService {
     pub async fn delete_catalogue(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
     ) -> Result<(), ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         self.repository
             .delete_components(tx.inner().await?, components_id)
@@ -168,12 +176,13 @@ impl ComponentsService {
     pub async fn append_version(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
         catalogue: serde_json::Value,
     ) -> Result<ComponentsVersion, ComponentsError> {
         let version = NewComponentsVersion::new(components_id, catalogue)?;
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let version = self
             .repository
@@ -189,11 +198,12 @@ impl ComponentsService {
     pub async fn list_versions(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
         pagination: Pagination<ComponentsVersionId>,
     ) -> Result<Page<ComponentsVersion>, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let versions = self
             .repository
@@ -201,6 +211,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(versions)
     }
 
@@ -208,11 +219,12 @@ impl ComponentsService {
     pub async fn get_version(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
         version: Version,
     ) -> Result<Option<ComponentsVersion>, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let version = self
             .repository
@@ -220,6 +232,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(version)
     }
 
@@ -227,10 +240,11 @@ impl ComponentsService {
     pub async fn get_version_by_id(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         version_id: ComponentsVersionId,
     ) -> Result<Option<ComponentsVersion>, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let version = self
             .repository
@@ -238,6 +252,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(version)
     }
 
@@ -245,10 +260,11 @@ impl ComponentsService {
     pub async fn latest_version(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
     ) -> Result<Option<ComponentsVersion>, ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let version = self
             .repository
@@ -256,6 +272,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(version)
     }
 
@@ -265,11 +282,12 @@ impl ComponentsService {
     pub async fn delete_version(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
         version: Version,
     ) -> Result<(), ComponentsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         let raw_tx = tx.inner().await?;
 
         // Lock the catalogue so two concurrent deletes cannot both observe a
@@ -304,6 +322,7 @@ impl ComponentsService {
             .await?;
 
         tx.commit().await?;
+
         Ok(())
     }
 }

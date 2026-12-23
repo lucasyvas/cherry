@@ -18,7 +18,7 @@ use utils::{
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_a_view() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -62,7 +62,7 @@ async fn updates_a_view() {
 #[tokio::test(flavor = "multi_thread")]
 async fn deletes_a_view() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -135,7 +135,7 @@ async fn view_fixture(session: &Session) -> (AppId, ViewId) {
 #[tokio::test(flavor = "multi_thread")]
 async fn lists_an_apps_views() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
     let (aid, _vid) = view_fixture(&session).await;
 
     assert_eq!(
@@ -151,7 +151,7 @@ async fn lists_an_apps_views() {
 #[tokio::test(flavor = "multi_thread")]
 async fn gets_a_view_without_a_layout() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
     let (aid, vid) = view_fixture(&session).await;
 
     assert_eq!(
@@ -193,7 +193,7 @@ async fn gets_a_view_without_a_layout() {
 #[tokio::test(flavor = "multi_thread")]
 async fn materializes_a_stored_layout() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -300,7 +300,7 @@ async fn materializes_a_stored_layout() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_rendering_unknown_views_and_versions() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
     let (aid, vid) = view_fixture(&session).await;
 
     assert_eq!(
@@ -328,7 +328,7 @@ async fn rejects_rendering_unknown_views_and_versions() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_creating_and_updating_with_unknown_inputs() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
     let (aid, vid) = view_fixture(&session).await;
 
     assert_eq!(
@@ -386,7 +386,7 @@ async fn rejects_creating_and_updating_with_unknown_inputs() {
 #[tokio::test(flavor = "multi_thread")]
 async fn accepts_a_render_and_reports_a_missing_version() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -476,7 +476,7 @@ async fn accepts_a_render_and_reports_a_missing_version() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stored_layout_that_cannot_run_is_a_server_error() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components

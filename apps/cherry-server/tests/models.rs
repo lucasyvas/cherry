@@ -15,7 +15,7 @@ use utils::{Harness, app, catalogue, model};
 #[tokio::test(flavor = "multi_thread")]
 async fn gets_a_model() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let mid = session
         .models
@@ -32,7 +32,7 @@ async fn gets_a_model() {
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_a_model() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let mid = session
         .models
@@ -53,7 +53,7 @@ async fn updates_a_model() {
 #[tokio::test(flavor = "multi_thread")]
 async fn deletes_a_model() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let mid = session
         .models
@@ -70,7 +70,7 @@ async fn deletes_a_model() {
 #[tokio::test(flavor = "multi_thread")]
 async fn lists_models_and_handles_missing() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let _: ModelId = session
         .models
@@ -102,7 +102,7 @@ async fn lists_models_and_handles_missing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_a_malformed_model_body() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let response = session.models.create(&json!({ "model": "m" })).send().await;
 
@@ -112,7 +112,7 @@ async fn rejects_a_malformed_model_body() {
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_a_model_api_key() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let mid = session
         .models
@@ -133,7 +133,7 @@ async fn updates_a_model_api_key() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_deleting_a_model_bound_to_an_app() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components

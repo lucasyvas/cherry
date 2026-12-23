@@ -3,6 +3,7 @@
 
 services:
   cherry-pg:
+    profiles: ["db"]
     image: postgres:18-alpine
     environment:
       POSTGRES_USER: postgres
@@ -16,6 +17,7 @@ services:
       - cherry
 
   cherry-docs-pg:
+    profiles: ["db"]
     image: postgres:18-alpine
     environment:
       POSTGRES_USER: postgres
@@ -28,6 +30,176 @@ services:
     networks:
       - cherry
 
+  zitadel-pg:
+    profiles: ["auth"]
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - zitadel-pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      - cherry
+
+  mailpit:
+    profiles: ["mail"]
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    networks:
+      - cherry
+
+  traefik:
+    profiles: ["auth"]
+    image: traefik:v3.7.7
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=cherry
+      - --entrypoints.web.address=:80
+      - --api.insecure=false
+      - --ping=true
+      - --log.level=INFO
+      - --accesslog=false
+    ports:
+      - "8080:80"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      zitadel:
+        condition: service_healthy
+      zitadel-login:
+        condition: service_healthy
+    networks:
+      - cherry
+
+  zitadel:
+    profiles: ["auth"]
+    image: ghcr.io/zitadel/zitadel:v4.22.1
+    user: "0"
+    command: start-from-init --masterkeyFromEnv --tlsMode disabled
+    environment:
+      ZITADEL_MASTERKEY: MasterkeyNeedsToHave32Characters
+      ZITADEL_EXTERNALDOMAIN: localhost
+      ZITADEL_EXTERNALPORT: "8080"
+      ZITADEL_EXTERNALSECURE: "false"
+      ZITADEL_TLS_ENABLED: "false"
+      ZITADEL_DATABASE_POSTGRES_HOST: zitadel-pg
+      ZITADEL_DATABASE_POSTGRES_PORT: "5432"
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: postgres
+      ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: postgres
+      ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
+      ZITADEL_FIRSTINSTANCE_ORG_NAME: Cherry
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: admin@cherry.local
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD: Cherry-Dev-Password1!
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_ADDRESS: admin@cherry.local
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_VERIFIED: "true"
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "false"
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: cherry-bootstrap
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Cherry Bootstrap
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2035-01-01T00:00:00Z"
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /zitadel/bootstrap/login-client.pat
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME: login-client
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME: Automatically Initialized IAM_LOGIN_CLIENT
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE: "2035-01-01T00:00:00Z"
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "true"
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: http://localhost:8080/ui/v2/login/
+      ZITADEL_OIDC_DEFAULTLOGINURLV2: http://localhost:8080/ui/v2/login/login?authRequest=
+      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: http://localhost:8080/ui/v2/login/logout?post_logout_redirect=
+    healthcheck:
+      test: ["CMD", "/app/zitadel", "ready"]
+      interval: 5s
+      timeout: 10s
+      retries: 15
+      start_period: 10s
+    volumes:
+      - zitadel-bootstrap:/zitadel/bootstrap:rw
+    depends_on:
+      zitadel-pg:
+        condition: service_healthy
+    networks:
+      - cherry
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=cherry"
+      - "traefik.http.services.zitadel.loadbalancer.server.port=8080"
+      - "traefik.http.services.zitadel.loadbalancer.server.scheme=h2c"
+      - "traefik.http.middlewares.zitadel-strip-api.stripprefix.prefixes=/api"
+      - "traefik.http.middlewares.zitadel-strip-api.stripprefix.forceSlash=false"
+      - "traefik.http.routers.zitadel-api-alias-web.rule=Host(`localhost`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.zitadel-api-alias-web.entrypoints=web"
+      - "traefik.http.routers.zitadel-api-alias-web.middlewares=zitadel-strip-api"
+      - "traefik.http.routers.zitadel-api-alias-web.service=zitadel"
+      - "traefik.http.routers.zitadel-api-alias-web.priority=200"
+      - "traefik.http.routers.zitadel-canonical-web.rule=Host(`localhost`) && !PathPrefix(`/ui/v2/login`) && !PathPrefix(`/api`) && !Path(`/`)"
+      - "traefik.http.routers.zitadel-canonical-web.entrypoints=web"
+      - "traefik.http.routers.zitadel-canonical-web.service=zitadel"
+      - "traefik.http.routers.zitadel-canonical-web.priority=100"
+      - "traefik.http.middlewares.zitadel-internal-host.headers.customrequestheaders.Host=localhost:8080"
+      - "traefik.http.middlewares.zitadel-internal-host.headers.customrequestheaders.X-Forwarded-Host=localhost:8080"
+      - "traefik.http.routers.zitadel-internal.rule=Host(`traefik`)"
+      - "traefik.http.routers.zitadel-internal.entrypoints=web"
+      - "traefik.http.routers.zitadel-internal.middlewares=zitadel-internal-host"
+      - "traefik.http.routers.zitadel-internal.service=zitadel"
+      - "traefik.http.routers.zitadel-internal.priority=300"
+
+  zitadel-login:
+    profiles: ["auth"]
+    image: ghcr.io/zitadel/zitadel-login:v4.22.1
+    user: "0"
+    environment:
+      ZITADEL_API_URL: http://zitadel:8080
+      NEXT_PUBLIC_BASE_PATH: /ui/v2/login
+      EMAIL_VERIFICATION: "true"
+      ZITADEL_SERVICE_USER_TOKEN_FILE: /zitadel/bootstrap/login-client.pat
+      ZITADEL_SESSION_COOKIE_SECRET: CherryDevLoginSessionCookieSecret32Chars
+      CUSTOM_REQUEST_HEADERS: Host:localhost,X-Forwarded-Proto:http
+    healthcheck:
+      test: ["CMD", "node", "/app/healthcheck.mjs", "http://localhost:3000/ui/v2/login/healthy"]
+      interval: 5s
+      timeout: 10s
+      retries: 15
+      start_period: 10s
+    volumes:
+      - zitadel-bootstrap:/zitadel/bootstrap:ro
+    depends_on:
+      zitadel:
+        condition: service_healthy
+    networks:
+      - cherry
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=cherry"
+      - "traefik.http.services.zitadel-login.loadbalancer.server.port=3000"
+      - "traefik.http.middlewares.zitadel-root-rewrite.replacepath.path=/ui/v2/login/"
+      - "traefik.http.routers.zitadel-root-web.rule=Host(`localhost`) && Path(`/`)"
+      - "traefik.http.routers.zitadel-root-web.entrypoints=web"
+      - "traefik.http.routers.zitadel-root-web.middlewares=zitadel-root-rewrite"
+      - "traefik.http.routers.zitadel-root-web.service=zitadel-login"
+      - "traefik.http.routers.zitadel-root-web.priority=400"
+      - "traefik.http.routers.zitadel-login-web.rule=Host(`localhost`) && PathPrefix(`/ui/v2/login`)"
+      - "traefik.http.routers.zitadel-login-web.entrypoints=web"
+      - "traefik.http.routers.zitadel-login-web.service=zitadel-login"
+      - "traefik.http.routers.zitadel-login-web.priority=250"
+
 networks:
   cherry:
     external: true
@@ -35,3 +207,5 @@ networks:
 volumes:
   cherry-pg-data:
   cherry-docs-pg-data:
+  zitadel-pg-data:
+  zitadel-bootstrap:

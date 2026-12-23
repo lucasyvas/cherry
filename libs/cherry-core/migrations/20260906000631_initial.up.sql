@@ -25,25 +25,23 @@ CREATE FUNCTION cherry.is_enum(value text) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$ SELECT value ~ '^[A-Z]+(_[A-Z]+)*$' $$;
 
--- Seed constants for the rows the migration itself seeds (the system user and
+-- Seed constants for the rows the migration itself seeds (the system principal and
 -- the tenant-zero org). Project-owned rows (app, components catalogue, model,
 -- secret) are supplied by the project's seed command, not by the migration.
-CREATE FUNCTION cherry.default_user_id() RETURNS uuid
+CREATE FUNCTION cherry.default_principal_id() RETURNS uuid
 LANGUAGE sql IMMUTABLE AS $$ SELECT '00000000-0000-7000-8000-000000000001'::uuid $$;
-CREATE FUNCTION cherry.default_user_name() RETURNS text
-LANGUAGE sql IMMUTABLE AS $$ SELECT 'cherry' $$;
 CREATE FUNCTION cherry.default_org_id() RETURNS uuid
 LANGUAGE sql IMMUTABLE AS $$ SELECT '00000000-0000-7000-8000-000000000002'::uuid $$;
 CREATE FUNCTION cherry.default_org_name() RETURNS text
 LANGUAGE sql IMMUTABLE AS $$ SELECT 'Cherry' $$;
 
--- Audit: created_by/updated_by = app.user_id, else the system user.
-CREATE FUNCTION cherry.audit_user() RETURNS uuid
+-- Audit: created_by/updated_by = app.principal_id, else the system principal.
+CREATE FUNCTION cherry.audit_principal() RETURNS uuid
 LANGUAGE sql STABLE
 AS $$
     SELECT COALESCE(
-        NULLIF(current_setting('app.user_id', true), '')::uuid,
-        cherry.default_user_id()
+        NULLIF(current_setting('app.principal_id', true), '')::uuid,
+        cherry.default_principal_id()
     );
 $$;
 
@@ -53,11 +51,11 @@ AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
         NEW.created_at := now();
-        NEW.created_by := cherry.audit_user();
+        NEW.created_by := cherry.audit_principal();
         NEW.updated_by := NEW.created_by;
     ELSIF TG_OP = 'UPDATE' THEN
         NEW.updated_at := now();
-        NEW.updated_by := cherry.audit_user();
+        NEW.updated_by := cherry.audit_principal();
     END IF;
     RETURN NEW;
 END;
@@ -97,8 +95,8 @@ BEGIN
 END;
 $$;
 
--- Whether any live row of a table audits the given user.
-CREATE FUNCTION cherry.audit_references(table_name text, user_id uuid) RETURNS boolean
+-- Whether any live row of a table audits the given principal.
+CREATE FUNCTION cherry.audit_references(table_name text, principal_id uuid) RETURNS boolean
 LANGUAGE plpgsql STABLE
 AS $$
 DECLARE
@@ -107,7 +105,7 @@ BEGIN
     EXECUTE format(
         'SELECT EXISTS (SELECT 1 FROM cherry.%I WHERE deleted_at IS NULL AND (created_by = $1 OR updated_by = $1 OR deleted_by = $1))',
         table_name
-    ) INTO found USING user_id;
+    ) INTO found USING principal_id;
     RETURN found;
 END;
 $$;
@@ -118,13 +116,13 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     EXECUTE format(
-        'UPDATE cherry.%I SET deleted_at = now(), deleted_by = cherry.audit_user() WHERE %s AND deleted_at IS NULL',
+        'UPDATE cherry.%I SET deleted_at = now(), deleted_by = cherry.audit_principal() WHERE %s AND deleted_at IS NULL',
         table_name, key_where
     );
 END;
 $$;
 
-CREATE FUNCTION cherry.soft_delete_user() RETURNS trigger
+CREATE FUNCTION cherry.soft_delete_principal() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = cherry
 AS $$
 BEGIN
@@ -133,9 +131,10 @@ BEGIN
         RETURN NULL;
     END IF;
     IF OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
-       AND (cherry.audit_references('users', OLD.id)
+       AND (cherry.audit_references('principals', OLD.id)
          OR cherry.audit_references('secrets', OLD.id)
          OR cherry.audit_references('organizations', OLD.id)
+         OR cherry.audit_references('policies', OLD.id)
          OR cherry.audit_references('models', OLD.id)
          OR cherry.audit_references('components', OLD.id)
          OR cherry.audit_references('components_versions', OLD.id)
@@ -144,37 +143,63 @@ BEGIN
          OR cherry.audit_references('view_layouts', OLD.id)
          OR cherry.audit_references('databases', OLD.id))
     THEN
-        PERFORM cherry.restrict_violation('user');
+        PERFORM cherry.restrict_violation('principal');
     END IF;
     RETURN NEW;
 END;
 $$;
 
-CREATE TABLE cherry.users (
+CREATE TABLE cherry.principals (
     id         uuid PRIMARY KEY,
-    name       varchar(64) NOT NULL,
+    subject    varchar(255),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,
-    created_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    CONSTRAINT ck_users_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
+    created_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    CONSTRAINT ck_principals_id_uuid_v7 CHECK (cherry.is_uuid_v7(id)),
+    CONSTRAINT ck_principals_subject CHECK (subject IS NULL OR subject <> '')
 );
 
-ALTER TABLE cherry.users ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
-CREATE POLICY admin_isolation ON cherry.users USING (cherry.is_admin()) WITH CHECK (cherry.is_admin());
-CREATE TRIGGER set_audit_fields BEFORE INSERT OR UPDATE ON cherry.users FOR EACH ROW EXECUTE FUNCTION cherry.set_audit_fields();
+-- One Cherry instance trusts one issuer, so an external subject uniquely
+-- identifies a principal. The seeded system principal has no subject, so partial
+-- uniqueness leaves it out.
+CREATE UNIQUE INDEX uq_principals_subject
+    ON cherry.principals (subject)
+    WHERE subject IS NOT NULL AND deleted_at IS NULL;
 
-CREATE VIEW cherry.vw_users WITH (security_invoker = true) AS
-    SELECT id, name, created_at, updated_at, created_by, updated_by
-    FROM cherry.users WHERE deleted_at IS NULL;
+ALTER TABLE cherry.principals ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY admin_isolation ON cherry.principals USING (cherry.is_admin()) WITH CHECK (cherry.is_admin());
+CREATE TRIGGER set_audit_fields BEFORE INSERT OR UPDATE ON cherry.principals FOR EACH ROW EXECUTE FUNCTION cherry.set_audit_fields();
 
-CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_users
-    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_user();
+CREATE VIEW cherry.vw_principals WITH (security_invoker = true) AS
+    SELECT id, subject, created_at, updated_at, created_by, updated_by
+    FROM cherry.principals WHERE deleted_at IS NULL;
 
-CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.users
-    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_user();
+CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_principals
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_principal();
+
+CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.principals
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_principal();
+
+-- Typed authorization claims assembled into the request auth context. Claims
+-- never come from access tokens. The global admin claim bypasses tenant scope
+-- checks; it is intentionally not replicated as per-tenant grants. A missing
+-- row or NULL admin means no admin claim.
+CREATE TABLE cherry.principal_claims (
+    principal_id uuid PRIMARY KEY REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    admin        boolean,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE cherry.principal_claims ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY admin_isolation ON cherry.principal_claims USING (cherry.is_admin()) WITH CHECK (cherry.is_admin());
+
+CREATE VIEW cherry.vw_principal_claims WITH (security_invoker = true) AS
+    SELECT principal_id, admin, created_at, updated_at
+    FROM cherry.principal_claims;
 
 CREATE FUNCTION cherry.soft_delete_secret() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = cherry
@@ -201,9 +226,9 @@ CREATE TABLE cherry.secrets (
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now(),
     deleted_at      timestamptz,
-    created_by      uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by      uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by      uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by      uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by      uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by      uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     CONSTRAINT ck_secrets_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
 );
 
@@ -230,7 +255,8 @@ BEGIN
         RETURN NULL;
     END IF;
     IF OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
-       AND (EXISTS (SELECT 1 FROM cherry.databases d WHERE d.org_id = OLD.id AND d.deleted_at IS NULL)
+       AND (EXISTS (SELECT 1 FROM cherry.policies p WHERE p.org_id = OLD.id AND p.deleted_at IS NULL)
+         OR EXISTS (SELECT 1 FROM cherry.databases d WHERE d.org_id = OLD.id AND d.deleted_at IS NULL)
          OR EXISTS (SELECT 1 FROM cherry.models m WHERE m.org_id = OLD.id AND m.deleted_at IS NULL)
          OR EXISTS (SELECT 1 FROM cherry.components c WHERE c.org_id = OLD.id AND c.deleted_at IS NULL)
          OR EXISTS (SELECT 1 FROM cherry.components_versions cv WHERE cv.org_id = OLD.id AND cv.deleted_at IS NULL)
@@ -250,9 +276,9 @@ CREATE TABLE cherry.organizations (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,
-    created_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     CONSTRAINT ck_organizations_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
 );
 
@@ -269,6 +295,125 @@ CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_organizations
 
 CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.organizations
     FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_organization();
+
+-- Tenant-scoped authorization grants: one row per (principal, org, scope).
+-- The global admin claim above is separate and bypasses these grants. Grants
+-- are additive/idempotent and are read only in admin-scoped auth transactions.
+CREATE TABLE cherry.principal_grants (
+    principal_id uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    org_id       uuid NOT NULL REFERENCES cherry.organizations (id) ON DELETE RESTRICT,
+    scope        varchar(64) NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (principal_id, org_id, scope),
+    CONSTRAINT ck_principal_grants_scope CHECK (scope <> '')
+);
+
+ALTER TABLE cherry.principal_grants ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY admin_isolation ON cherry.principal_grants USING (cherry.is_admin()) WITH CHECK (cherry.is_admin());
+
+CREATE VIEW cherry.vw_principal_grants WITH (security_invoker = true) AS
+    SELECT principal_id, org_id, scope, created_at
+    FROM cherry.principal_grants;
+
+CREATE INDEX idx_principal_grants_org_id ON cherry.principal_grants (org_id);
+
+-- Authorization policies: an org's named scope bundles. A policy marked
+-- `is_default` is assigned to every non-admin principal during auth resolution;
+-- effective org scopes are the union of direct grants and assigned live
+-- policies. Consumer applications own their policy rows (for example, a docs
+-- app seeding its playground policy); the auth domain knows only these generic
+-- concepts. Soft-deleting a policy makes it ineffective for every assignee and
+-- clears its assignments.
+CREATE FUNCTION cherry.soft_delete_policy() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = cherry
+AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        PERFORM cherry.apply_soft_delete(replace(TG_TABLE_NAME, 'vw_', ''), format('id = %L', OLD.id));
+        RETURN NULL;
+    END IF;
+    IF OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL THEN
+        DELETE FROM cherry.principal_policies WHERE policy_id = OLD.id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TABLE cherry.policies (
+    org_id     uuid NOT NULL REFERENCES cherry.organizations (id) ON DELETE RESTRICT,
+    id         uuid PRIMARY KEY,
+    name       varchar(64) NOT NULL,
+    is_default boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    deleted_at timestamptz,
+    created_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    UNIQUE (org_id, id),
+    UNIQUE (org_id, name),
+    CONSTRAINT ck_policies_id_uuid_v7 CHECK (cherry.is_uuid_v7(id)),
+    CONSTRAINT ck_policies_name CHECK (name <> '')
+);
+
+ALTER TABLE cherry.policies ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY org_isolation ON cherry.policies USING (cherry.org_scope(org_id)) WITH CHECK (cherry.org_scope(org_id));
+CREATE TRIGGER set_audit_fields BEFORE INSERT OR UPDATE ON cherry.policies FOR EACH ROW EXECUTE FUNCTION cherry.set_audit_fields();
+
+CREATE VIEW cherry.vw_policies WITH (security_invoker = true) AS
+    SELECT org_id, id, name, is_default, created_at, updated_at, created_by, updated_by
+    FROM cherry.policies WHERE deleted_at IS NULL;
+
+CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_policies
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_policy();
+
+CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.policies
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_policy();
+
+CREATE INDEX idx_policies_org_id_not_deleted
+    ON cherry.policies (org_id) WHERE deleted_at IS NULL;
+CREATE INDEX idx_policies_default_not_deleted
+    ON cherry.policies (id) WHERE is_default AND deleted_at IS NULL;
+
+-- A policy's scopes are its immutable-content children; replacing them is a
+-- delete/insert of the policy's scope set.
+CREATE TABLE cherry.policy_scopes (
+    org_id     uuid NOT NULL REFERENCES cherry.organizations (id) ON DELETE RESTRICT,
+    policy_id  uuid NOT NULL,
+    scope      varchar(64) NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (policy_id, scope),
+    FOREIGN KEY (org_id, policy_id) REFERENCES cherry.policies (org_id, id) ON DELETE RESTRICT,
+    CONSTRAINT ck_policy_scopes_scope CHECK (scope <> '')
+);
+
+ALTER TABLE cherry.policy_scopes ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY org_isolation ON cherry.policy_scopes USING (cherry.org_scope(org_id)) WITH CHECK (cherry.org_scope(org_id));
+
+CREATE VIEW cherry.vw_policy_scopes WITH (security_invoker = true) AS
+    SELECT org_id, policy_id, scope, created_at
+    FROM cherry.policy_scopes;
+
+CREATE INDEX idx_policy_scopes_org_id ON cherry.policy_scopes (org_id);
+
+-- Policies assigned to principals. Default policies are assigned idempotently
+-- during auth resolution; a policy's effective scopes stay live as the policy
+-- is edited and disappear when the policy is soft-deleted.
+CREATE TABLE cherry.principal_policies (
+    principal_id uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    policy_id    uuid NOT NULL REFERENCES cherry.policies (id) ON DELETE RESTRICT,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (principal_id, policy_id)
+);
+
+ALTER TABLE cherry.principal_policies ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY admin_isolation ON cherry.principal_policies USING (cherry.is_admin()) WITH CHECK (cherry.is_admin());
+
+CREATE VIEW cherry.vw_principal_policies WITH (security_invoker = true) AS
+    SELECT principal_id, policy_id, created_at
+    FROM cherry.principal_policies;
+
+CREATE INDEX idx_principal_policies_policy_id ON cherry.principal_policies (policy_id);
 
 -- Components: an org's consumer-defined UI catalogues. A catalogue is a stable,
 -- named identity; its definitions are append-only `components_versions`
@@ -343,9 +488,9 @@ CREATE TABLE cherry.components (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,
-    created_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
     UNIQUE (org_id, name),
     CONSTRAINT ck_components_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
@@ -385,9 +530,9 @@ CREATE TABLE cherry.components_versions (
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now(),
     deleted_at    timestamptz,
-    created_by    uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by    uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by    uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by    uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by    uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by    uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
     UNIQUE (org_id, components_id, version),
     UNIQUE (org_id, components_id, id),
@@ -440,9 +585,9 @@ CREATE TABLE cherry.models (
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
     deleted_at   timestamptz,
-    created_by   uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by   uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by   uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by   uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by   uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by   uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
     CONSTRAINT ck_models_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
 );
@@ -492,9 +637,9 @@ CREATE TABLE cherry.apps (
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now(),
     deleted_at    timestamptz,
-    created_by    uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by    uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by    uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by    uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by    uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by    uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
     UNIQUE (org_id, id, components_id),
     FOREIGN KEY (org_id, model_id) REFERENCES cherry.models (org_id, id) ON DELETE RESTRICT,
@@ -549,9 +694,9 @@ CREATE TABLE cherry.databases (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,
-    created_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, name),
     UNIQUE (org_id, id),
     CONSTRAINT ck_databases_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
@@ -604,9 +749,9 @@ CREATE TABLE cherry.views (
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now(),
     deleted_at    timestamptz,
-    created_by    uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by    uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by    uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by    uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by    uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by    uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
     UNIQUE (org_id, id, components_id),
     FOREIGN KEY (org_id, app_id, components_id) REFERENCES cherry.apps (org_id, id, components_id) ON DELETE RESTRICT,
@@ -660,9 +805,9 @@ CREATE TABLE cherry.view_layouts (
     created_at            timestamptz NOT NULL DEFAULT now(),
     updated_at            timestamptz NOT NULL DEFAULT now(),
     deleted_at            timestamptz,
-    created_by            uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    updated_by            uuid NOT NULL REFERENCES cherry.users (id) ON DELETE RESTRICT,
-    deleted_by            uuid REFERENCES cherry.users (id) ON DELETE RESTRICT,
+    created_by            uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by            uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by            uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
     UNIQUE (org_id, view_id, components_version_id),
     FOREIGN KEY (org_id, view_id, components_id) REFERENCES cherry.views (org_id, id, components_id) ON DELETE RESTRICT,
@@ -688,11 +833,10 @@ CREATE INDEX idx_view_layouts_org_view_not_deleted ON cherry.view_layouts (org_i
 CREATE INDEX idx_view_layouts_version_id_not_deleted ON cherry.view_layouts (org_id, components_version_id) WHERE deleted_at IS NULL;
 
 -- Seed: the migration seeds only the structurally required rows — the system
--- user (audit FKs reference it) and the tenant-zero org. The project's app,
+-- principal (audit FKs reference it) and the tenant-zero org. The project's app,
 -- catalogue, model, and secret are created by the seed command.
-INSERT INTO cherry.users (id, name)
-VALUES (cherry.default_user_id(), cherry.default_user_name());
+INSERT INTO cherry.principals (id)
+VALUES (cherry.default_principal_id());
 
 INSERT INTO cherry.organizations (id, name)
 VALUES (cherry.default_org_id(), cherry.default_org_name());
-

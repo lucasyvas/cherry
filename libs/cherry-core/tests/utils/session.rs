@@ -5,7 +5,7 @@
 //! with domain facades for fixtures (`session.components()`, `.databases()`,
 //! …). The transaction is never committed, so every mutation rolls back.
 
-use cherry_core::db::{ScopedTx, Tx};
+use cherry_core::db::{Actor, ScopedTx, Tx};
 use cherry_core::{OrgId, V1Services};
 
 use super::Harness;
@@ -27,7 +27,8 @@ impl<'h> Session<'h> {
     /// Begin a scoped transaction on the harness's seeded org.
     pub(crate) async fn begin(harness: &'h Harness) -> Self {
         let org = harness.org;
-        let tx = Tx::scoped(&harness.pool, org, None)
+
+        let tx = Tx::scoped(&harness.pool, org, Actor::System, None)
             .await
             .expect("scoped transaction");
 

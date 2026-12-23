@@ -22,6 +22,14 @@ An organization can be deleted only once it has no live dependents. See the
 [HTTP API](/http-api/) for the shared conventions, and the server's OpenAPI reference for the
 routes.
 
-:::caution
-User authentication is a known gap: requests are not yet attributed to individual users.
-:::
+## Authentication and authorization
+
+Every `/v1` route requires `Authorization: Bearer <access-token>`. The token is verified
+against the configured issuer, JWKS, and audience; the resulting `sub` is resolved to a
+Cherry principal, and writes are attributed to that principal in the audit columns.
+
+Organization management routes (`/v1/organizations`) require the database-backed `admin`
+claim. Other org-scoped routes require either the global admin claim or an explicit
+organization grant for the required scope (for example `views_read` or `apps_write`).
+Grants are stored per principal and organization and are additive; a `403` response includes
+the required and currently granted scopes in its error context.

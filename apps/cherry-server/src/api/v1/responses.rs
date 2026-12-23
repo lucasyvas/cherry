@@ -11,6 +11,7 @@ use cherry_core::{Cursor, Page};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::auth::ScopeDenied;
 use crate::error::Error;
 
 /// An error's optional machine-readable context.
@@ -199,18 +200,34 @@ pub fn error_response(status: StatusCode, error: ResponseError) -> response::Res
 /// A handler's error channel: any unexpected error (see [`crate::error`]),
 /// logged and rendered as a generic 500 envelope. Expected failures never
 /// reach here — each route maps them to its own status and envelope.
-pub struct HandlerError(pub(crate) Error);
+pub enum HandlerError {
+    Unexpected(Error),
+    Denied(ScopeDenied),
+}
 
 impl IntoResponse for HandlerError {
     fn into_response(self) -> response::Response {
-        tracing::error!("{:#}", self.0);
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            ResponseError {
-                message: "An unexpected error occurred.".to_string(),
-                context: None,
-            },
-        )
+        match self {
+            Self::Unexpected(error) => {
+                tracing::error!("{:#}", error);
+
+                error_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ResponseError {
+                        message: "An unexpected error occurred.".to_string(),
+                        context: None,
+                    },
+                )
+            }
+
+            Self::Denied(denied) => denied.into_response(),
+        }
+    }
+}
+
+impl From<ScopeDenied> for HandlerError {
+    fn from(err: ScopeDenied) -> Self {
+        Self::Denied(err)
     }
 }
 
@@ -219,7 +236,7 @@ where
     E: Into<Error>,
 {
     fn from(err: E) -> Self {
-        Self(err.into())
+        Self::Unexpected(err.into())
     }
 }
 

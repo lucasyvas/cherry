@@ -15,7 +15,7 @@ use utils::{Harness, catalogue, catalogue_document};
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_a_catalogue() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -36,7 +36,7 @@ async fn updates_a_catalogue() {
 #[tokio::test(flavor = "multi_thread")]
 async fn appends_a_catalogue_version() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -58,7 +58,7 @@ async fn appends_a_catalogue_version() {
 #[tokio::test(flavor = "multi_thread")]
 async fn deletes_a_catalogue() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -75,7 +75,7 @@ async fn deletes_a_catalogue() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_deleting_the_last_version() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -92,7 +92,7 @@ async fn rejects_deleting_the_last_version() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_deleting_a_catalogue_bound_to_an_app() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -116,7 +116,7 @@ async fn rejects_deleting_a_catalogue_bound_to_an_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn last_version_deletes_cannot_race() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     for round in 0..8 {
         let cid = session
@@ -161,7 +161,7 @@ async fn last_version_deletes_cannot_race() {
 #[tokio::test(flavor = "multi_thread")]
 async fn lists_and_gets_catalogues() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -192,7 +192,7 @@ async fn lists_and_gets_catalogues() {
 #[tokio::test(flavor = "multi_thread")]
 async fn lists_and_gets_catalogue_versions() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -218,7 +218,7 @@ async fn lists_and_gets_catalogue_versions() {
 #[tokio::test(flavor = "multi_thread")]
 async fn deletes_a_catalogue_version() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -253,7 +253,7 @@ async fn deletes_a_catalogue_version() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_unknown_catalogues_and_versions() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -305,7 +305,7 @@ async fn rejects_unknown_catalogues_and_versions() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_duplicate_names_and_malformed_catalogues() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let _: ComponentsId = session
         .components
@@ -356,7 +356,7 @@ async fn rejects_duplicate_names_and_malformed_catalogues() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_a_duplicate_name_on_rename() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let _: ComponentsId = session
         .components

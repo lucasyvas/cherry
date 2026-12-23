@@ -19,7 +19,7 @@ the code itself is the source of the patterns.
 | `cherry-sdk-js` | pkg | Framework-agnostic TypeScript HTTP client returning materialized A2UI surfaces |
 | `cherry-sdk-react` | pkg | React host over the official `@a2ui/react` renderer: builds a per-surface `MessageProcessor`, sends one `createSurface` message, intercepts `cherry.reloadView` |
 | `cherry-ui` | pkg | shadcn (Base UI) implementations of Cherry's 22-component A2UI catalog (`createCherryCatalog`), plus the design tokens (`tokens.css`, imported without preflight by `cherry-docs`) |
-| `cherry-docs` | app | Astro/Starlight documentation site with the embedded A2UI playground (dog-food consumer of tenant zero's `cherry` app; talks to the server over HTTP only) |
+| `cherry-docs` | app | Astro/Starlight documentation site with the embedded A2UI playground and local OIDC login (dog-food consumer of tenant zero's `cherry` app; talks to the server over HTTP only) |
 
 ```
 cherry-server  → {cherry-render, cherry-core}
@@ -94,11 +94,26 @@ org id; an organization is soft-deleted only when it has no live dependents.
   the org (`org_id`); there is no app transaction scope.
 - **One DB role** (`cherry`, non-superuser), `FORCE ROW LEVEL SECURITY`; the compose
   superuser is only for migrations (the `cherry-core:migrate` pre-run). Authorization is
-  external (headers); RLS is containment + route scoping only.
-- Session vars `app.organization_id` / `app.user_id` are set on every transaction; `''`
-  is the admin sentinel (guarded with `NULLIF` so the uuid cast never sees it). Two
+  bearer auth + DB claims/grants at the server; RLS is containment + route scoping only.
+- Session vars `app.organization_id` / `app.principal_id` are set on every transaction;
+  `''` is the admin sentinel (guarded with `NULLIF` so the uuid cast never sees it). Two
   scopes: Admin `''` and Org `<org>`. The org var is the master switch; there is no app
   scoping.
+- **Auth.** Verified bearer `sub` resolves to a `cherry.principals` row. Global admin is a
+  DB claim (`principal_claims.admin`, seeded from `CHERRY_AUTH_ADMIN_SUBJECT`) and bypasses
+  tenant scope checks. Non-admins' effective scopes for an org are direct additive
+  `principal_grants(principal_id, org_id, scope)` rows unioned with scopes from assigned
+  live policies (`principal_policies` → `policies` + `policy_scopes`). A policy is an
+  org-scoped named scope bundle; policies with `is_default` are attached **explicitly** by
+  `GET /v1/auth/me` (idempotently, for non-admin principals), never implicitly by the
+  generic auth middleware or `AuthService::resolve`. The docs sign-in callback calls
+  `/v1/auth/me` once to bootstrap the principal and its defaults. Core and server know only
+  these generic concepts; consumers own their policy rows (docs seeds `playground` with
+  `views_read`/`views_write`). `GET /v1/auth/me` needs no organization header and returns
+  `principal_id` and `admin`. `AdminContext`/`ScopedContext`/`AuthContext`/
+  `PrincipalContext` extractors enforce admin-only, org-scoped, or principal-only branches;
+  missing/invalid auth is 401, wrong branch or missing scope is 403. Token claims other
+  than `sub` are ignored.
 - **Scoped transactions:** `ScopedTx` is the root — `begin(pool, org)` always implies
   org, and `as_org()`/`as_admin()` derive scoped views of the *same* transaction (one
   connection, one commit; admin is a transient dip). `OrgTx`/`AdminTx` are leaves with
@@ -325,7 +340,8 @@ org id; an organization is soft-deleted only when it has no live dependents.
   authored catalogue and the stable app/components/secret/model ids, always into tenant
   zero — so cherry-core carries no project values. A consumer owns its own datastore
   registration: `cherry-docs` applies `fixtures/datasource.sql` to upsert its
-  `demo` secret and `databases` row as the compose superuser (dev-only).
+  `demo` secret and `databases` row as the compose superuser (dev-only), and
+  `fixtures/policy.sql` to upsert its default `playground` authorization policy.
 
 ## Configuration
 
@@ -380,8 +396,16 @@ for the workspace crates (`cherry=debug`).
   `PUBLIC_CHERRY_*` build vars or at runtime in the island's Settings (persisted in
   localStorage). It either generates from a prompt (`loadLayout`) or opens a saved view by id
   (`loadView`, via the view-id field or `?view=<uuid>`). Its `register-datasource` task
-  registers its `demo` datasource into tenant zero with a docs-owned SQL file; `load-data`
-  loads its `data.sql` fixture (customers, products, orders, order_items, expenses). Tailwind
+  registers its `demo` datasource into tenant zero with a docs-owned SQL file;
+  `register-policy` bootstraps the docs-owned default `playground` policy
+  (`views_read`, `views_write`); `load-data` loads its `data.sql` fixture
+  (customers, products, orders, order_items, expenses) into the docs datastore.
+  `register-oidc-app` (a docs-owned TS script) registers the public browser OIDC client in
+  local Zitadel and writes `PUBLIC_CHERRY_AUTH_*` to `apps/cherry-docs/.env`. The docs
+  playground uses Authorization Code + PKCE with Zitadel's hosted login/register UI, keeps
+  tokens in `sessionStorage`, calls `/v1/auth/me` from the `/auth/callback` page to
+  bootstrap the principal and attach defaults, and passes an async token provider to the SDK.
+  Tailwind
   is layered under Starlight, and `cherry-ui` exports `tokens.css` (design tokens without
   preflight) for exactly this host.
 
@@ -473,20 +497,34 @@ for the workspace crates (`cherry=debug`).
   (`pnpm exec tsc -p tsconfig.json …`, `pnpm exec astro …`). pnpm 12 blocks dependency build
   scripts by default, so `esbuild` is allowlisted via `allowBuilds`. `cherry-docs` pins TypeScript 6
   (`~6.0.3`) because `astro check` does not yet support TypeScript 7.
-- **Compose DBs:** `cherry-pg` (the `cherry` schema) and `cherry-docs-pg` (the docs app's own
-  datastore, `cherry_docs`) share the external `cherry` Docker network (created by
-  `mise run docker:network`, or the devcontainer's `initializeCommand`), so peers resolve
-  them by service name. `db:reset` destroys both via
-  `docker compose down -v --remove-orphans` (the orphans flag clears containers left behind
-  when a service is renamed; `db:up` /
-  `stack:init` recreates them; `stack:reset` also removes the shared network via
-  `docker:network:reset`); Postgres 18 moved `PGDATA` into a versioned dir, so the
-  volumes mount at `/var/lib/postgresql` (not `/var/lib/postgresql/data`).
+- **Compose services & profiles:** all services share the external `cherry` Docker network
+  (created by `mise run docker:network`, or the devcontainer's `initializeCommand`), so
+  peers resolve by service name. Profiles make stack parts independent: `db` holds
+  `cherry-pg` (the `cherry` schema) and `cherry-docs-pg` (the docs app's own datastore,
+  `cherry_docs`); `auth` holds `zitadel-pg`, `zitadel`, `zitadel-login`, and `traefik`; `mail` holds `mailpit` (SMTP
+  `mailpit:1025`, UI `:8025`). `db:up`/`db:down`/`db:reset`, `auth:*`, and `mail:*` target
+  their profile; `auth:up` ensures `mail:up` (Mailpit is shared dev infrastructure and
+  stays in its own profile), and `stack:*` composes all three. Zitadel v4 serves its
+  hosted login UI from the separate `zitadel-login` service; `traefik` routes
+  `/ui/v2/login` there and everything else to `zitadel` on `localhost:8080`. Inside
+  the container, `CHERRY_AUTH_API_URL=http://traefik` points bootstrap and docs OIDC
+  registration at that internal service (Traefik rewrites Host/X-Forwarded-Host to
+  `localhost:8080`), while the public issuer stays `http://localhost:8080`. `auth:up`
+  keeps only the Compose orchestration on the host, then runs `auth bootstrap`,
+  `mail bootstrap`, and `register-oidc-app` through one `dev:exec` inside the
+  container. Zitadel's `mail bootstrap` configures and activates
+  the SMTP provider pointing at Mailpit so signup verification emails are captured;
+  mail delivery remains its own bootstrap concern. `db:reset` destroys only the db profile via
+  `docker compose --profile db down -v --remove-orphans` (the orphans flag clears containers
+  left behind when a service is renamed; `db:up` / `stack:init` recreates them; `stack:reset`
+  also removes the shared network via `docker:network:reset`); Postgres 18 moved `PGDATA`
+  into a versioned dir, so the volumes mount at `/var/lib/postgresql` (not
+  `/var/lib/postgresql/data`).
 - **Seed:** `moon run cherry-core:seed` bootstraps tenant zero's default app (catalogue,
   app, model, api-key secret); `moon run cherry-docs:register-datasource` registers
-  only its `demo` datasource into tenant zero, and `cherry-docs:load-data` loads its
-  data fixture. cherry-core bakes in no project values, and no application binary is
-  involved.
+  only its `demo` datasource into tenant zero; `cherry-docs:register-policy` registers
+  its default `playground` policy; and `cherry-docs:load-data` loads its data fixture.
+  cherry-core bakes in no project values, and no application binary is involved.
 - **Run:** `mise run stack:init` is the from-scratch entry point — it installs deps,
   migrates + seeds (`db:seed`), then runs every app (`stack:apps`). `mise run stack:up` is
   the frequent command: install deps, start the compose datastores, then run every app's
@@ -538,8 +576,8 @@ for the workspace crates (`cherry=debug`).
   (which depends on `check:docker`) creates the `cherry` network and gates
   `db:*`/`dev:up`/`dev:shell`. Cleanup is layered: every project has a `clean` task (Rust
   `cargo clean -p <crate>`, JS drops `dist`/`*.tsbuildinfo`, and `cherry-docs` also drops `.astro/`),
-  `<project>:clean` references each via `moon run <project>:clean` (run directly, so it works
-  with the container down), `clean:projects` runs them all, and `clean:all` removes every
+  `<project>:clean` references each via `moon run <project>:clean` through `dev:exec`,
+  `clean:projects` runs them all through `dev:exec`, and `clean:all` removes every
   gitignored path with `git clean -Xdf -e '!.env'` — sparing only `.env` (root and
   docs). Tasks that
   actually need Postgres depend on `db:up` (`cherry-server:dev`, `cherry-docs:dev`,
@@ -554,9 +592,6 @@ for the workspace crates (`cherry=debug`).
   `image` job pre-built the dev-container image and a `gate` job ran the gated coverage suite
   inside it. The full workflow and its rationale are preserved in
   [`docs/plans/github-actions-ci.md`](docs/plans/github-actions-ci.md) for recreation.
-- **User authentication.** `app.user_id` is always the admin sentinel, so the audit
-  triggers attribute every write to the seeded system user. A trusted user header would
-  set it.
 - **Non-Postgres dialects (exploratory).** `cherry-render` runs on `sqlx::Any` and
   `Dialect` is enum-shaped for future backends, but cherry-core's repositories,
   sea-query builder, migrations, and `ConnectionUrl` are Postgres-specific.

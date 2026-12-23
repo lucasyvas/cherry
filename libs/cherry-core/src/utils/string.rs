@@ -18,26 +18,26 @@ pub struct LengthExceeded {
     pub(crate) property: &'static str,
 }
 
+/// A non-empty string failed construction.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum NonEmptyStringError {
+    /// The value was empty.
+    #[error("`{property}` must not be empty")]
+    Empty {
+        /// The property's name (for diagnostics).
+        property: &'static str,
+    },
+    /// The value exceeded its declared length bound.
+    #[error(transparent)]
+    TooLong(LengthExceeded),
+}
+
 /// A named string newtype mirroring a `varchar($max)` column.
+///
+/// Add `non_empty` after the bound to also reject empty values.
 macro_rules! newtype {
     ($(#[$attr:meta])* $name:ident, $max:expr) => {
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-        #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-        #[cfg_attr(feature = "openapi", schema(value_type = String))]
-        $(#[$attr])*
-        pub struct $name(String);
-
-        impl $name {
-            /// The wrapped string.
-            pub fn as_str(&self) -> &str {
-                &self.0
-            }
-
-            /// Unwrap into the inner `String`.
-            pub fn into_inner(self) -> String {
-                self.0
-            }
-        }
+        $crate::utils::string::newtype!(@impl $(#[$attr])* $name, $max);
 
         impl std::convert::TryFrom<&str> for $name {
             type Error = crate::utils::string::LengthExceeded;
@@ -63,6 +63,63 @@ macro_rules! newtype {
 
             fn try_from(value: String) -> std::result::Result<Self, Self::Error> {
                 Self::try_from(value.as_str())
+            }
+        }
+    };
+    ($(#[$attr:meta])* $name:ident, $max:expr, non_empty) => {
+        $crate::utils::string::newtype!(@impl $(#[$attr])* $name, $max);
+
+        impl std::convert::TryFrom<&str> for $name {
+            type Error = crate::utils::string::NonEmptyStringError;
+
+            /// Validate the value is non-empty and within the character bound.
+            fn try_from(value: &str) -> std::result::Result<Self, Self::Error> {
+                if value.is_empty() {
+                    return Err(crate::utils::string::NonEmptyStringError::Empty {
+                        property: stringify!($name),
+                    });
+                }
+
+                let len = value.chars().count();
+
+                if len <= $max {
+                    Ok(Self(value.to_owned()))
+                } else {
+                    Err(crate::utils::string::NonEmptyStringError::TooLong(
+                        crate::utils::string::LengthExceeded {
+                            max: $max,
+                            len,
+                            property: stringify!($name),
+                        },
+                    ))
+                }
+            }
+        }
+
+        impl std::convert::TryFrom<String> for $name {
+            type Error = crate::utils::string::NonEmptyStringError;
+
+            fn try_from(value: String) -> std::result::Result<Self, Self::Error> {
+                Self::try_from(value.as_str())
+            }
+        }
+    };
+    (@impl $(#[$attr:meta])* $name:ident, $max:expr) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+        #[cfg_attr(feature = "openapi", schema(value_type = String))]
+        $(#[$attr])*
+        pub struct $name(String);
+
+        impl $name {
+            /// The wrapped string.
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+
+            /// Unwrap into the inner `String`.
+            pub fn into_inner(self) -> String {
+                self.0
             }
         }
 
@@ -141,8 +198,9 @@ mod tests {
 
     use super::*;
 
-    // A concrete string newtype, so every generated accessor has an instantiation.
+    // Concrete string newtypes, so every generated accessor has an instantiation.
     newtype!(Name, 6);
+    newtype!(Handle, 6, non_empty);
 
     #[test]
     fn a_newtype_forwards_every_accessor() {
@@ -165,6 +223,28 @@ mod tests {
         assert!(matches!(
             Name::try_from("cherry!"),
             Err(LengthExceeded { max: 6, len: 7, .. })
+        ));
+    }
+
+    #[test]
+    fn a_non_empty_newtype_rejects_empty_values() {
+        assert!(matches!(
+            Handle::try_from(""),
+            Err(NonEmptyStringError::Empty { property: "Handle" })
+        ));
+
+        let handle = Handle::try_from("cherry").unwrap();
+
+        assert_eq!(handle.as_str(), "cherry");
+        assert_eq!(handle.clone().into_inner(), "cherry");
+
+        assert!(matches!(
+            Handle::try_from("cherry!"),
+            Err(NonEmptyStringError::TooLong(LengthExceeded {
+                max: 6,
+                len: 7,
+                ..
+            }))
         ));
     }
 

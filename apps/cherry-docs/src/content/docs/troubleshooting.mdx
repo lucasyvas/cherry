@@ -3,10 +3,29 @@ title: Troubleshooting
 description: The problems you are most likely to hit, and how to fix them.
 ---
 
+## Sign-in says it is not configured
+
+The docs build needs `PUBLIC_CHERRY_AUTH_CLIENT_ID` (and the other `PUBLIC_CHERRY_AUTH_*`
+values). Run `mise run auth:up`; it registers the local Zitadel OIDC client and writes those
+values to `apps/cherry-docs/.env`. Restart the docs dev server after it changes.
+
+## No activation email arrives
+
+Local Zitadel sends mail to Mailpit. `mise run auth:up` ensures Mailpit is running; open
+`http://localhost:8025` (or run `mise run mail:up` independently). If the inbox is empty, check that the Zitadel SMTP provider is
+active by rerunning `mise run auth:up` and then re-check the provider in the Zitadel console.
+
+## Sign-in returns a 401 or audience error
+
+The browser token's `aud` must match `CHERRY_AUTH_AUDIENCE`. Run `mise run auth:up` so the
+docs client is registered in the current Zitadel project and `.env` is refreshed. Also check
+that `PUBLIC_CHERRY_API_BASE` points at the running server.
+
 ## The playground says it cannot reach the API
 
-The playground calls the base URL shown under **Settings** (default `/api`). Make sure the
-server it points at is running, and set the API base in **Settings** for a hosted build.
+The playground calls `PUBLIC_CHERRY_API_BASE` (default `/api`). Make sure the server it
+points at is running, and set `PUBLIC_CHERRY_API_BASE` in `apps/cherry-docs/.env` for a hosted
+build.
 
 ## A render stays empty
 

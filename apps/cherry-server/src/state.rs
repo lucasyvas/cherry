@@ -5,10 +5,15 @@
 //! `Arc`), cloned into every handler.
 
 use cherry_core::V1Services;
+use std::sync::Arc;
+
+use crate::auth::AuthState;
 
 /// Shared application state, cloned into every handler.
 #[derive(Clone)]
 pub struct AppState {
     /// The v1 domain services (built in `main` from bootstrap args + pool).
     pub services: V1Services,
+    /// The bearer-token verifier and DB-backed principal/auth service.
+    pub auth: Arc<AuthState>,
 }

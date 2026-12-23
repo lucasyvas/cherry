@@ -29,6 +29,7 @@ use sqlx::postgres::PgTransaction;
 use sqlx::{AssertSqlSafe, PgPool, Row};
 use std::error::Error as StdError;
 
+use crate::auth::PrincipalId;
 use crate::error::Error;
 use crate::pagination::Keyset;
 use crate::utils::uuid;
@@ -44,6 +45,32 @@ impl Keyset for OrgId {
 
 /// A result with the transaction-layer error.
 type Result<T> = std::result::Result<T, Error>;
+
+/// Who a transaction's writes are attributed to in the audit columns.
+///
+/// `System` is the seeded system principal and is used by migrations, seeding,
+/// and background work without a requester. `Principal` is the authenticated
+/// Cherry principal resolved from the external identity provider. The actor is
+/// set in the transaction-local `app.principal_id` session variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Actor {
+    /// The seeded system principal.
+    #[default]
+    System,
+    /// An authenticated Cherry principal.
+    Principal(PrincipalId),
+}
+
+impl Actor {
+    /// The value written to `app.principal_id`; empty selects the system
+    /// principal via the audit trigger's `COALESCE`.
+    fn session_value(self) -> String {
+        match self {
+            Actor::System => String::new(),
+            Actor::Principal(principal_id) => principal_id.to_string(),
+        }
+    }
+}
 
 /// Transaction-layer errors: unexpected failures of the scoped-transaction
 /// machinery (`begin`, `commit`, `apply_session_vars`).
@@ -93,32 +120,44 @@ enum Scope {
 
 /// RLS session variable carrying the tenant (org) scope.
 const ORG_VAR: &str = "app.organization_id";
-/// RLS session variable carrying the acting user (the audit triggers' input).
-const USER_VAR: &str = "app.user_id";
+/// RLS session variable carrying the acting principal (the audit triggers' input).
+const PRINCIPAL_VAR: &str = "app.principal_id";
 /// The admin sentinel value: no scope (matches the RLS policies' `''` check).
 const ADMIN_SCOPE: &str = "";
 
-/// Apply the scope's session vars to the transaction — only when the target
-/// differs from what's currently applied, since the session vars are
+/// The scope and actor currently applied to a transaction's session vars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Applied {
+    scope: Scope,
+    actor: Actor,
+}
+
+/// Apply the scope and actor session vars to the transaction — only when the
+/// target differs from what's currently applied, since the session vars are
 /// transaction-local (mirrors bitcloak's `ScopableConnection::set_scope`).
 async fn apply_session_vars(
     tx: &mut PgTransaction<'_>,
-    applied: &mut Option<Scope>,
-    target: Scope,
+    applied: &mut Option<Applied>,
+    scope: Scope,
+    actor: Actor,
 ) -> Result<()> {
+    let target = Applied { scope, actor };
+
     if applied.as_ref() == Some(&target) {
         return Ok(());
     }
 
-    let org = match target {
+    let org = match scope {
         Scope::Admin => ADMIN_SCOPE.to_string(),
         Scope::Org(org) => org.to_string(),
     };
 
-    // The empty-string sentinel is what the RLS policies treat as admin scope.
-    // `app.user_id` is always the sentinel: there is no user authentication, so
-    // the audit triggers attribute every write to the seeded system user.
-    for (var, value) in [(ORG_VAR, org.as_str()), (USER_VAR, ADMIN_SCOPE)] {
+    let principal = actor.session_value();
+
+    // The empty-string org sentinel is what the RLS policies treat as admin
+    // scope; the empty principal sentinel selects the seeded system principal
+    // in the audit trigger.
+    for (var, value) in [(ORG_VAR, org.as_str()), (PRINCIPAL_VAR, principal.as_str())] {
         let (sql, values) = Query::select()
             .expr(Func::cust("set_config").args([
                 Expr::val(var),
@@ -145,17 +184,19 @@ async fn apply_session_vars(
 pub struct ScopedTx<'c> {
     tx: PgTransaction<'c>,
     org: OrgId,
-    applied: Option<Scope>,
+    actor: Actor,
+    applied: Option<Applied>,
 }
 
 impl<'c> ScopedTx<'c> {
     /// Begin an org-scoped transaction for the given org. The pool owns its
     /// connections, so the transaction outlives the borrow. Private: the
     /// [`Tx`] guards are the only entry point.
-    async fn begin(pool: &PgPool, org: OrgId) -> Result<ScopedTx<'static>> {
+    async fn begin(pool: &PgPool, org: OrgId, actor: Actor) -> Result<ScopedTx<'static>> {
         Ok(ScopedTx {
             tx: pool.begin().await?,
             org,
+            actor,
             applied: None,
         })
     }
@@ -164,7 +205,14 @@ impl<'c> ScopedTx<'c> {
     /// scope-agnostic repositories. After an [`Self::as_admin`] dip this
     /// restores the org scope.
     pub(crate) async fn inner(&mut self) -> Result<&mut PgTransaction<'c>> {
-        apply_session_vars(&mut self.tx, &mut self.applied, Scope::Org(self.org)).await?;
+        apply_session_vars(
+            &mut self.tx,
+            &mut self.applied,
+            Scope::Org(self.org),
+            self.actor,
+        )
+        .await?;
+
         Ok(&mut self.tx)
     }
 
@@ -261,7 +309,8 @@ enum AdminRef<'c, 'a> {
 /// tracking it shares with the session-var machinery.
 struct AdminRaw<'c> {
     tx: PgTransaction<'c>,
-    applied: Option<Scope>,
+    actor: Actor,
+    applied: Option<Applied>,
 }
 
 impl<'c, 'a> AdminTx<'c, 'a> {
@@ -270,12 +319,19 @@ impl<'c, 'a> AdminTx<'c, 'a> {
     pub async fn inner(&mut self) -> Result<&mut PgTransaction<'c>> {
         match &mut self.inner {
             AdminRef::Owned(raw) => {
-                apply_session_vars(&mut raw.tx, &mut raw.applied, Scope::Admin).await?;
+                apply_session_vars(&mut raw.tx, &mut raw.applied, Scope::Admin, raw.actor).await?;
                 Ok(&mut raw.tx)
             }
 
             AdminRef::Borrowed(scoped) => {
-                apply_session_vars(&mut scoped.tx, &mut scoped.applied, Scope::Admin).await?;
+                apply_session_vars(
+                    &mut scoped.tx,
+                    &mut scoped.applied,
+                    Scope::Admin,
+                    scoped.actor,
+                )
+                .await?;
+
                 Ok(&mut scoped.tx)
             }
         }
@@ -314,13 +370,14 @@ impl<'a, 'c, 'b> Tx<'a, OrgTx<'c, 'b>> {
     pub async fn org(
         pool: &PgPool,
         org: OrgId,
+        actor: Actor,
         provided: Option<&'a mut OrgTx<'c, 'b>>,
     ) -> Result<Self> {
         match provided {
             Some(tx) => Ok(Tx::Provided(tx)),
 
             None => {
-                let created = ScopedTx::begin(pool, org).await?;
+                let created = ScopedTx::begin(pool, org, actor).await?;
 
                 Ok(Tx::Created(OrgTx {
                     inner: OrgRef::Owned(created),
@@ -358,13 +415,18 @@ impl<'a, 'c, 'b> Tx<'a, OrgTx<'c, 'b>> {
 impl<'a, 'c, 'b> Tx<'a, AdminTx<'c, 'b>> {
     /// Materialize an optional admin transaction: the caller's when provided,
     /// otherwise a new one begun from the pool.
-    pub async fn admin(pool: &PgPool, provided: Option<&'a mut AdminTx<'c, 'b>>) -> Result<Self> {
+    pub async fn admin(
+        pool: &PgPool,
+        actor: Actor,
+        provided: Option<&'a mut AdminTx<'c, 'b>>,
+    ) -> Result<Self> {
         match provided {
             Some(tx) => Ok(Tx::Provided(tx)),
 
             None => {
                 let created = AdminRaw {
                     tx: pool.begin().await?,
+                    actor,
                     applied: None,
                 };
 
@@ -399,11 +461,12 @@ impl<'a, 'c> Tx<'a, ScopedTx<'c>> {
     pub async fn scoped(
         pool: &PgPool,
         org: OrgId,
+        actor: Actor,
         provided: Option<&'a mut ScopedTx<'c>>,
     ) -> Result<Self> {
         match provided {
             Some(tx) => Ok(Tx::Provided(tx)),
-            None => Ok(Tx::Created(ScopedTx::begin(pool, org).await?)),
+            None => Ok(Tx::Created(ScopedTx::begin(pool, org, actor).await?)),
         }
     }
 
@@ -475,7 +538,7 @@ where
 
 /// The system org id from the database's SQL helper.
 ///
-/// The initial migration seeds the system user and the cherry org; the org id
+/// The initial migration seeds the system principal and the cherry org; the org id
 /// is fixed by the SQL helper (`cherry.default_org_id()`), so callers resolve
 /// it here rather than duplicating a constant in Rust.
 ///

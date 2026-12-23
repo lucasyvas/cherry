@@ -16,11 +16,11 @@ use crate::state::AppState;
 
 /// Build the application router over the built v1 services.
 pub fn router(state: AppState) -> NormalizePath<Router> {
-    let AppState { services } = state;
+    let AppState { services, auth } = state;
 
     let router = Router::new()
         .route("/health", axum::routing::get(health))
-        .merge(api::router(services));
+        .merge(api::router(services, auth));
 
     NormalizePathLayer::trim_trailing_slash().layer(middleware::trace(router))
 }

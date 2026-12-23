@@ -17,6 +17,9 @@ Cherry is configured through the environment. To launch the server you need:
 - `CHERRY_AI_BASE_URL`, `CHERRY_AI_MODEL`, `CHERRY_AI_API_KEY` — the OpenAI-compatible
   provider used to compile views.
 - `CHERRY_HOST`, `CHERRY_PORT` — the HTTP bind address.
+- `CHERRY_AUTH_ISSUER`, `CHERRY_AUTH_JWKS_URL`, `CHERRY_AUTH_AUDIENCE` — bearer-token
+  verification settings (one issuer per instance). `CHERRY_AUTH_ADMIN_SUBJECT` is
+  required and seeds the persistent admin claim on startup.
 
 Migrating the database additionally needs the administrative credentials
 `CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
@@ -41,12 +44,28 @@ Organization routes take no tenant header:
 
 ```sh
 curl -sS -X POST http://127.0.0.1:3000/v1/organizations \
+  -H "Authorization: Bearer $CHERRY_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"name": "Acme"}'
 ```
 
 The response includes the new organization id. Send it as `X-Organization-Id` on every
 tenant-scoped request.
+
+## Local authentication
+
+The local development stack includes Zitadel and Mailpit. From the repository root:
+
+```sh
+mise run auth:up   # Zitadel at http://localhost:8080, Mailpit at http://localhost:8025, docs OIDC registration
+```
+
+`mise run stack:init` and `mise run stack:up` start both. `auth:up` ensures Mailpit is
+running; `mise run mail:up` still starts it independently for other services. The Zitadel
+hosted login/register page is at `http://localhost:8080`; the docs playground sends users there through
+OIDC Authorization Code + PKCE. Registration sends an activation email to Mailpit, and after
+activation the callback resolves the Cherry principal and assigns the docs-owned default
+`playground` policy.
 
 ## Where to go next
 

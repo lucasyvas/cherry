@@ -15,7 +15,7 @@ use utils::{Harness, app, catalogue, database, model, view};
 #[tokio::test(flavor = "multi_thread")]
 async fn lists_apps() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -39,7 +39,7 @@ async fn lists_apps() {
 #[tokio::test(flavor = "multi_thread")]
 async fn gets_an_app() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -63,7 +63,7 @@ async fn gets_an_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_an_app() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -91,7 +91,7 @@ async fn updates_an_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn deletes_an_app() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -115,7 +115,7 @@ async fn deletes_an_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_deleting_an_app_with_a_view() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components
@@ -154,7 +154,7 @@ async fn rejects_deleting_an_app_with_a_view() {
 #[tokio::test(flavor = "multi_thread")]
 async fn handles_missing_apps() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     assert_eq!(
         session.apps.get(AppId::new()).send().await.status,
@@ -178,7 +178,7 @@ async fn handles_missing_apps() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_creating_an_app_for_a_missing_catalogue() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let response = session
         .apps
@@ -192,7 +192,7 @@ async fn rejects_creating_an_app_for_a_missing_catalogue() {
 #[tokio::test(flavor = "multi_thread")]
 async fn binds_a_model_and_rejects_an_unknown_one() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.tenant_session().await;
 
     let cid = session
         .components

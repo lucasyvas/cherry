@@ -11,7 +11,7 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 
 use crate::OrgId;
-use crate::db::{OrgTx, ScopedTx, Tx};
+use crate::db::{Actor, OrgTx, ScopedTx, Tx};
 use crate::models::ModelId;
 use crate::models::v1::error::ModelsError;
 use crate::models::v1::model::Model;
@@ -41,9 +41,14 @@ impl ModelsService {
 
     /// Upsert an org's model binding (org scope). The api key must already
     /// exist in the secrets store.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "request actor plus routing/resource identifiers mirror the scoped call"
+    )]
     pub async fn upsert(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         id: ModelId,
         model: ModelName,
@@ -53,7 +58,7 @@ impl ModelsService {
         let mut model = Model::new(org_id, model, url, open_ai_key);
         model.id = id;
 
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         let raw_tx = tx.inner().await?;
 
         self.repository.upsert(raw_tx, org_id, &model).await?;
@@ -74,12 +79,13 @@ impl ModelsService {
     pub async fn create(
         &self,
         tx: Option<&mut ScopedTx<'_>>,
+        actor: Actor,
         org_id: OrgId,
         model: ModelName,
         url: OpenAiUrl,
         api_key: SecretValue,
     ) -> Result<Model, ModelsError> {
-        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, actor, tx).await?;
 
         let secret_id = {
             let mut admin = tx.as_admin();
@@ -89,7 +95,7 @@ impl ModelsService {
                 .map_err(|err| ModelsError::Error(Box::new(err)))?;
 
             self.secrets
-                .store(Some(&mut admin), SecretId::new(), name, api_key)
+                .store(Some(&mut admin), actor, SecretId::new(), name, api_key)
                 .await?
         };
 
@@ -115,10 +121,11 @@ impl ModelsService {
     pub async fn get(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         model_id: ModelId,
     ) -> Result<Option<Model>, ModelsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let model = self
             .repository
@@ -134,10 +141,11 @@ impl ModelsService {
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         pagination: Pagination<ModelId>,
     ) -> Result<Page<Model>, ModelsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         let models = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
@@ -148,16 +156,21 @@ impl ModelsService {
     /// Update a model binding's mutable fields; `None` leaves a field
     /// unchanged. The api key, when present, is re-encrypted into the existing
     /// secret (so any app binding stays stable). A missing model is `NotFound`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "request actor plus routing/resource identifiers mirror the scoped call"
+    )]
     pub async fn update(
         &self,
         tx: Option<&mut ScopedTx<'_>>,
+        actor: Actor,
         org_id: OrgId,
         model_id: ModelId,
         model: Option<ModelName>,
         url: Option<OpenAiUrl>,
         api_key: Option<SecretValue>,
     ) -> Result<Model, ModelsError> {
-        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, actor, tx).await?;
 
         let existing = self
             .repository
@@ -169,7 +182,7 @@ impl ModelsService {
             let mut admin = tx.as_admin();
 
             self.secrets
-                .update_value(Some(&mut admin), existing.open_ai_key, api_key)
+                .update_value(Some(&mut admin), actor, existing.open_ai_key, api_key)
                 .await?;
         }
 
@@ -203,10 +216,11 @@ impl ModelsService {
     pub async fn delete(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         model_id: ModelId,
     ) -> Result<(), ModelsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         self.repository
             .delete(tx.inner().await?, org_id, model_id)
@@ -226,6 +240,7 @@ impl ModelsService {
     pub async fn ai_config(
         &self,
         tx: &mut ScopedTx<'_>,
+        actor: Actor,
         org_id: OrgId,
         model_id: ModelId,
     ) -> Result<AiConfig, ModelsError> {
@@ -239,7 +254,7 @@ impl ModelsService {
             let mut admin = tx.as_admin();
 
             self.secrets
-                .decrypt_by_id(Some(&mut admin), model.open_ai_key)
+                .decrypt_by_id(Some(&mut admin), actor, model.open_ai_key)
                 .await?
                 .ok_or(ModelsError::ApiKeyMissing)?
         };

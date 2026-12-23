@@ -15,7 +15,7 @@
     "@a2ui/react": "catalog:",
     "@a2ui/web_core": "catalog:",
     "cherry-sdk-js": "workspace:*",
-    "zod": "^3.25.76"
+    "zod": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:",

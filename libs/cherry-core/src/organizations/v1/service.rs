@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::OrgId;
-use crate::db::{AdminTx, OrgTx, Tx};
+use crate::db::{Actor, AdminTx, OrgTx, Tx};
 use crate::organizations::Name;
 use crate::organizations::v1::error::OrganizationsError;
 use crate::organizations::v1::model::Organization;
@@ -28,9 +28,10 @@ impl OrganizationsService {
     pub async fn create(
         &self,
         tx: Option<&mut AdminTx<'_, '_>>,
+        actor: Actor,
         name: Name,
     ) -> Result<Organization, OrganizationsError> {
-        let mut tx = Tx::admin(self.repository.pool(), tx).await?;
+        let mut tx = Tx::admin(self.repository.pool(), actor, tx).await?;
 
         let organization = Organization::new(OrgId::new(), name);
 
@@ -48,9 +49,10 @@ impl OrganizationsService {
     pub async fn get(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         organization_id: OrgId,
     ) -> Result<Option<Organization>, OrganizationsError> {
-        let mut tx = Tx::org(self.repository.pool(), organization_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), organization_id, actor, tx).await?;
 
         let organization = self
             .repository
@@ -66,9 +68,10 @@ impl OrganizationsService {
     pub async fn list(
         &self,
         tx: Option<&mut AdminTx<'_, '_>>,
+        actor: Actor,
         pagination: Pagination<OrgId>,
     ) -> Result<Page<Organization>, OrganizationsError> {
-        let mut tx = Tx::admin(self.repository.pool(), tx).await?;
+        let mut tx = Tx::admin(self.repository.pool(), actor, tx).await?;
         let organizations = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
@@ -80,10 +83,11 @@ impl OrganizationsService {
     pub async fn update(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         organization_id: OrgId,
         name: Name,
     ) -> Result<Organization, OrganizationsError> {
-        let mut tx = Tx::org(self.repository.pool(), organization_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), organization_id, actor, tx).await?;
         let raw_tx = tx.inner().await?;
 
         let existing = self
@@ -111,9 +115,10 @@ impl OrganizationsService {
     pub async fn delete(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         organization_id: OrgId,
     ) -> Result<(), OrganizationsError> {
-        let mut tx = Tx::org(self.repository.pool(), organization_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), organization_id, actor, tx).await?;
 
         self.repository
             .delete(tx.inner().await?, organization_id)

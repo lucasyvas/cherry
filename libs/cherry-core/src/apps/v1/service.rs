@@ -14,7 +14,7 @@ use crate::apps::v1::error::AppsError;
 use crate::apps::v1::model::App;
 use crate::apps::v1::repository::AppsRepository;
 use crate::components::ComponentsId;
-use crate::db::{OrgTx, Tx};
+use crate::db::{Actor, OrgTx, Tx};
 use crate::models::ModelId;
 use crate::pagination::{Page, Pagination};
 
@@ -34,13 +34,14 @@ impl AppsService {
     pub async fn create(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         name: Name,
         components_id: ComponentsId,
     ) -> Result<App, AppsError> {
         let app = App::new(org_id, app_id, name, components_id);
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let app = self
             .repository
@@ -56,10 +57,11 @@ impl AppsService {
     pub async fn get(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
     ) -> Result<Option<App>, AppsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let app = self
             .repository
@@ -75,10 +77,11 @@ impl AppsService {
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         pagination: Pagination<AppId>,
     ) -> Result<Page<App>, AppsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         let apps = self.repository.list(tx.inner().await?, &pagination).await?;
 
         tx.commit().await?;
@@ -91,12 +94,13 @@ impl AppsService {
     pub async fn update(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         name: Option<Name>,
         model_id: Option<ModelId>,
     ) -> Result<App, AppsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         let raw_tx = tx.inner().await?;
 
         let existing = self
@@ -127,10 +131,11 @@ impl AppsService {
     pub async fn delete(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
     ) -> Result<(), AppsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
         self.repository.delete(tx.inner().await?, app_id).await?;
 
         tx.commit().await?;

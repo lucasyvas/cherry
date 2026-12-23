@@ -13,12 +13,14 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use cherry_core::Pagination;
+use cherry_core::Scope;
 use cherry_core::apps::Name;
 use cherry_core::{App, AppId, AppsError, ComponentsId, ModelId, V1Services};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
+use crate::auth::AuthContext;
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
@@ -109,12 +111,22 @@ pub fn router() -> Router<V1Services> {
     )
 )]
 pub(crate) async fn create_app(
+    auth: AuthContext,
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<CreateApp>,
 ) -> HandlerResult<App> {
+    auth.authorize(org_id, [Scope::AppsWrite])?;
+
     match apps
-        .create(None, org_id, AppId::new(), body.name, body.components_id)
+        .create(
+            None,
+            auth.actor(),
+            org_id,
+            AppId::new(),
+            body.name,
+            body.components_id,
+        )
         .await
     {
         Ok(app) => Ok(Response::Success(StatusCode::CREATED, app)),
@@ -147,11 +159,13 @@ pub(crate) async fn create_app(
     )
 )]
 pub(crate) async fn list_apps(
+    auth: AuthContext,
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination<AppId>>,
 ) -> HandlerListResult<App> {
-    let apps = apps.list(None, org_id, pagination).await?;
+    auth.authorize(org_id, [Scope::AppsRead])?;
+    let apps = apps.list(None, auth.actor(), org_id, pagination).await?;
     Ok(ResponseList::page(apps))
 }
 
@@ -176,11 +190,14 @@ pub(crate) async fn list_apps(
     )
 )]
 pub(crate) async fn get_app(
+    auth: AuthContext,
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
 ) -> HandlerResult<App> {
-    match apps.get(None, org_id, app_id).await? {
+    auth.authorize(org_id, [Scope::AppsRead])?;
+
+    match apps.get(None, auth.actor(), org_id, app_id).await? {
         Some(app) => Ok(Response::Success(StatusCode::OK, app)),
         None => Ok(app_not_found(app_id)),
     }
@@ -210,13 +227,16 @@ pub(crate) async fn get_app(
     )
 )]
 pub(crate) async fn update_app(
+    auth: AuthContext,
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidJson(body): ValidJson<UpdateApp>,
 ) -> HandlerResult<App> {
+    auth.authorize(org_id, [Scope::AppsWrite])?;
+
     match apps
-        .update(None, org_id, app_id, body.name, body.model_id)
+        .update(None, auth.actor(), org_id, app_id, body.name, body.model_id)
         .await
     {
         Ok(app) => Ok(Response::Success(StatusCode::OK, app)),
@@ -256,11 +276,14 @@ pub(crate) async fn update_app(
     )
 )]
 pub(crate) async fn delete_app(
+    auth: AuthContext,
     State(V1Services { apps, .. }): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
 ) -> HandlerResult<Value> {
-    match apps.delete(None, org_id, app_id).await {
+    auth.authorize(org_id, [Scope::AppsWrite])?;
+
+    match apps.delete(None, auth.actor(), org_id, app_id).await {
         Ok(()) => Ok(Response::Success(
             StatusCode::OK,
             json!({ "status": "deleted" }),

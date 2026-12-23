@@ -13,6 +13,7 @@
 mod utils;
 
 use cherry_core::databases::{ConnectionUrl, Name, Schema};
+use cherry_core::db::Actor;
 use cherry_core::{DatabaseId, DatabasesError, Pagination};
 use cherry_render::Dialect;
 use secrecy::ExposeSecret;
@@ -46,6 +47,7 @@ async fn updates_a_database_name() {
         .databases
         .update(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             database.id,
             Some(Name::try_from("renamed-database").unwrap()),
@@ -74,7 +76,7 @@ async fn decrypts_a_registered_connection_url() {
 
     let connection = services
         .databases
-        .connection(tx.as_scoped(), org, database.id)
+        .connection(tx.as_scoped(), Actor::System, org, database.id)
         .await
         .unwrap();
 
@@ -96,6 +98,7 @@ async fn re_registers_a_database_by_name() {
         .databases
         .register(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             name.clone(),
             ConnectionUrl::try_from(URL).unwrap(),
@@ -109,6 +112,7 @@ async fn re_registers_a_database_by_name() {
         .databases
         .register(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             name,
             ConnectionUrl::try_from("postgres://user:pass@localhost/rotated").unwrap(),
@@ -123,7 +127,7 @@ async fn re_registers_a_database_by_name() {
 
     let connection = services
         .databases
-        .connection(tx.as_scoped(), org, first.id)
+        .connection(tx.as_scoped(), Actor::System, org, first.id)
         .await
         .unwrap();
 
@@ -146,7 +150,7 @@ async fn reads_and_lists_databases() {
 
     let fetched = services
         .databases
-        .get(Some(&mut tx.as_org()), org, database.id)
+        .get(Some(&mut tx.as_org()), Actor::System, org, database.id)
         .await
         .unwrap();
 
@@ -154,7 +158,7 @@ async fn reads_and_lists_databases() {
 
     let by_name = services
         .databases
-        .by_name(Some(&mut tx.as_org()), org, &database.name)
+        .by_name(Some(&mut tx.as_org()), Actor::System, org, &database.name)
         .await
         .unwrap();
 
@@ -162,7 +166,12 @@ async fn reads_and_lists_databases() {
 
     let absent = services
         .databases
-        .get(Some(&mut tx.as_org()), org, DatabaseId::new())
+        .get(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            DatabaseId::new(),
+        )
         .await
         .unwrap();
 
@@ -170,7 +179,12 @@ async fn reads_and_lists_databases() {
 
     let page = services
         .databases
-        .list(Some(&mut tx.as_org()), org, Pagination::first())
+        .list(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            Pagination::first(),
+        )
         .await
         .unwrap();
 
@@ -192,6 +206,7 @@ async fn updates_a_database_url_and_schema() {
         .databases
         .update(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             database.id,
             None,
@@ -207,7 +222,7 @@ async fn updates_a_database_url_and_schema() {
 
     let connection = services
         .databases
-        .connection(tx.as_scoped(), org, database.id)
+        .connection(tx.as_scoped(), Actor::System, org, database.id)
         .await
         .unwrap();
 
@@ -228,6 +243,7 @@ async fn rejects_updating_a_missing_database() {
         .databases
         .update(
             None,
+            Actor::System,
             org,
             DatabaseId::new(),
             Some(Name::try_from("ghost").unwrap()),
@@ -253,6 +269,7 @@ async fn rejects_a_duplicate_database_name() {
         .databases
         .register(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             Name::try_from("duplicate-db-a").unwrap(),
             ConnectionUrl::try_from(URL).unwrap(),
@@ -266,6 +283,7 @@ async fn rejects_a_duplicate_database_name() {
         .databases
         .register(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             Name::try_from("duplicate-db-b").unwrap(),
             ConnectionUrl::try_from(URL).unwrap(),
@@ -279,6 +297,7 @@ async fn rejects_a_duplicate_database_name() {
         .databases
         .update(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             second.id,
             Some(Name::try_from("duplicate-db-a").unwrap()),
@@ -302,7 +321,7 @@ async fn rejects_a_missing_connection() {
 
     let missing = services
         .databases
-        .connection(tx.as_scoped(), org, DatabaseId::new())
+        .connection(tx.as_scoped(), Actor::System, org, DatabaseId::new())
         .await;
 
     assert!(matches!(missing, Err(DatabasesError::NotFound)));
@@ -321,13 +340,13 @@ async fn deletes_a_database() {
 
     services
         .databases
-        .delete(Some(&mut tx.as_org()), org, database.id)
+        .delete(Some(&mut tx.as_org()), Actor::System, org, database.id)
         .await
         .unwrap();
 
     let gone = services
         .databases
-        .get(Some(&mut tx.as_org()), org, database.id)
+        .get(Some(&mut tx.as_org()), Actor::System, org, database.id)
         .await
         .unwrap();
 
@@ -347,7 +366,12 @@ async fn rejects_deleting_a_database_with_views() {
 
     let blocked = services
         .databases
-        .delete(Some(&mut tx.as_org()), org, fixture.database.id)
+        .delete(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            fixture.database.id,
+        )
         .await;
 
     assert!(matches!(blocked, Err(DatabasesError::HasViews)));
@@ -381,6 +405,7 @@ async fn pages_databases_by_id() {
         .databases
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, None).unwrap(),
         )
@@ -397,6 +422,7 @@ async fn pages_databases_by_id() {
         .databases
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, Some(older)).unwrap(),
         )

@@ -26,6 +26,15 @@ export interface LoadOptions {
   onViewCreated?: (id: string) => void;
 }
 
+/**
+ * A static bearer token or a (possibly async) function returning the current
+ * token. The function form lets hosts refresh expiring OAuth access tokens
+ * before each request.
+ */
+export type AccessTokenSource =
+  | string
+  | (() => string | null | undefined | Promise<string | null | undefined>);
+
 /** The client configuration: the org/app to talk to and the database to bind. */
 export interface CherryClientConfig {
   /** The `x-organization-id` header value. */
@@ -36,6 +45,8 @@ export interface CherryClientConfig {
   database: string;
   /** The API base; defaults to the Vite dev proxy prefix `/api`. */
   baseUrl?: string;
+  /** Bearer token or token provider for `Authorization: Bearer <token>`. */
+  accessToken?: AccessTokenSource;
 }
 
 /** A saved view as served over the API, with its resolved layout when present. */
@@ -258,15 +269,31 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
   config: CherryClientConfig,
 ): CherryClient<TCatalogue> {
   const base = config.baseUrl ?? '/api';
-  const baseHeaders = {
-    'Content-Type': 'application/json',
-    'x-organization-id': config.organizationId,
-  };
+
+  async function headers(extra?: HeadersInit): Promise<Headers> {
+    const headers = new Headers({
+      'Content-Type': 'application/json',
+      'x-organization-id': config.organizationId,
+    });
+
+    const source = config.accessToken;
+    const token = typeof source === 'function' ? await source() : source;
+
+    if (token != null && token !== '') {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    if (extra !== undefined) {
+      new Headers(extra).forEach((value, key) => headers.set(key, value));
+    }
+
+    return headers;
+  }
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`${base}${path}`, {
       ...init,
-      headers: { ...baseHeaders, ...init?.headers },
+      headers: await headers(init?.headers),
     });
 
     const body: unknown = await response.json().catch(() => null);
@@ -293,7 +320,7 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
   }
 
   async function requestPage<T>(path: string): Promise<Page<T>> {
-    const response = await fetch(`${base}${path}`, { headers: baseHeaders });
+    const response = await fetch(`${base}${path}`, { headers: await headers() });
     const body: unknown = await response.json().catch(() => null);
 
     if (!response.ok) {

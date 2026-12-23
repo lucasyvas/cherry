@@ -168,7 +168,7 @@ usage = '''
 arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"
 flag "--lcov" help="Emit an lcov report instead of html (for CI)"
 '''
-depends = ["db:up"]
+depends = ["db:up", "auth:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -191,7 +191,7 @@ description = "Run every test suite with enforced coverage"
 usage = '''
 flag "--lcov" help="Emit an lcov report instead of html (for CI)"
 '''
-depends = ["db:up"]
+depends = ["db:up", "auth:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -208,51 +208,50 @@ mise run test:doc
 # `--profraw-only` keeps the instrumented build incremental.
 mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :test-integration :test-e2e -- --no-report"
 
-# Baseline ratchet: only the entrypoint/migrate/seed CLIs, live-provider AI,
-# and defensive branches behind a service precondition stay uncovered; raise
-# the 89/90/90 floors as those gaps shrink.
-exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 89 --fail-under-functions 90 --fail-under-lines 90"
+# Only the entrypoint/migrate/seed CLIs, live-provider AI, and
+# defensive branches behind a service precondition stay uncovered
+exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 90 --fail-under-functions 90 --fail-under-lines 90"
 '''
 
 [tasks."cherry-a2ui:clean"]
 description = "Clean cherry-a2ui build artifacts"
-run = "moon run cherry-a2ui:clean"
+run = "mise run dev:exec 'moon run cherry-a2ui:clean'"
 
 [tasks."cherry-ui:clean"]
 description = "Clean cherry-ui build artifacts"
-run = "moon run cherry-ui:clean"
+run = "mise run dev:exec 'moon run cherry-ui:clean'"
 
 [tasks."cherry-sdk-js:clean"]
 description = "Clean cherry-sdk-js build artifacts"
-run = "moon run cherry-sdk-js:clean"
+run = "mise run dev:exec 'moon run cherry-sdk-js:clean'"
 
 [tasks."cherry-render:clean"]
 description = "Clean cherry-render build artifacts"
-run = "moon run cherry-render:clean"
+run = "mise run dev:exec 'moon run cherry-render:clean'"
 
 [tasks."cherry-core:clean"]
 description = "Clean cherry-core build artifacts"
-run = "moon run cherry-core:clean"
+run = "mise run dev:exec 'moon run cherry-core:clean'"
 
 [tasks."cherry-ai:clean"]
 description = "Clean cherry-ai build artifacts"
-run = "moon run cherry-ai:clean"
+run = "mise run dev:exec 'moon run cherry-ai:clean'"
 
 [tasks."cherry-sdk-react:clean"]
 description = "Clean cherry-sdk-react build artifacts"
-run = "moon run cherry-sdk-react:clean"
+run = "mise run dev:exec 'moon run cherry-sdk-react:clean'"
 
 [tasks."cherry-server:clean"]
 description = "Clean cherry-server build artifacts"
-run = "moon run cherry-server:clean"
+run = "mise run dev:exec 'moon run cherry-server:clean'"
 
 [tasks."cherry-docs:clean"]
 description = "Clean cherry-docs build artifacts"
-run = "moon run cherry-docs:clean"
+run = "mise run dev:exec 'moon run cherry-docs:clean'"
 
 [tasks."clean:projects"]
 description = "Clean every project's build artifacts"
-run = "moon run :clean"
+run = "mise run dev:exec 'moon run :clean'"
 
 [tasks."clean:all"]
 description = "Remove all gitignored build output (keeps .env)"
@@ -338,16 +337,60 @@ run = "mise run dev:exec 'moon run cherry-server:dev'"
 
 [tasks."cherry-server:build"]
 description = "Build the release server binary"
-run = "moon run cherry-server:build"
+run = "mise run dev:exec 'moon run cherry-server:build'"
 
 [tasks."cherry-server:bloat"]
 description = "Analyze the release server binary's size"
-run = "moon run cherry-server:bloat"
+run = "mise run dev:exec 'moon run cherry-server:bloat'"
 
 [tasks."cherry-docs:dev"]
 description = "Run the docs site"
 depends = ["db:up"]
 run = "mise run dev:exec 'moon run cherry-docs:dev'"
+
+[tasks."auth:up"]
+description = "Start local Mailpit and Zitadel, bootstrap the service account, and register the docs OIDC client"
+depends = ["check:docker", "mail:up"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run docker:network
+docker compose --profile auth up -d --wait
+exec mise run dev:exec 'cargo run --quiet -p cherry-core --features cli -- auth bootstrap && cargo run --quiet -p cherry-core --features cli -- mail bootstrap && moon run cherry-docs:register-oidc-app'
+'''
+
+[tasks."auth:down"]
+description = "Stop local Zitadel and its datastore"
+depends = ["check:docker"]
+run = "docker compose --profile auth stop"
+
+[tasks."auth:reset"]
+description = "Destroy local Zitadel and its data"
+depends = ["check:docker"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+docker compose --profile auth rm -sf
+docker volume rm -f cherry_zitadel-pg-data cherry_zitadel-bootstrap
+rm -rf .auth
+'''
+
+[tasks."mail:up"]
+description = "Start the local mail catcher (Mailpit UI on :8025)"
+depends = ["check:docker"]
+run = "mise run docker:network && docker compose --profile mail up -d --wait mailpit"
+
+[tasks."mail:down"]
+description = "Stop the local mail catcher"
+depends = ["check:docker"]
+run = "docker compose --profile mail stop mailpit"
+
+[tasks."mail:reset"]
+description = "Remove the local mail catcher container"
+depends = ["check:docker"]
+run = "docker compose --profile mail rm -sf mailpit"
 
 [tasks."db:up"]
 description = "Ensure the datastores are running (compose locally, provided by the runner in CI)"
@@ -363,23 +406,23 @@ if [ -n "${CI:-}" ]; then
 fi
 
 mise run docker:network
-docker compose up -d --wait
+docker compose --profile db up -d --wait
 '''
 
 [tasks."db:seed"]
 description = "Migrate and seed every datastore (tenant zero + docs demo)"
 depends = ["db:up"]
-run = "mise run dev:exec 'moon run cherry-core:seed cherry-docs:register-datasource cherry-docs:load-data'"
+run = "mise run dev:exec 'moon run cherry-core:seed cherry-docs:register-datasource cherry-docs:register-policy cherry-docs:load-data'"
 
 [tasks."db:down"]
 description = "Stop the compose datastores"
 depends = ["check:docker"]
-run = "docker compose stop"
+run = "docker compose --profile db stop"
 
 [tasks."db:reset"]
 description = "Destroy the compose datastores and their volumes (run db:up or stack:init to recreate)"
 depends = ["check:docker"]
-run = "docker compose down --volumes --remove-orphans"
+run = "docker compose --profile db down --volumes --remove-orphans"
 
 [tasks."dev:up"]
 description = "Build and start the devcontainer and datastores (host only)"
@@ -413,6 +456,8 @@ run = '''
 set -euo pipefail
 
 mise run deps:install
+mise run mail:up
+mise run auth:up
 mise run db:seed
 exec mise run stack:apps
 '''
@@ -424,6 +469,8 @@ run = '''
 set -euo pipefail
 
 mise run deps:install
+mise run mail:up
+mise run auth:up
 mise run db:up
 exec mise run stack:apps
 '''
@@ -435,6 +482,8 @@ run = '''
 set -euo pipefail
 
 mise run dev:down
+mise run auth:down
+mise run mail:down
 mise run db:down
 '''
 
@@ -444,6 +493,8 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
+mise run auth:reset
+mise run mail:reset
 mise run dev:reset
 mise run db:reset
 mise run docker:network:reset

@@ -13,6 +13,7 @@
 
 mod utils;
 
+use cherry_core::db::Actor;
 use cherry_core::{RendererError, Version};
 use cherry_render::Params;
 use utils::{Harness, surface_layout};
@@ -33,6 +34,7 @@ async fn prepares_a_render_job() {
         .apps
         .update(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             fixture.app.id,
             None,
@@ -45,6 +47,7 @@ async fn prepares_a_render_job() {
         .renderer
         .prepare_render(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -70,6 +73,7 @@ async fn prepares_a_render_job_without_a_bound_model() {
         .renderer
         .prepare_render(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -95,6 +99,7 @@ async fn rejects_a_missing_explicit_version() {
         .renderer
         .prepare_render(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -120,6 +125,7 @@ async fn materializes_a_view_without_a_layout() {
         .renderer
         .materialize(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -155,6 +161,7 @@ async fn materializes_an_unknown_explicit_version_as_no_layout() {
         .renderer
         .materialize(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -187,6 +194,7 @@ async fn a_stored_layout_that_cannot_run_is_a_render_error() {
         .views
         .upsert_layout(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             cherry_core::views::ViewLayout::new(
                 fixture.view.id,
@@ -203,6 +211,7 @@ async fn a_stored_layout_that_cannot_run_is_a_render_error() {
         .renderer
         .materialize(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,
@@ -229,6 +238,7 @@ async fn an_unused_supplied_param_is_rejected() {
         .views
         .upsert_layout(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             cherry_core::views::ViewLayout::new(
                 fixture.view.id,
@@ -247,6 +257,7 @@ async fn an_unused_supplied_param_is_rejected() {
         .renderer
         .materialize(
             Some(tx.as_scoped()),
+            Actor::System,
             org,
             fixture.app.id,
             fixture.view.id,

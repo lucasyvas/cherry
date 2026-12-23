@@ -17,7 +17,7 @@ use crate::databases::v1::error::DatabasesError;
 use crate::databases::v1::model::{Connection, Database};
 use crate::databases::v1::repository::DatabasesRepository;
 use crate::databases::v1::schema::{ConnectionUrl, DatabaseId, Name, Schema};
-use crate::db::{OrgTx, ScopedTx, Tx};
+use crate::db::{Actor, OrgTx, ScopedTx, Tx};
 use crate::pagination::{Page, Pagination};
 use crate::secrets::{Name as SecretName, SecretId, SecretsService};
 
@@ -51,9 +51,14 @@ impl DatabasesService {
     /// admin-scoped dip on the same transaction — a fresh secret is visible to
     /// the upsert's `secret_id` FK check without ordering or a second
     /// connection. One commit.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "request actor plus routing/resource identifiers mirror the scoped call"
+    )]
     pub async fn register(
         &self,
         tx: Option<&mut ScopedTx<'_>>,
+        actor: Actor,
         org_id: OrgId,
         name: Name,
         url: ConnectionUrl,
@@ -61,7 +66,7 @@ impl DatabasesService {
         dialect: Dialect,
     ) -> Result<Database, DatabasesError> {
         // Org-born: RLS contains the read and the upsert to the org's rows.
-        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, actor, tx).await?;
 
         let existing = self
             .repository
@@ -76,7 +81,7 @@ impl DatabasesService {
             match existing.as_ref() {
                 Some(database) => {
                     self.secrets
-                        .update_value(Some(&mut admin), database.secret_id, url.into())
+                        .update_value(Some(&mut admin), actor, database.secret_id, url.into())
                         .await?;
 
                     database.secret_id
@@ -88,7 +93,7 @@ impl DatabasesService {
                         .map_err(|error| DatabasesError::Error(Box::new(error)))?;
 
                     self.secrets
-                        .store(Some(&mut admin), SecretId::new(), name, url.into())
+                        .store(Some(&mut admin), actor, SecretId::new(), name, url.into())
                         .await?
                 }
             }
@@ -113,10 +118,11 @@ impl DatabasesService {
     pub async fn by_name(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         name: &Name,
     ) -> Result<Option<Database>, DatabasesError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let database = self
             .repository
@@ -135,6 +141,7 @@ impl DatabasesService {
     pub async fn connection(
         &self,
         tx: &mut ScopedTx<'_>,
+        actor: Actor,
         org_id: OrgId,
         database_id: DatabaseId,
     ) -> Result<Connection, DatabasesError> {
@@ -148,7 +155,7 @@ impl DatabasesService {
             let mut admin = tx.as_admin();
 
             self.secrets
-                .decrypt_by_id(Some(&mut admin), database.secret_id)
+                .decrypt_by_id(Some(&mut admin), actor, database.secret_id)
                 .await?
                 .ok_or(DatabasesError::NotFound)?
         };
@@ -164,10 +171,11 @@ impl DatabasesService {
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         pagination: Pagination<DatabaseId>,
     ) -> Result<Page<Database>, DatabasesError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let databases = self.repository.list(tx.inner().await?, &pagination).await?;
         tx.commit().await?;
@@ -179,10 +187,11 @@ impl DatabasesService {
     pub async fn get(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         database_id: DatabaseId,
     ) -> Result<Option<Database>, DatabasesError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let database = self
             .repository
@@ -206,6 +215,7 @@ impl DatabasesService {
     pub async fn update(
         &self,
         tx: Option<&mut ScopedTx<'_>>,
+        actor: Actor,
         org_id: OrgId,
         database_id: DatabaseId,
         name: Option<Name>,
@@ -213,7 +223,7 @@ impl DatabasesService {
         schema: Option<Schema>,
         dialect: Option<Dialect>,
     ) -> Result<Database, DatabasesError> {
-        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, actor, tx).await?;
 
         let existing = self
             .repository
@@ -225,7 +235,7 @@ impl DatabasesService {
             let mut admin = tx.as_admin();
 
             self.secrets
-                .update_value(Some(&mut admin), existing.secret_id, url.into())
+                .update_value(Some(&mut admin), actor, existing.secret_id, url.into())
                 .await?;
         }
 
@@ -255,10 +265,11 @@ impl DatabasesService {
     pub async fn delete(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         database_id: DatabaseId,
     ) -> Result<(), DatabasesError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         self.repository
             .delete(tx.inner().await?, org_id, database_id)

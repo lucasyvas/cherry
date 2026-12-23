@@ -92,7 +92,7 @@ async fn rejects_a_non_select_query() {
     let error = materialize(
         Dialect::Postgres,
         &database_url(),
-        "DELETE FROM cherry.users",
+        "DELETE FROM cherry.principals",
         &layout(),
         &catalog(),
         &Params::new(),

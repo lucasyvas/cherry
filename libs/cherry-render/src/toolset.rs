@@ -303,12 +303,28 @@ mod tests {
 
     use super::*;
 
+    fn schema_ok() -> impl AsyncFn() -> Result<String, String> + Send + Sync + 'static {
+        async || Ok("schema".to_owned())
+    }
+
+    fn index_ok() -> impl AsyncFn() -> Result<String, String> + Send + Sync + 'static {
+        async || Ok("index".to_owned())
+    }
+
+    fn component_ok() -> impl AsyncFn(String) -> Result<String, String> + Send + Sync + 'static {
+        async |name| Ok(format!("component {name}"))
+    }
+
+    fn query_ran() -> impl AsyncFn(String) -> Result<String, String> + Send + Sync + 'static {
+        async |sql| Ok(format!("ran {sql}"))
+    }
+
     fn toolset() -> Toolset {
         Toolset::builder()
-            .get_db_schema(async || Ok("schema".into()))
-            .get_ui_components_index(async || Ok("index".into()))
-            .get_ui_component(async |name| Ok(format!("component {name}")))
-            .query_db(async |sql| Ok(format!("ran {sql}")))
+            .get_db_schema(schema_ok())
+            .get_ui_components_index(index_ok())
+            .get_ui_component(component_ok())
+            .query_db(query_ran())
             .build()
             .unwrap()
     }
@@ -333,9 +349,9 @@ mod tests {
     #[test]
     fn a_builder_missing_a_tool_is_rejected() {
         let error = Toolset::builder()
-            .get_db_schema(async || Ok("schema".into()))
-            .get_ui_components_index(async || Ok("index".into()))
-            .get_ui_component(async |name| Ok(format!("component {name}")))
+            .get_db_schema(schema_ok())
+            .get_ui_components_index(index_ok())
+            .get_ui_component(component_ok())
             .build()
             .err()
             .unwrap();
@@ -356,9 +372,9 @@ mod tests {
     #[test]
     fn each_missing_tool_is_reported_by_name() {
         let missing_db_schema = Toolset::builder()
-            .get_ui_components_index(async || Ok("index".into()))
-            .get_ui_component(async |name| Ok(name))
-            .query_db(async |sql| Ok(sql))
+            .get_ui_components_index(index_ok())
+            .get_ui_component(component_ok())
+            .query_db(query_ran())
             .build();
 
         assert!(matches!(
@@ -367,9 +383,9 @@ mod tests {
         ));
 
         let missing_index = Toolset::builder()
-            .get_db_schema(async || Ok("schema".into()))
-            .get_ui_component(async |name| Ok(name))
-            .query_db(async |sql| Ok(sql))
+            .get_db_schema(schema_ok())
+            .get_ui_component(component_ok())
+            .query_db(query_ran())
             .build();
 
         assert!(matches!(
@@ -378,9 +394,9 @@ mod tests {
         ));
 
         let missing_component = Toolset::builder()
-            .get_db_schema(async || Ok("schema".into()))
-            .get_ui_components_index(async || Ok("index".into()))
-            .query_db(async |sql| Ok(sql))
+            .get_db_schema(schema_ok())
+            .get_ui_components_index(index_ok())
+            .query_db(query_ran())
             .build();
 
         assert!(matches!(
@@ -393,9 +409,9 @@ mod tests {
     async fn adapters_accept_object_arguments_and_propagate_failures() {
         let tools = Toolset::builder()
             .get_db_schema(async || Err("schema failed".into()))
-            .get_ui_components_index(async || Ok("index".into()))
-            .get_ui_component(async |name| Ok(format!("component {name}")))
-            .query_db(async |sql| Ok(format!("ran {sql}")))
+            .get_ui_components_index(index_ok())
+            .get_ui_component(component_ok())
+            .query_db(query_ran())
             .build()
             .unwrap();
 
@@ -420,7 +436,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn adapters_accept_raw_strings_and_propagate_every_failure() {
         let tools = Toolset::builder()
-            .get_db_schema(async || Ok("schema".into()))
+            .get_db_schema(schema_ok())
             .get_ui_components_index(async || Err("index failed".into()))
             .get_ui_component(async |name| {
                 if name == "bad" {

@@ -8,6 +8,9 @@ import { Button, Card, Input, Label, createCherryCatalog } from 'cherry-ui';
 import type { CherryClientConfig, RenderedSurface } from 'cherry-sdk-react';
 import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
+import { currentSession, getAccessToken, startLogin } from '../lib/auth';
+import type { AuthSession } from '../lib/auth';
+
 type Status = 'idle' | 'loading' | 'done' | 'error';
 type Tab = 'preview' | 'surface';
 
@@ -18,28 +21,12 @@ const SAMPLES = [
   'show orders with customer name and status',
 ] as const;
 
-const DEFAULTS = {
+const CONFIG = {
   apiBase: import.meta.env.PUBLIC_CHERRY_API_BASE ?? '/api',
   organizationId: import.meta.env.PUBLIC_CHERRY_ORGANIZATION_ID ?? '00000000-0000-7000-8000-000000000002',
   appId: import.meta.env.PUBLIC_CHERRY_APP_ID ?? '00000000-0000-7000-8000-000000000004',
   database: import.meta.env.PUBLIC_CHERRY_DATABASE ?? 'demo',
 };
-
-const STORAGE_KEY = 'cherry-docs:playground';
-
-/** Read a persisted override (localStorage wins over build-time env). */
-function loadOverrides(): Partial<typeof DEFAULTS> {
-  if (typeof window === 'undefined') {
-    return {};
-  }
-
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw === null ? {} : (JSON.parse(raw) as Partial<typeof DEFAULTS>);
-  } catch {
-    return {};
-  }
-}
 
 /** The saved view to open, read from the `?view=` query parameter. */
 function initialViewId(): string {
@@ -51,15 +38,8 @@ function initialViewId(): string {
 }
 
 export default function Playground() {
-  const overrides = useMemo(loadOverrides, []);
-
-  const [apiBase, setApiBase] = useState(overrides.apiBase ?? DEFAULTS.apiBase);
-  const [organizationId, setOrganizationId] = useState(
-    overrides.organizationId ?? DEFAULTS.organizationId,
-  );
-  const [appId, setAppId] = useState(overrides.appId ?? DEFAULTS.appId);
-  const [database, setDatabase] = useState(overrides.database ?? DEFAULTS.database);
-
+  // `undefined` means the browser session has not been read yet.
+  const [session, setSession] = useState<AuthSession | null | undefined>(undefined);
   const [prompt, setPrompt] = useState('');
   const [viewId, setViewId] = useState(initialViewId);
   const [params, setParams] = useState<Record<string, string>>({});
@@ -67,26 +47,23 @@ export default function Playground() {
   const [error, setError] = useState<string | null>(null);
   const [surface, setSurface] = useState<RenderedSurface | null>(null);
   const [tab, setTab] = useState<Tab>('preview');
-  const [showSettings, setShowSettings] = useState(false);
+
+  useEffect(() => {
+    setSession(currentSession());
+  }, []);
 
   const config: CherryClientConfig = useMemo(
-    () => ({ organizationId, appId, database, baseUrl: apiBase }),
-    [organizationId, appId, database, apiBase],
+    () => ({
+      organizationId: CONFIG.organizationId,
+      appId: CONFIG.appId,
+      database: CONFIG.database,
+      baseUrl: CONFIG.apiBase,
+      accessToken: getAccessToken,
+    }),
+    [],
   );
+
   const client = useMemo(() => createCherryClient(config), [config]);
-
-  /** Persist the connection settings after each edit. */
-  const persist = useCallback((next: Partial<typeof DEFAULTS>) => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Storage is best-effort; a blocked localStorage must not break the UI.
-    }
-  }, []);
 
   const generate = useCallback(async () => {
     const id = viewId.trim();
@@ -119,13 +96,18 @@ export default function Playground() {
   const autoOpened = useRef(false);
 
   useEffect(() => {
-    if (autoOpened.current || initialViewId() === '') {
+    if (
+      autoOpened.current ||
+      session === undefined ||
+      session === null ||
+      initialViewId() === ''
+    ) {
       return;
     }
 
     autoOpened.current = true;
     void generate();
-  }, [generate]);
+  }, [generate, session]);
 
   // The A2UI `filter` action asks the host to rebind the view's query params.
   const reload = useCallback(
@@ -156,7 +138,16 @@ export default function Playground() {
   );
 
   const raw = surface === null ? '' : JSON.stringify(surface, null, 2);
-  const canSubmit = status !== 'loading' && (prompt.trim() !== '' || viewId.trim() !== '');
+  const signedIn = session !== undefined && session !== null;
+  const canSubmit =
+    signedIn && status !== 'loading' && (prompt.trim() !== '' || viewId.trim() !== '');
+
+  const login = useCallback(() => {
+    setError(null);
+    startLogin().catch((reason: unknown) => {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    });
+  }, []);
 
   return (
     <div className="not-content mx-auto grid w-full max-w-7xl gap-4 px-4 py-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -210,97 +201,74 @@ export default function Playground() {
             <Button type="button" onClick={generate} disabled={!canSubmit}>
               {viewId.trim() === '' ? 'Generate' : 'Open view'}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowSettings((open) => !open)}
-            >
-              {showSettings ? 'Hide settings' : 'Settings'}
-            </Button>
           </div>
 
           <p className="text-xs text-muted-foreground">
             status: <span className="font-mono">{status}</span>
           </p>
-          {error !== null && <p className="text-sm text-destructive">{error}</p>}
+          {signedIn && error !== null && <p className="text-sm text-destructive">{error}</p>}
         </Card>
-
-        {showSettings && (
-          <Card className="gap-3 p-5">
-            <h3 className="text-sm font-semibold">Connection</h3>
-            <p className="text-xs text-muted-foreground">
-              Defaults target the demo app. Overrides are stored in this browser.
-            </p>
-            {(
-              [
-                ['API base', apiBase, setApiBase, 'apiBase'],
-                ['Organization id', organizationId, setOrganizationId, 'organizationId'],
-                ['App id', appId, setAppId, 'appId'],
-                ['Database', database, setDatabase, 'database'],
-              ] as const
-            ).map(([label, value, set, key]) => (
-              <div key={key} className="flex flex-col gap-1.5">
-                <Label htmlFor={key}>{label}</Label>
-                <Input
-                  id={key}
-                  value={value}
-                  onChange={(event) => {
-                    set(event.target.value);
-                    persist({ apiBase, organizationId, appId, database, [key]: event.target.value });
-                  }}
-                />
-              </div>
-            ))}
-          </Card>
-        )}
       </aside>
 
       <section className="flex min-w-0 flex-col gap-3">
-        <div className="flex gap-1">
-          {(['preview', 'surface'] as const).map((value) => (
-            <Button
-              key={value}
-              type="button"
-              variant={tab === value ? 'secondary' : 'ghost'}
-              size="sm"
-              onClick={() => setTab(value)}
-            >
-              {value === 'preview' ? 'Preview' : 'A2UI'}
+        {session === undefined ? (
+          <Card className="min-h-[32rem] p-4" />
+        ) : session === null ? (
+          <Card className="flex min-h-[32rem] flex-col items-center justify-center gap-3 p-6 text-center">
+            <p className="text-sm text-muted-foreground">Sign in to generate views.</p>
+            <Button type="button" onClick={login}>
+              Log in / Create account
             </Button>
-          ))}
-        </div>
-
-        <Card className="relative min-h-[32rem] p-4">
-          {status === 'loading' && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-background/60 backdrop-blur-[1px]">
-              <span
-                role="status"
-                aria-label="Loading"
-                className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
-              />
+            {error !== null && <p className="text-sm text-destructive">{error}</p>}
+          </Card>
+        ) : (
+          <>
+            <div className="flex gap-1">
+              {(['preview', 'surface'] as const).map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={tab === value ? 'secondary' : 'ghost'}
+                  size="sm"
+                  onClick={() => setTab(value)}
+                >
+                  {value === 'preview' ? 'Preview' : 'A2UI'}
+                </Button>
+              ))}
             </div>
-          )}
-          {tab === 'preview' ? (
-            surface !== null ? (
-              <CherrySurface
-                layout={surface}
-                createCatalog={createCherryCatalog}
-                onReload={reload}
-              />
-            ) : (
-              status === 'idle' && (
-                <p className="text-sm text-muted-foreground">
-                  Generate a view to see its A2UI surface here.
-                </p>
-              )
-            )
-          ) : (
-            <pre className="overflow-auto font-mono text-xs leading-relaxed">
-              {raw === '' ? '(nothing yet)' : raw}
-            </pre>
-          )}
-        </Card>
+
+            <Card className="relative min-h-[32rem] p-4">
+              {status === 'loading' && (
+                <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-background/60 backdrop-blur-[1px]">
+                  <span
+                    role="status"
+                    aria-label="Loading"
+                    className="size-8 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-foreground"
+                  />
+                </div>
+              )}
+              {tab === 'preview' ? (
+                surface !== null ? (
+                  <CherrySurface
+                    layout={surface}
+                    createCatalog={createCherryCatalog}
+                    onReload={reload}
+                  />
+                ) : (
+                  status === 'idle' && (
+                    <p className="text-sm text-muted-foreground">
+                      Generate a view to see its A2UI surface here.
+                    </p>
+                  )
+                )
+              ) : (
+                <pre className="overflow-auto font-mono text-xs leading-relaxed">
+                  {raw === '' ? '(nothing yet)' : raw}
+                </pre>
+              )}
+            </Card>
+          </>
+        )}
       </section>
     </div>
   );

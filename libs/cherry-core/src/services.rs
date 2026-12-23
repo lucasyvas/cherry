@@ -12,6 +12,8 @@ use std::sync::Arc;
 
 use crate::apps::v1::repository::AppsRepository;
 use crate::apps::v1::service::AppsService;
+use crate::auth::AuthService;
+use crate::auth::v1::repository::AuthRepository;
 use crate::components::v1::repository::ComponentsRepository;
 use crate::components::v1::service::ComponentsService;
 use crate::databases::v1::repository::DatabasesRepository;
@@ -57,6 +59,8 @@ pub struct Services {
 /// or a background task) only bumps reference counts on the same services.
 #[derive(Clone)]
 pub struct V1Services {
+    /// Auth: external-subject resolution, user provisioning, and claims.
+    pub auth: Arc<AuthService>,
     /// Organizations: tenant provisioning.
     pub organizations: Arc<OrganizationsService>,
     /// Apps: app lookup, creation, and the model binding.
@@ -80,6 +84,7 @@ pub struct V1Services {
 /// fallible step is the render-engine construction — a boot-env failure
 /// surfaces as the renderer domain's error.
 pub fn create_services(args: ServicesArgs, pool: PgPool) -> Result<Services, RendererError> {
+    let auth = AuthService::new(AuthRepository::new(pool.clone()));
     let organizations = OrganizationsService::new(OrganizationsRepository::new(pool.clone()));
     let secrets = SecretsService::new(SecretsRepository::new(pool.clone(), args.encryption_key));
     let components = ComponentsService::new(ComponentsRepository::new(pool.clone()));
@@ -107,6 +112,7 @@ pub fn create_services(args: ServicesArgs, pool: PgPool) -> Result<Services, Ren
 
     Ok(Services {
         v1: V1Services {
+            auth,
             apps,
             components,
             databases,

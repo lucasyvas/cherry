@@ -12,6 +12,7 @@
 
 mod utils;
 
+use cherry_core::db::Actor;
 use cherry_core::organizations::Name;
 use cherry_core::{OrgId, Pagination};
 use utils::Harness;
@@ -27,7 +28,7 @@ async fn gets_an_organization() {
 
     let fetched = services
         .organizations
-        .get(Some(&mut tx.as_org()), org)
+        .get(Some(&mut tx.as_org()), Actor::System, org)
         .await
         .unwrap()
         .expect("the seeded org is visible on its own scope");
@@ -48,6 +49,7 @@ async fn renames_an_organization() {
         .organizations
         .update(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Name::try_from("renamed-org").unwrap(),
         )
@@ -69,6 +71,7 @@ async fn creates_an_organization_in_admin_scope() {
         .organizations
         .create(
             Some(&mut tx.as_admin()),
+            Actor::System,
             Name::try_from("created-org").unwrap(),
         )
         .await
@@ -90,6 +93,7 @@ async fn pages_organizations_by_id() {
             .organizations
             .create(
                 Some(&mut tx.as_admin()),
+                Actor::System,
                 Name::try_from(format!("page-org-{suffix}")).unwrap(),
             )
             .await
@@ -98,7 +102,11 @@ async fn pages_organizations_by_id() {
 
     let page = services
         .organizations
-        .list(Some(&mut tx.as_admin()), Pagination::new(1, None).unwrap())
+        .list(
+            Some(&mut tx.as_admin()),
+            Actor::System,
+            Pagination::new(1, None).unwrap(),
+        )
         .await
         .unwrap();
 
@@ -111,6 +119,7 @@ async fn pages_organizations_by_id() {
         .organizations
         .list(
             Some(&mut tx.as_admin()),
+            Actor::System,
             Pagination::new(1, Some(older)).unwrap(),
         )
         .await

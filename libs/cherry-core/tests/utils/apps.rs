@@ -4,7 +4,7 @@
 //! App fixtures.
 
 use cherry_core::apps::Name as AppName;
-use cherry_core::db::{ScopedTx, Tx};
+use cherry_core::db::{Actor, ScopedTx, Tx};
 use cherry_core::{App, AppId, ComponentsId, OrgId, V1Services};
 
 use super::Session;
@@ -38,6 +38,7 @@ impl Apps<'_, '_> {
             .apps
             .create(
                 Some(&mut self.tx.as_org()),
+                Actor::System,
                 org,
                 AppId::new(),
                 AppName::try_from(unique("app")).unwrap(),

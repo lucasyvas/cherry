@@ -23,6 +23,7 @@ use tower_http::normalize_path::NormalizePath;
 struct Inner {
     router: NormalizePath<Router>,
     org: Option<OrgId>,
+    bearer: Option<String>,
 }
 
 impl Inner {
@@ -34,6 +35,7 @@ impl Inner {
             uri: uri.into(),
             headers: Vec::new(),
             org: self.org,
+            bearer: self.bearer.clone(),
             body: None,
         }
     }
@@ -59,7 +61,11 @@ pub struct Client {
 impl Client {
     /// Wrap a router in a client with no default org.
     pub fn new(router: NormalizePath<Router>) -> Self {
-        Self::from_inner(Arc::new(Inner { router, org: None }))
+        Self::from_inner(Arc::new(Inner {
+            router,
+            org: None,
+            bearer: None,
+        }))
     }
 
     /// A client that applies `org` to every request.
@@ -67,6 +73,25 @@ impl Client {
         Self::from_inner(Arc::new(Inner {
             router: self.inner.router.clone(),
             org: Some(org),
+            bearer: self.inner.bearer.clone(),
+        }))
+    }
+
+    /// A client that sends `Authorization: Bearer <token>` on every request.
+    pub fn with_bearer(&self, token: impl Into<String>) -> Self {
+        Self::from_inner(Arc::new(Inner {
+            router: self.inner.router.clone(),
+            org: self.inner.org,
+            bearer: Some(token.into()),
+        }))
+    }
+
+    /// A copy of this client without an `Authorization` header.
+    pub fn without_bearer(&self) -> Self {
+        Self::from_inner(Arc::new(Inner {
+            router: self.inner.router.clone(),
+            org: self.inner.org,
+            bearer: None,
         }))
     }
 
@@ -110,6 +135,7 @@ pub struct RequestBuilder {
     uri: String,
     headers: Vec<(HeaderName, HeaderValue)>,
     org: Option<OrgId>,
+    bearer: Option<String>,
     body: Option<Vec<u8>>,
 }
 
@@ -159,6 +185,10 @@ impl RequestBuilder {
 
         if let Some(org) = self.org {
             request = request.header("x-organization-id", org.to_string());
+        }
+
+        if let Some(token) = self.bearer {
+            request = request.header("authorization", format!("Bearer {token}"));
         }
 
         for (name, value) in self.headers {

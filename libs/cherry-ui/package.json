@@ -21,7 +21,7 @@
     "react": "catalog:",
     "@a2ui/react": "catalog:",
     "@a2ui/web_core": "catalog:",
-    "zod": "^3.25.76"
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/react": "catalog:",

@@ -11,6 +11,10 @@ interface ImportMetaEnv {
   readonly PUBLIC_CHERRY_ORGANIZATION_ID?: string;
   readonly PUBLIC_CHERRY_APP_ID?: string;
   readonly PUBLIC_CHERRY_DATABASE?: string;
+  readonly PUBLIC_CHERRY_AUTH_ISSUER?: string;
+  readonly PUBLIC_CHERRY_AUTH_CLIENT_ID?: string;
+  readonly PUBLIC_CHERRY_AUTH_REDIRECT_URI?: string;
+  readonly PUBLIC_CHERRY_AUTH_POST_LOGOUT_REDIRECT_URI?: string;
 }
 
 interface ImportMeta {

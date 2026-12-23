@@ -4,7 +4,7 @@
 //! Database definition fixtures.
 
 use cherry_core::databases::{ConnectionUrl, Name as DatabaseName, Schema};
-use cherry_core::db::{ScopedTx, Tx};
+use cherry_core::db::{Actor, ScopedTx, Tx};
 use cherry_core::{Database, OrgId, V1Services};
 use cherry_render::Dialect;
 use std::str::FromStr;
@@ -40,6 +40,7 @@ impl Databases<'_, '_> {
             .databases
             .register(
                 Some(self.tx.as_scoped()),
+                Actor::System,
                 org,
                 DatabaseName::try_from(unique("db")).unwrap(),
                 ConnectionUrl::try_from(url).unwrap(),

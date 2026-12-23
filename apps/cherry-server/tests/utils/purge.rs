@@ -10,9 +10,10 @@
 use anyhow::Context;
 use cherry_core::OrgId;
 use cherry_core::apps::v1::schema::Apps;
+use cherry_core::auth::v1::schema::Policies;
 use cherry_core::components::v1::schema::ComponentsIden;
 use cherry_core::databases::v1::schema::Databases;
-use cherry_core::db::Tx;
+use cherry_core::db::{Actor, Tx};
 use cherry_core::models::v1::schema::Models;
 use cherry_core::organizations::v1::schema::Organizations;
 use cherry_core::secrets::v1::schema::Secrets;
@@ -31,7 +32,9 @@ pub(crate) async fn purge(pool: &PgPool, orgs: &[OrgId]) -> anyhow::Result<()> {
 
     let ids: Vec<Uuid> = orgs.iter().map(|org| org.as_uuid()).collect();
 
-    let mut tx = Tx::admin(pool, None).await.context("begin purge")?;
+    let mut tx = Tx::admin(pool, Actor::System, None)
+        .await
+        .context("begin purge")?;
 
     {
         let raw_tx = tx.inner().await.context("admin scope")?;
@@ -70,6 +73,7 @@ pub(crate) async fn purge(pool: &PgPool, orgs: &[OrgId]) -> anyhow::Result<()> {
         delete(raw_tx, ComponentsIden::Table, ComponentsIden::OrgId, &ids).await?;
         delete(raw_tx, Databases::Table, Databases::OrgId, &ids).await?;
         delete(raw_tx, Models::Table, Models::OrgId, &ids).await?;
+        delete(raw_tx, Policies::Table, Policies::OrgId, &ids).await?;
 
         if !secrets.is_empty() {
             delete(raw_tx, Secrets::Table, Secrets::Id, &secrets).await?;

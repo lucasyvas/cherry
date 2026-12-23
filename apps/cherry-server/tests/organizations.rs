@@ -15,7 +15,7 @@ use utils::Harness;
 #[tokio::test(flavor = "multi_thread")]
 async fn gets_an_organization() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.admin_session().await;
 
     let response = session.organizations.get(session.org).send().await;
 
@@ -25,7 +25,7 @@ async fn gets_an_organization() {
 #[tokio::test(flavor = "multi_thread")]
 async fn deletes_an_organization() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.admin_session().await;
 
     let response = session.organizations.delete(session.org).send().await;
 
@@ -37,7 +37,7 @@ async fn pages_through_organizations() {
     let harness = Harness::new().await;
 
     for _ in 0..3 {
-        harness.new_org().await;
+        harness.admin_create_org().await;
     }
 
     let mut after: Option<String> = None;
@@ -50,7 +50,7 @@ async fn pages_through_organizations() {
         };
 
         let response = harness
-            .client
+            .admin_client()
             .organizations
             .list()
             .query(&params)
@@ -78,7 +78,7 @@ async fn rejects_a_malformed_cursor() {
     let harness = Harness::new().await;
 
     let response = harness
-        .client
+        .admin_client()
         .organizations
         .list()
         .query(&[("after", "not-a-cursor")])
@@ -91,7 +91,7 @@ async fn rejects_a_malformed_cursor() {
 #[tokio::test(flavor = "multi_thread")]
 async fn updates_an_organization() {
     let harness = Harness::new().await;
-    let session = harness.session().await;
+    let session = harness.admin_session().await;
 
     let response = session
         .organizations
@@ -108,7 +108,7 @@ async fn returns_not_found_for_an_unknown_organization() {
 
     assert_eq!(
         harness
-            .client
+            .admin_client()
             .organizations
             .get(OrgId::new())
             .send()
@@ -118,7 +118,7 @@ async fn returns_not_found_for_an_unknown_organization() {
     );
     assert_eq!(
         harness
-            .client
+            .admin_client()
             .organizations
             .update(OrgId::new(), &json!({ "name": "ghost" }))
             .send()
@@ -128,7 +128,7 @@ async fn returns_not_found_for_an_unknown_organization() {
     );
     assert_eq!(
         harness
-            .client
+            .admin_client()
             .organizations
             .delete(OrgId::new())
             .send()
@@ -142,7 +142,12 @@ async fn returns_not_found_for_an_unknown_organization() {
 async fn rejects_an_organization_without_a_name() {
     let harness = Harness::new().await;
 
-    let response = harness.client.organizations.create(&json!({})).send().await;
+    let response = harness
+        .admin_client()
+        .organizations
+        .create(&json!({}))
+        .send()
+        .await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
 }
@@ -150,8 +155,8 @@ async fn rejects_an_organization_without_a_name() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rejects_deleting_an_organization_with_dependents() {
     let harness = Harness::new().await;
-    let org = harness.new_org().await;
-    let scoped = harness.client.with_org(org);
+    let org = harness.admin_create_org().await;
+    let scoped = harness.tenant_client(org).await;
 
     let _: cherry_core::ComponentsId = scoped
         .components
@@ -160,7 +165,12 @@ async fn rejects_deleting_an_organization_with_dependents() {
         .await
         .created("components_id");
 
-    let response = harness.client.organizations.delete(org).send().await;
+    let response = harness
+        .admin_client()
+        .organizations
+        .delete(org)
+        .send()
+        .await;
 
     assert_eq!(response.status, StatusCode::CONFLICT);
 }

@@ -13,6 +13,7 @@ export type { A2uiComponent, RenderedSurface } from './types';
 export { createCherryClient } from './client';
 
 export type {
+  AccessTokenSource,
   App,
   AppPatch,
   CherryClient,

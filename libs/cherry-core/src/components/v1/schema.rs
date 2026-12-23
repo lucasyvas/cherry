@@ -74,6 +74,7 @@ pub enum ComponentsIden {
     Name,
     CreatedAt,
     UpdatedAt,
+    CreatedBy,
 }
 
 /// The `components` read columns, in row order.

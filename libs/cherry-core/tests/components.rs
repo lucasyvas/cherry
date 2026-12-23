@@ -13,6 +13,7 @@
 mod utils;
 
 use cherry_core::components::Name;
+use cherry_core::db::Actor;
 use cherry_core::{ComponentsError, ComponentsId, Pagination, Version};
 use utils::{Harness, catalogue_document};
 
@@ -57,6 +58,7 @@ async fn updates_a_catalogue_name() {
         .components
         .update_catalogue(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             catalogue.components_id,
             Some(Name::try_from("renamed-catalogue").unwrap()),
@@ -87,6 +89,7 @@ async fn deletes_a_catalogue_version() {
         .components
         .delete_version(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             first.components_id,
             first.version,
@@ -110,6 +113,7 @@ async fn rejects_deleting_the_last_version() {
         .components
         .delete_version(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             catalogue.components_id,
             catalogue.version,
@@ -133,7 +137,12 @@ async fn rejects_deleting_a_catalogue_bound_to_an_app() {
 
     let blocked = services
         .components
-        .delete_catalogue(Some(&mut tx.as_org()), org, catalogue.components_id)
+        .delete_catalogue(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            catalogue.components_id,
+        )
         .await;
 
     assert!(matches!(blocked, Err(ComponentsError::Bound)));
@@ -157,6 +166,7 @@ async fn rejects_a_duplicate_catalogue_name() {
         .components
         .create_catalogue(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             ComponentsId::new(),
             Name::try_from("duplicate-catalogue").unwrap(),
@@ -181,7 +191,12 @@ async fn lists_and_reads_catalogues() {
 
     let page = services
         .components
-        .list_catalogues(Some(&mut tx.as_org()), org, Pagination::first())
+        .list_catalogues(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            Pagination::first(),
+        )
         .await
         .unwrap();
 
@@ -189,7 +204,12 @@ async fn lists_and_reads_catalogues() {
 
     let by_id = services
         .components
-        .get_catalogue(Some(&mut tx.as_org()), org, created.components_id)
+        .get_catalogue(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            created.components_id,
+        )
         .await
         .unwrap();
 
@@ -197,7 +217,12 @@ async fn lists_and_reads_catalogues() {
 
     let by_name = services
         .components
-        .get_catalogue_by_name(Some(&mut tx.as_org()), org, &Name::try_from(name).unwrap())
+        .get_catalogue_by_name(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            &Name::try_from(name).unwrap(),
+        )
         .await
         .unwrap();
 
@@ -205,7 +230,12 @@ async fn lists_and_reads_catalogues() {
 
     let missing = services
         .components
-        .get_catalogue(Some(&mut tx.as_org()), org, ComponentsId::new())
+        .get_catalogue(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            ComponentsId::new(),
+        )
         .await
         .unwrap();
 
@@ -215,6 +245,7 @@ async fn lists_and_reads_catalogues() {
         .components
         .get_catalogue_by_name(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             &Name::try_from("no-such-catalogue").unwrap(),
         )
@@ -244,6 +275,7 @@ async fn reads_catalogue_versions() {
         .components
         .list_versions(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             first.components_id,
             Pagination::first(),
@@ -257,6 +289,7 @@ async fn reads_catalogue_versions() {
         .components
         .get_version(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             first.components_id,
             first.version,
@@ -268,7 +301,7 @@ async fn reads_catalogue_versions() {
 
     let by_id = services
         .components
-        .get_version_by_id(Some(&mut tx.as_org()), org, second.id)
+        .get_version_by_id(Some(&mut tx.as_org()), Actor::System, org, second.id)
         .await
         .unwrap();
 
@@ -276,7 +309,12 @@ async fn reads_catalogue_versions() {
 
     let latest = services
         .components
-        .latest_version(Some(&mut tx.as_org()), org, first.components_id)
+        .latest_version(
+            Some(&mut tx.as_org()),
+            Actor::System,
+            org,
+            first.components_id,
+        )
         .await
         .unwrap();
 
@@ -286,6 +324,7 @@ async fn reads_catalogue_versions() {
         .components
         .get_version(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             first.components_id,
             Version::new(99).unwrap(),
@@ -306,6 +345,7 @@ async fn rejects_unknown_catalogues() {
     let not_found = components
         .update_catalogue(
             None,
+            Actor::System,
             org,
             missing_id,
             Some(Name::try_from("renamed").unwrap()),
@@ -317,12 +357,15 @@ async fn rejects_unknown_catalogues() {
     // A missing catalogue is an FK violation on insert, which aborts its
     // transaction — so each call gets its own (`None` rather than a shared tx).
     let not_found = components
-        .append_version(None, org, missing_id, catalogue_document())
+        .append_version(None, Actor::System, org, missing_id, catalogue_document())
         .await;
 
     assert!(matches!(not_found, Err(ComponentsError::NotFound)));
 
-    let not_found = components.delete_catalogue(None, org, missing_id).await;
+    let not_found = components
+        .delete_catalogue(None, Actor::System, org, missing_id)
+        .await;
+
     assert!(matches!(not_found, Err(ComponentsError::NotFound)));
 }
 
@@ -341,6 +384,7 @@ async fn rejects_deleting_an_unknown_version() {
         .components
         .delete_version(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             catalogue.components_id,
             Version::new(99).unwrap(),
@@ -366,6 +410,7 @@ async fn rejects_a_malformed_catalogue() {
         .components
         .create_catalogue(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             ComponentsId::new(),
             Name::try_from("malformed-catalogue").unwrap(),
@@ -382,6 +427,7 @@ async fn rejects_a_malformed_catalogue() {
         .components
         .append_version(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             catalogue.components_id,
             malformed,
@@ -412,6 +458,7 @@ async fn pages_catalogues_by_id() {
         .components
         .list_catalogues(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, None).unwrap(),
         )
@@ -428,6 +475,7 @@ async fn pages_catalogues_by_id() {
         .components
         .list_catalogues(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, Some(older)).unwrap(),
         )
@@ -462,6 +510,7 @@ async fn pages_catalogue_versions_by_id() {
         .components
         .list_versions(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             catalogue.components_id,
             Pagination::new(1, None).unwrap(),
@@ -479,6 +528,7 @@ async fn pages_catalogue_versions_by_id() {
         .components
         .list_versions(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             catalogue.components_id,
             Pagination::new(1, Some(older)).unwrap(),

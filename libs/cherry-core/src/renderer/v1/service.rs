@@ -19,7 +19,7 @@ use crate::components::{
 };
 
 use crate::databases::{Connection, DatabasesService};
-use crate::db::{ScopedTx, Tx};
+use crate::db::{Actor, ScopedTx, Tx};
 use crate::models::ModelsService;
 use crate::renderer::v1::error::RendererError;
 use crate::renderer::v1::repository::RendererRepository;
@@ -96,19 +96,20 @@ impl RendererService {
     pub async fn prepare_render(
         &self,
         tx: Option<&mut ScopedTx<'_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
         version: Option<Version>,
     ) -> Result<RenderJob, RendererError> {
-        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, actor, tx).await?;
 
         let (view, app) = self
-            .resolve_view_and_app(tx.as_scoped(), org_id, app_id, view_id)
+            .resolve_view_and_app(tx.as_scoped(), actor, org_id, app_id, view_id)
             .await?;
 
         let version = self
-            .resolve_version(tx.as_scoped(), org_id, app.components_id, version)
+            .resolve_version(tx.as_scoped(), actor, org_id, app.components_id, version)
             .await?
             .ok_or_else(|| match version {
                 Some(version) => RendererError::VersionNotFound(version),
@@ -118,7 +119,7 @@ impl RendererService {
         let ai = match app.model_id {
             Some(model_id) => Some(
                 self.models
-                    .ai_config(tx.as_scoped(), org_id, model_id)
+                    .ai_config(tx.as_scoped(), actor, org_id, model_id)
                     .await?,
             ),
             None => None,
@@ -126,7 +127,7 @@ impl RendererService {
 
         let connection = self
             .databases
-            .connection(tx.as_scoped(), org_id, view.database_id)
+            .connection(tx.as_scoped(), actor, org_id, view.database_id)
             .await?;
 
         tx.commit().await?;
@@ -183,31 +184,48 @@ impl RendererService {
     /// **that already has a layout** wins, falling back to the catalogue's
     /// latest version when none does. `params` supplies any `{{name}}` query
     /// tokens.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "request actor plus routing/resource identifiers mirror the scoped call"
+    )]
     pub async fn materialize(
         &self,
         tx: Option<&mut ScopedTx<'_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
         version: Option<Version>,
         params: &cherry_render::Params,
     ) -> Result<Materialized, RendererError> {
-        let mut tx = Tx::scoped(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::scoped(self.repository.pool(), org_id, actor, tx).await?;
 
         let (view, app) = self
-            .resolve_view_and_app(tx.as_scoped(), org_id, app_id, view_id)
+            .resolve_view_and_app(tx.as_scoped(), actor, org_id, app_id, view_id)
             .await?;
 
         let (resolved, layout) = match version {
             Some(version) => {
                 let resolved = self
-                    .resolve_version(tx.as_scoped(), org_id, app.components_id, Some(version))
+                    .resolve_version(
+                        tx.as_scoped(),
+                        actor,
+                        org_id,
+                        app.components_id,
+                        Some(version),
+                    )
                     .await?;
 
                 let layout = match &resolved {
                     Some(resolved) => {
                         self.views
-                            .find_layout(Some(&mut tx.as_org()), org_id, view_id, resolved.id)
+                            .find_layout(
+                                Some(&mut tx.as_org()),
+                                actor,
+                                org_id,
+                                view_id,
+                                resolved.id,
+                            )
                             .await?
                     }
 
@@ -219,7 +237,7 @@ impl RendererService {
 
             None => match self
                 .views
-                .latest_layout(Some(&mut tx.as_org()), org_id, view_id)
+                .latest_layout(Some(&mut tx.as_org()), actor, org_id, view_id)
                 .await?
             {
                 Some(layout) => {
@@ -227,6 +245,7 @@ impl RendererService {
                         .components
                         .get_version_by_id(
                             Some(&mut tx.as_org()),
+                            actor,
                             org_id,
                             layout.components_version_id,
                         )
@@ -236,7 +255,7 @@ impl RendererService {
                 }
 
                 None => (
-                    self.resolve_version(tx.as_scoped(), org_id, app.components_id, None)
+                    self.resolve_version(tx.as_scoped(), actor, org_id, app.components_id, None)
                         .await?,
                     None,
                 ),
@@ -267,7 +286,7 @@ impl RendererService {
 
         let connection = self
             .databases
-            .connection(tx.as_scoped(), org_id, view.database_id)
+            .connection(tx.as_scoped(), actor, org_id, view.database_id)
             .await?;
 
         tx.commit().await?;
@@ -299,19 +318,20 @@ impl RendererService {
     async fn resolve_view_and_app(
         &self,
         tx: &mut ScopedTx<'_>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
     ) -> Result<(View, App), RendererError> {
         let view = self
             .views
-            .get(Some(&mut tx.as_org()), org_id, app_id, view_id)
+            .get(Some(&mut tx.as_org()), actor, org_id, app_id, view_id)
             .await?
             .ok_or(RendererError::ViewNotFound)?;
 
         let app = self
             .apps
-            .get(Some(&mut tx.as_org()), org_id, app_id)
+            .get(Some(&mut tx.as_org()), actor, org_id, app_id)
             .await?
             .ok_or(RendererError::AppNotFound(app_id))?;
 
@@ -323,6 +343,7 @@ impl RendererService {
     async fn resolve_version(
         &self,
         tx: &mut ScopedTx<'_>,
+        actor: Actor,
         org_id: OrgId,
         components_id: ComponentsId,
         version: Option<Version>,
@@ -330,12 +351,18 @@ impl RendererService {
         match version {
             Some(version) => Ok(self
                 .components
-                .get_version(Some(&mut tx.as_org()), org_id, components_id, version)
+                .get_version(
+                    Some(&mut tx.as_org()),
+                    actor,
+                    org_id,
+                    components_id,
+                    version,
+                )
                 .await?),
 
             None => Ok(self
                 .components
-                .latest_version(Some(&mut tx.as_org()), org_id, components_id)
+                .latest_version(Some(&mut tx.as_org()), actor, org_id, components_id)
                 .await?),
         }
     }

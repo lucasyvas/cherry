@@ -10,8 +10,10 @@
 
 use axum::ServiceExt;
 use axum::extract::Request;
+use cherry_core::db::Actor;
 use cherry_core::{ServicesArgs, create_services};
 use cherry_render::AiConfig;
+use cherry_server::auth::AuthState;
 use cherry_server::error::Context;
 use cherry_server::result::Result;
 use cherry_server::router;
@@ -80,8 +82,18 @@ async fn run() -> Result<()> {
         pool,
     )?;
 
+    services
+        .v1
+        .auth
+        .seed_admin(Actor::System, &config.auth.admin_subject)
+        .await
+        .context("seeding the admin subject failed")?;
+
+    let auth = AuthState::new(&config.auth, services.v1.auth.clone()).await?;
+
     let state = AppState {
         services: services.v1,
+        auth,
     };
 
     let app = router(state);

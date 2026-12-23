@@ -13,6 +13,7 @@
 mod utils;
 
 use cherry_core::apps::Name as AppName;
+use cherry_core::db::Actor;
 use cherry_core::{AppId, AppsError, ComponentsId, Pagination};
 use utils::Harness;
 
@@ -43,6 +44,7 @@ async fn updates_an_app_name() {
         .apps
         .update(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             app.id,
             Some(AppName::try_from("renamed-app").unwrap()),
@@ -70,6 +72,7 @@ async fn rejects_creating_an_app_for_a_missing_catalogue() {
         .apps
         .create(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             AppId::new(),
             AppName::try_from("orphan-app").unwrap(),
@@ -99,6 +102,7 @@ async fn pages_apps_by_id() {
         .apps
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, None).unwrap(),
         )
@@ -115,6 +119,7 @@ async fn pages_apps_by_id() {
         .apps
         .list(
             Some(&mut tx.as_org()),
+            Actor::System,
             org,
             Pagination::new(1, Some(older)).unwrap(),
         )

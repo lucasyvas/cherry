@@ -12,7 +12,7 @@ use crate::OrgId;
 use crate::apps::{AppId, AppsService};
 use crate::components::ComponentsVersionId;
 use crate::databases::{DatabasesService, Name};
-use crate::db::{OrgTx, Tx};
+use crate::db::{Actor, OrgTx, Tx};
 use crate::pagination::{Page, Pagination};
 use crate::views::v1::error::ViewsError;
 use crate::views::v1::model::{View, ViewLayout};
@@ -47,23 +47,24 @@ impl ViewsService {
     pub async fn create(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         prompt: PromptText,
         database: Name,
     ) -> Result<View, ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let database = self
             .databases
-            .by_name(Some(&mut tx.as_org()), org_id, &database)
+            .by_name(Some(&mut tx.as_org()), actor, org_id, &database)
             .await?
             .ok_or_else(|| ViewsError::DatabaseNotFound(database.clone()))?;
 
         // A view inherits its app's catalogue; require the app to exist.
         let app = self
             .apps
-            .get(Some(&mut tx.as_org()), org_id, app_id)
+            .get(Some(&mut tx.as_org()), actor, org_id, app_id)
             .await?
             .ok_or(ViewsError::AppNotFound(app_id))?;
 
@@ -83,15 +84,16 @@ impl ViewsService {
     pub async fn list(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         pagination: Pagination<ViewId>,
     ) -> Result<Page<View>, ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         // A list under an app that does not exist is a 404, not an empty page.
         self.apps
-            .get(Some(&mut tx.as_org()), org_id, app_id)
+            .get(Some(&mut tx.as_org()), actor, org_id, app_id)
             .await?
             .ok_or(ViewsError::AppNotFound(app_id))?;
 
@@ -109,11 +111,12 @@ impl ViewsService {
     pub async fn get(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         id: ViewId,
     ) -> Result<Option<View>, ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let view = self
             .repository
@@ -129,10 +132,11 @@ impl ViewsService {
     pub async fn upsert_layout(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         layout: ViewLayout,
     ) -> Result<ViewLayout, ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let layout = self
             .repository
@@ -148,11 +152,12 @@ impl ViewsService {
     pub async fn find_layout(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         view_id: ViewId,
         components_version_id: ComponentsVersionId,
     ) -> Result<Option<ViewLayout>, ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let layout = self
             .repository
@@ -168,10 +173,11 @@ impl ViewsService {
     pub async fn latest_layout(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         view_id: ViewId,
     ) -> Result<Option<ViewLayout>, ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let layout = self
             .repository
@@ -187,16 +193,21 @@ impl ViewsService {
     /// missing view is `NotFound` and an unregistered database is
     /// `DatabaseNotFound`. Existing layouts are left in place; re-render to
     /// regenerate them for the new intent.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "request actor plus routing/resource identifiers mirror the scoped call"
+    )]
     pub async fn update(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
         prompt: Option<PromptText>,
         database: Option<Name>,
     ) -> Result<View, ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         let existing = {
             let raw_tx = tx.inner().await?;
@@ -210,7 +221,7 @@ impl ViewsService {
         let database_id = match database {
             Some(database) => {
                 self.databases
-                    .by_name(Some(&mut tx.as_org()), org_id, &database)
+                    .by_name(Some(&mut tx.as_org()), actor, org_id, &database)
                     .await?
                     .ok_or_else(|| ViewsError::DatabaseNotFound(database.clone()))?
                     .id
@@ -241,11 +252,12 @@ impl ViewsService {
     pub async fn delete(
         &self,
         tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
         org_id: OrgId,
         app_id: AppId,
         view_id: ViewId,
     ) -> Result<(), ViewsError> {
-        let mut tx = Tx::org(self.repository.pool(), org_id, tx).await?;
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
 
         self.repository
             .delete(tx.inner().await?, app_id, view_id)

@@ -15,9 +15,28 @@ The variables required to **launch** the server:
 | `CHERRY_PG_DATABASE`, `CHERRY_PG_USERNAME`, `CHERRY_PG_PASSWORD` | Application database and role. |
 | `CHERRY_ENCRYPTION_KEY` | Encrypts secrets at rest. Keep it stable. |
 | `CHERRY_AI_BASE_URL`, `CHERRY_AI_MODEL`, `CHERRY_AI_API_KEY` | The provider used to compile views. |
+| `CHERRY_AUTH_ISSUER` | Expected token `iss`. One Cherry instance trusts one issuer. |
+| `CHERRY_AUTH_JWKS_URL` | JWKS endpoint used to verify bearer-token signatures. |
+| `CHERRY_AUTH_AUDIENCE` | Expected token audience in `aud`. |
+| `CHERRY_AUTH_ADMIN_SUBJECT` | Required token `sub` seeded on startup with the persistent `admin` claim. Seeding is idempotent, and multiple principals may hold the admin claim. |
 
 To **migrate** the database, Cherry additionally reads the administrative credentials
 `CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
+
+Every `/v1` request must carry `Authorization: Bearer <access-token>`. Token claims other
+than the verified `sub` are not trusted for authorization; Cherry loads the principal, its
+global admin claim, and its organization grants from the database. The configured admin
+subject is seeded at startup. Seeding is idempotent and does not conflict with other
+principals that already hold the admin claim.
+
+`GET /v1/auth/me` returns the bearer token's resolved Cherry principal. Calling it
+provisions a new principal and explicitly attaches any live default policies for non-admin
+principals; it needs no organization header. Other routes share the auth middleware but do
+not attach default policies implicitly.
+
+Admins bypass organization scope checks. Non-admin principals need explicit grants on the
+organization in `X-Organization-Id`; missing scopes return `403` with
+`required_scopes`/`current_scopes` in the error context.
 
 :::caution
 Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the
