@@ -10,8 +10,7 @@ guide is about writing the catalog and shipping it.
 
 ## Write the document
 
-Use the [Cherry catalog](https://github.com/lucasyvas/cherry/blob/main/libs/cherry-ui/catalogue.json)
-as a complete reference. A minimal catalog looks like:
+Use Cherry's shipped catalog as a complete reference. A minimal catalog looks like:
 
 ```json
 {
@@ -65,19 +64,13 @@ Guidelines:
 - **Declare query parameters.** A component like `filter` names a SQL `{{param}}` with a
   plain `param` string; the model must not author `value` or `action` because Cherry supplies
   the `/ui/<param>` binding and the `cherry.reloadView` action during materialization.
-- **Give each catalog a stable `catalogId`.** Clients build their renderer catalog for the
-  `catalogId` carried on each materialized surface. Cherry's seed pins its shipped catalog to
-  `urn:cherry:catalog:<components-id>`.
+- **Give each catalog a stable `catalogId`.** Clients build their renderer catalog from the
+  `catalogId` carried on each materialized surface.
 
 ## Validate and register
 
-The shipped catalog is validated by the A2UI validator CLI:
-
-```sh
-cargo run -p cherry-a2ui --features cli -- catalog validate libs/cherry-ui/catalogue.json
-```
-
-Create a catalogue with its first version:
+Cherry validates a catalogue against the A2UI v1.0 schema and its protocol version when you
+register it. Create a catalogue with its first version:
 
 ```sh
 curl -sS -X POST http://127.0.0.1:3000/v1/components \

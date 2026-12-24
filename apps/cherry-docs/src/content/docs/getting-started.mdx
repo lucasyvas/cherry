@@ -19,7 +19,7 @@ Cherry is configured through the environment. To launch the server you need:
 - `CHERRY_HOST`, `CHERRY_PORT` — the HTTP bind address.
 - `CHERRY_AUTH_ISSUER`, `CHERRY_AUTH_JWKS_URL`, `CHERRY_AUTH_AUDIENCE` — bearer-token
   verification settings (one issuer per instance). `CHERRY_AUTH_ADMIN_SUBJECT` is
-  required and seeds the persistent admin claim on startup.
+  required and grants the persistent admin claim on startup.
 
 Migrating the database additionally needs the administrative credentials
 `CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
@@ -52,23 +52,8 @@ curl -sS -X POST http://127.0.0.1:3000/v1/organizations \
 The response includes the new organization id. Send it as `X-Organization-Id` on every
 tenant-scoped request.
 
-## Local authentication
-
-The local development stack includes Zitadel and Mailpit. From the repository root:
-
-```sh
-mise run auth:up      # Zitadel at http://localhost:8080, Mailpit at http://localhost:8025
-mise run docs-deps:up # full docs closure + docs OIDC registration
-```
-
-`mise run stack:init` and `mise run stack:up` start the full docs dependency closure.
-`auth:up` starts the auth vertical (Zitadel, Traefik, Mailpit) and bootstraps auth/mail;
-`docs-deps:up` adds the Cherry/docs datastores and registers the docs OIDC client.
-`mise run mail:up` still starts Mailpit independently for other services. The Zitadel
-hosted login/register page is at `http://localhost:8080`; the docs playground sends users there through
-OIDC Authorization Code + PKCE. Registration sends an activation email to Mailpit, and after
-activation the callback resolves the Cherry principal and assigns the docs-owned default
-`playground` policy.
+`CHERRY_TOKEN` is an access token from the identity provider configured for the server; see
+[Configuration](/operations/configuration/) and [Organizations & tenancy](/concepts/organizations/).
 
 ## Where to go next
 

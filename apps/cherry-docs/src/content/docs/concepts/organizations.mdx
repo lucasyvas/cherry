@@ -31,5 +31,4 @@ Cherry principal, and writes are attributed to that principal in the audit colum
 Organization management routes (`/v1/organizations`) require the database-backed `admin`
 claim. Other org-scoped routes require either the global admin claim or an explicit
 organization grant for the required scope (for example `views_read` or `apps_write`).
-Grants are stored per principal and organization and are additive; a `403` response includes
-the required and currently granted scopes in its error context.
+Grants are stored per principal and organization and are additive.

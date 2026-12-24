@@ -18,25 +18,20 @@ The variables required to **launch** the server:
 | `CHERRY_AUTH_ISSUER` | Expected token `iss`. One Cherry instance trusts one issuer. |
 | `CHERRY_AUTH_JWKS_URL` | JWKS endpoint used to verify bearer-token signatures. |
 | `CHERRY_AUTH_AUDIENCE` | Expected token audience in `aud`. |
-| `CHERRY_AUTH_ADMIN_SUBJECT` | Required token `sub` seeded on startup with the persistent `admin` claim. Seeding is idempotent, and multiple principals may hold the admin claim. |
+| `CHERRY_AUTH_ADMIN_SUBJECT` | Required token `sub` granted the persistent global `admin` claim on startup. |
 
 To **migrate** the database, Cherry additionally reads the administrative credentials
 `CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
 
-Every `/v1` request must carry `Authorization: Bearer <access-token>`. Token claims other
-than the verified `sub` are not trusted for authorization; Cherry loads the principal, its
-global admin claim, and its organization grants from the database. The configured admin
-subject is seeded at startup. Seeding is idempotent and does not conflict with other
-principals that already hold the admin claim.
+## Authentication
 
-`GET /v1/auth/me` returns the bearer token's resolved Cherry principal. Calling it
-provisions a new principal and explicitly attaches any live default policies for non-admin
-principals; it needs no organization header. Other routes share the auth middleware but do
-not attach default policies implicitly.
+Every `/v1` request carries `Authorization: Bearer <access-token>`. Cherry verifies the
+token against the configured issuer, JWKS, and audience, then resolves the verified `sub` to
+a Cherry principal. Authorization is database-backed: the principal's admin claim and
+organization grants determine access, and other token claims are ignored.
 
-Admins bypass organization scope checks. Non-admin principals need explicit grants on the
-organization in `X-Organization-Id`; missing scopes return `403` with `org_id`,
-`required_scopes`, and `current_scopes` in the error context.
+Admins bypass organization scope checks. Non-admin principals need explicit grants for the
+organization named in `X-Organization-Id`.
 
 :::caution
 Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the

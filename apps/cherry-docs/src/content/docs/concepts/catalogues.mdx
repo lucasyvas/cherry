@@ -41,9 +41,8 @@ metadata Cherry uses for generation:
 ```
 
 - **`protocolVersion`** is `"1.0"`. Unknown versions are rejected.
-- **`catalogId`** identifies the catalog. Seed catalogs are pinned to
-  `urn:cherry:catalog:<components-id>` so clients can build the matching renderer catalog
-  from the surface's `catalogId`.
+- **`catalogId`** identifies the catalog. Clients build the matching renderer catalog from
+  the `catalogId` on each materialized surface, so keep it stable.
 - **`components`** maps a component name to its A2UI JSON Schema: `properties`, `required`,
   `additionalProperties`, and optional `allowedParents`. Properties reuse the A2UI v1.0
   common types (`DynamicString`, `DynamicNumber`, `ChildList`, `Action`) so bindings and

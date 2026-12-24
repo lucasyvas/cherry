@@ -1,6 +1,6 @@
 ---
 title: Playground
-description: Try Cherry's A2UI compiler against the seeded demo data.
+description: Try Cherry's A2UI compiler against sample data.
 template: splash
 ---
 
@@ -8,19 +8,9 @@ import Playground from '../../components/Playground';
 
 <Playground client:only="react" />
 
-## Signing in and creating an account
+## Signing in
 
-The playground is protected by the same bearer-token auth as the API. Click **Log in /
-Create account** in the header or playground to open the Zitadel hosted login page. New
-users can register there; follow the verification/activation email to activate the account
-and Zitadel will redirect back to `/auth/callback`.
-
-The callback exchanges the authorization code with PKCE, then calls `GET /v1/auth/me` so
-Cherry can resolve the new principal and attach the seeded default `playground` policy
-(`views_read`, `views_write`). No manual grants are needed after activation. Tokens live in
-`sessionStorage`; logging out clears them and ends the Zitadel session.
-
-:::note
-Local signup and the default policy are a development convenience. A hosted deployment
-should tighten registration and policy assignment before opening it to the public.
-:::
+The playground uses the same bearer-token authentication as the API. Use **Log in /
+Create account** in the header or playground. New users can create an account, then follow
+the activation email and return to the playground. Signing out clears the session for this
+browser tab.
