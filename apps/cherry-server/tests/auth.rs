@@ -71,6 +71,8 @@ async fn non_admin_without_grants_is_forbidden_and_cannot_manage_orgs() {
 
     let body: serde_json::Value = ungranted.json();
 
+    assert_eq!(body["error"]["context"]["org_id"], json!(org));
+
     assert_eq!(
         body["error"]["context"]["required_scopes"],
         json!(["components_read"])
@@ -85,6 +87,13 @@ async fn non_admin_without_grants_is_forbidden_and_cannot_manage_orgs() {
         .await;
 
     assert_eq!(other_org.status, StatusCode::FORBIDDEN);
+
+    let other_org_body: serde_json::Value = other_org.json();
+
+    assert_eq!(
+        other_org_body["error"]["context"]["org_id"],
+        json!(other_org_id)
+    );
 
     let create_org = non_admin
         .organizations
@@ -122,6 +131,13 @@ async fn scoped_grants_are_org_and_scope_specific() {
 
     assert_eq!(other_org_read.status, StatusCode::FORBIDDEN);
 
+    let other_org_body: serde_json::Value = other_org_read.json();
+
+    assert_eq!(
+        other_org_body["error"]["context"]["org_id"],
+        json!(other_org)
+    );
+
     let write = principal
         .client
         .components
@@ -136,6 +152,8 @@ async fn scoped_grants_are_org_and_scope_specific() {
     assert_eq!(write.status, StatusCode::FORBIDDEN);
 
     let body: serde_json::Value = write.json();
+
+    assert_eq!(body["error"]["context"]["org_id"], json!(org));
 
     assert_eq!(
         body["error"]["context"]["required_scopes"],
@@ -452,8 +470,13 @@ async fn default_policies_apply_to_existing_principals_and_follow_policy_edits()
     let before_me = identity.client.get("/v1/apps").org(org).send().await;
 
     assert_eq!(before_me.status, StatusCode::FORBIDDEN);
+
+    let before_me_body: serde_json::Value = before_me.json();
+
+    assert_eq!(before_me_body["error"]["context"]["org_id"], json!(org));
+
     assert_eq!(
-        before_me.json::<serde_json::Value>()["error"]["context"]["current_scopes"],
+        before_me_body["error"]["context"]["current_scopes"],
         json!([])
     );
 

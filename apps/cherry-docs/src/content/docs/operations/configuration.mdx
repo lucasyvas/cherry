@@ -35,8 +35,8 @@ principals; it needs no organization header. Other routes share the auth middlew
 not attach default policies implicitly.
 
 Admins bypass organization scope checks. Non-admin principals need explicit grants on the
-organization in `X-Organization-Id`; missing scopes return `403` with
-`required_scopes`/`current_scopes` in the error context.
+organization in `X-Organization-Id`; missing scopes return `403` with `org_id`,
+`required_scopes`, and `current_scopes` in the error context.
 
 :::caution
 Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the

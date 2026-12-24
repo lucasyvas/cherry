@@ -109,7 +109,15 @@ impl ScopedContext {
             return Ok(());
         }
 
-        Err(ScopeDenied::new(required.iter().copied(), &self.scopes))
+        let empty = HashSet::new();
+
+        let current = if self.org_id == org_id {
+            &self.scopes
+        } else {
+            &empty
+        };
+
+        Err(ScopeDenied::new(org_id, required.iter().copied(), current))
     }
 }
 
@@ -214,12 +222,17 @@ where
 /// A `403` authorization denial for a missing scope or mismatched org.
 #[derive(Debug, Clone)]
 pub struct ScopeDenied {
+    org_id: OrgId,
     required: Vec<Scope>,
     current: Vec<Scope>,
 }
 
 impl ScopeDenied {
-    fn new(required: impl IntoIterator<Item = Scope>, current: &HashSet<Scope>) -> Self {
+    fn new(
+        org_id: OrgId,
+        required: impl IntoIterator<Item = Scope>,
+        current: &HashSet<Scope>,
+    ) -> Self {
         let mut required: Vec<Scope> = required.into_iter().collect();
 
         required.sort();
@@ -229,7 +242,11 @@ impl ScopeDenied {
 
         current.sort();
 
-        Self { required, current }
+        Self {
+            org_id,
+            required,
+            current,
+        }
     }
 }
 
@@ -238,8 +255,9 @@ impl IntoResponse for ScopeDenied {
         error_response(
             StatusCode::FORBIDDEN,
             ResponseError {
-                message: "required scopes are missing".to_string(),
+                message: "required scopes are missing for the organization".to_string(),
                 context: Some(json!({
+                    "org_id": self.org_id,
                     "required_scopes": self.required,
                     "current_scopes": self.current,
                 })),
@@ -530,7 +548,10 @@ mod tests {
                 .is_err()
         );
 
-        assert!(context.authorize(other_org, [Scope::AppsRead]).is_err());
+        let denied = context.authorize(other_org, [Scope::AppsRead]).unwrap_err();
+
+        assert_eq!(denied.org_id, other_org);
+        assert!(denied.current.is_empty());
     }
 
     #[test]
@@ -566,15 +587,41 @@ mod tests {
         assert!(scoped.authorize(org_id, [Scope::ViewsRead]).is_err());
     }
 
-    #[test]
-    fn scope_denied_response_lists_required_and_current_scopes() {
+    #[tokio::test]
+    async fn scope_denied_response_lists_org_required_and_current_scopes() {
+        let org_id = OrgId::new();
+
         let response = ScopeDenied::new(
+            org_id,
             [Scope::ViewsRead, Scope::AppsRead, Scope::AppsRead],
             &HashSet::from([Scope::AppsRead]),
         )
         .into_response();
 
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(
+            body["error"]["message"],
+            "required scopes are missing for the organization"
+        );
+
+        assert_eq!(body["error"]["context"]["org_id"], json!(org_id));
+
+        assert_eq!(
+            body["error"]["context"]["required_scopes"],
+            json!(["apps_read", "views_read"])
+        );
+
+        assert_eq!(
+            body["error"]["context"]["current_scopes"],
+            json!(["apps_read"])
+        );
     }
 
     #[tokio::test]
