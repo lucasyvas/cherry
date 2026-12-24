@@ -17,8 +17,7 @@ use cherry_render::Dialect;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::auth::AuthContext;
-
+use crate::api::v1::auth::AuthContext;
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]

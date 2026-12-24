@@ -17,9 +17,9 @@ use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::{AuthState, VerifyError};
 use crate::api::v1::extractors::OrgId as OrgIdExtractor;
 use crate::api::v1::responses::{ResponseError, error_response};
-use crate::auth::{AuthState, VerifyError};
 
 /// An authenticated admin context: a principal holding the global `admin`
 /// claim. Admins bypass org-scoped grant checks and need no per-tenant grants.

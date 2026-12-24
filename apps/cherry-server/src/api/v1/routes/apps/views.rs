@@ -29,8 +29,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tracing::Instrument;
 
-use crate::auth::AuthContext;
-
+use crate::api::v1::auth::AuthContext;
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]

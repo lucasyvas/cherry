@@ -11,7 +11,7 @@ use cherry_core::{Cursor, Page};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::auth::ScopeDenied;
+use crate::api::v1::auth::ScopeDenied;
 use crate::error::Error;
 
 /// An error's optional machine-readable context.
@@ -188,7 +188,9 @@ where
 /// The error body: a message plus optional machine-readable context.
 #[derive(Serialize)]
 pub struct ResponseError {
+    /// The static error message.
     pub message: String,
+    /// Optional machine-readable context.
     pub context: Option<ErrorContext>,
 }
 
@@ -201,7 +203,9 @@ pub fn error_response(status: StatusCode, error: ResponseError) -> response::Res
 /// logged and rendered as a generic 500 envelope. Expected failures never
 /// reach here — each route maps them to its own status and envelope.
 pub enum HandlerError {
+    /// An unexpected internal error, rendered as a generic 500.
     Unexpected(Error),
+    /// A scope authorization denial, rendered as 403.
     Denied(ScopeDenied),
 }
 

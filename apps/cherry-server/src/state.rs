@@ -7,7 +7,7 @@
 use cherry_core::V1Services;
 use std::sync::Arc;
 
-use crate::auth::AuthState;
+use crate::api::v1::auth::AuthState;
 
 /// Shared application state, cloned into every handler.
 #[derive(Clone)]

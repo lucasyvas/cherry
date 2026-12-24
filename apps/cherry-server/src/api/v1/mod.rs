@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+//! The `/v1` HTTP API: bearer authentication, response envelopes, and domain
+//! routes.
+
+pub mod auth;
 pub(crate) mod extractors;
 mod routes;
 
@@ -10,7 +14,7 @@ use axum::Router;
 use cherry_core::V1Services;
 use std::sync::Arc;
 
-use crate::auth::AuthState;
+use crate::api::v1::auth::AuthState;
 
 /// The v1 OpenAPI document; operation paths are relative to the `/v1` mount.
 #[cfg(feature = "openapi")]
@@ -127,6 +131,7 @@ use crate::auth::AuthState;
 )]
 pub struct ApiDocV1;
 
+/// Build the `/v1` router with bearer authentication applied to every route.
 pub fn router(auth: Arc<AuthState>) -> Router<V1Services> {
     Router::new().nest(
         "/v1",
@@ -139,7 +144,7 @@ pub fn router(auth: Arc<AuthState>) -> Router<V1Services> {
             .merge(routes::organizations())
             .layer(axum::middleware::from_fn_with_state(
                 auth,
-                crate::auth::require_auth,
+                crate::api::v1::auth::require_auth,
             )),
     )
 }

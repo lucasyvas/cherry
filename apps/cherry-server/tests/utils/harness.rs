@@ -15,7 +15,7 @@ use cherry_core::{
 };
 
 use cherry_render::AiConfig;
-use cherry_server::auth::AuthState;
+use cherry_server::api::v1::auth::AuthState;
 use cherry_server::state::AppState;
 use secrecy::ExposeSecret;
 use serde_json::json;

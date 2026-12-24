@@ -10,7 +10,7 @@ use cherry_core::auth::Subject;
 use serde::Deserialize;
 use url::Url;
 
-use crate::auth::verifier::VerifierSettings;
+use crate::api::v1::auth::verifier::VerifierSettings;
 use crate::error::{Context, Error};
 use crate::result::Result;
 

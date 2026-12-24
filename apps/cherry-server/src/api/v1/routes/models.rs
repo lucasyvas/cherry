@@ -16,8 +16,7 @@ use cherry_core::{SecretValue, V1Services};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use crate::auth::AuthContext;
-
+use crate::api::v1::auth::AuthContext;
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]

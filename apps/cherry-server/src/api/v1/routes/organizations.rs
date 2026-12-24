@@ -16,8 +16,8 @@ use cherry_core::organizations::{Name, Organization, OrganizationsError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::v1::auth::AdminContext;
 use crate::api::v1::extractors::{ValidJson, ValidPath, ValidQuery};
-use crate::auth::AdminContext;
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::extractors::PaginationParams;

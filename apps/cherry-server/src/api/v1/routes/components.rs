@@ -21,8 +21,8 @@ use cherry_core::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::v1::auth::AuthContext;
 use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
-use crate::auth::AuthContext;
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};

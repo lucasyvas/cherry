@@ -12,10 +12,10 @@ use cherry_core::auth::PrincipalId;
 use cherry_core::db::Actor;
 use serde::Serialize;
 
+use crate::api::v1::auth::PrincipalContext;
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::DataResponse;
 use crate::api::v1::responses::{HandlerResult, Response};
-use crate::auth::PrincipalContext;
 
 /// The currently authenticated Cherry principal.
 #[derive(Debug, Serialize)]

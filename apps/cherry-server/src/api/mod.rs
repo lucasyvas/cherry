@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+//! Versioned HTTP API composition.
+//!
+//! Each API version owns its router, response envelopes, extractors, and
+//! authentication; `/api/docs` stays unversioned and public.
+
 #[cfg(feature = "openapi")]
 mod docs;
 
@@ -10,7 +15,7 @@ use axum::Router;
 use cherry_core::V1Services;
 use std::sync::Arc;
 
-use crate::auth::AuthState;
+use crate::api::v1::auth::AuthState;
 
 /// Build the API router. The v1 router owns its bearer-auth layer; `/api/docs`
 /// stays public.

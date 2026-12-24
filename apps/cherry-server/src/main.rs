@@ -13,7 +13,7 @@ use axum::extract::Request;
 use cherry_core::db::Actor;
 use cherry_core::{ServicesArgs, create_services};
 use cherry_render::AiConfig;
-use cherry_server::auth::AuthState;
+use cherry_server::api::v1::auth::AuthState;
 use cherry_server::error::Context;
 use cherry_server::result::Result;
 use cherry_server::router;

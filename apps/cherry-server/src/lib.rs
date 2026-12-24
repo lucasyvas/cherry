@@ -7,12 +7,11 @@
 //! server settings) so the `cherry-server` binary and its integration tests
 //! share one build; the binary is a thin CLI and composition root over it.
 
-mod api;
+pub mod api;
 mod app;
 mod extractors;
 mod middleware;
 
-pub mod auth;
 pub mod error;
 pub mod result;
 pub mod settings;
