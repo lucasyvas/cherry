@@ -241,5 +241,13 @@ mod tests {
     #[test]
     fn version_displays_its_number() {
         assert_eq!(Version::new(7).unwrap().to_string(), "7");
+        assert!(Version::new(0).is_err());
+    }
+
+    #[test]
+    fn version_conversions_reject_values_outside_the_positive_u32_range() {
+        assert_eq!(Version::try_from(-1_i64), Err(InvalidVersion(-1)));
+        assert!(serde_json::from_str::<Version>("-1").is_err());
+        assert!(serde_json::from_str::<Version>("0").is_err());
     }
 }

@@ -278,6 +278,66 @@ mod tests {
     }
 
     #[test]
+    fn every_domain_newtype_parses_from_str() {
+        assert_eq!("app".parse::<crate::apps::Name>().unwrap().as_str(), "app");
+
+        assert_eq!(
+            "db".parse::<crate::databases::Name>().unwrap().as_str(),
+            "db"
+        );
+
+        assert_eq!(
+            "public"
+                .parse::<crate::databases::Schema>()
+                .unwrap()
+                .as_str(),
+            "public"
+        );
+
+        assert_eq!(
+            "org"
+                .parse::<crate::organizations::Name>()
+                .unwrap()
+                .as_str(),
+            "org"
+        );
+
+        assert_eq!(
+            "secret".parse::<crate::secrets::Name>().unwrap().as_str(),
+            "secret"
+        );
+
+        assert_eq!(
+            "subject".parse::<crate::auth::Subject>().unwrap().as_str(),
+            "subject"
+        );
+
+        assert_eq!(
+            "prompt"
+                .parse::<crate::views::PromptText>()
+                .unwrap()
+                .as_str(),
+            "prompt"
+        );
+
+        assert_eq!(
+            "model"
+                .parse::<crate::models::ModelName>()
+                .unwrap()
+                .as_str(),
+            "model"
+        );
+
+        assert_eq!(
+            "components"
+                .parse::<crate::components::Name>()
+                .unwrap()
+                .as_str(),
+            "components"
+        );
+    }
+
+    #[test]
     fn a_newtype_is_a_postgres_text() {
         use sqlx::{Postgres, Type};
 

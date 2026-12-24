@@ -37,3 +37,16 @@ pub use surface::{RenderedSurface, SurfaceLayout, output_schema};
 pub fn catalog_id_for(components_id: &str) -> String {
     format!("urn:cherry:catalog:{components_id}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::catalog_id_for;
+
+    #[test]
+    fn a_catalog_id_uses_the_stable_urn_prefix() {
+        assert_eq!(
+            catalog_id_for("components-1"),
+            "urn:cherry:catalog:components-1"
+        );
+    }
+}

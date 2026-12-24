@@ -285,6 +285,10 @@ mod tests {
         const KIND: &'static str = "other.by_id";
     }
 
+    fn cursor_of(_item: &u8) -> Result<Cursor, CursorError> {
+        Cursor::encode(&IdKeyset { id: 2 })
+    }
+
     #[test]
     fn default_is_the_first_page() {
         let page = Pagination::<IdKeyset>::default();
@@ -295,7 +299,7 @@ mod tests {
 
     #[test]
     fn consuming_a_page_yields_its_rows() {
-        let page = Page::from_overfetch(vec![1, 2], 5, |_| unreachable!()).unwrap();
+        let page = Page::from_overfetch(vec![1, 2], 5, cursor_of).unwrap();
 
         assert_eq!(page.items(), &[1, 2]);
         assert_eq!(page.into_items(), vec![1, 2]);
@@ -322,6 +326,7 @@ mod tests {
 
         assert!(serde_json::from_str::<Pagination<IdKeyset>>(r#"{"limit":0}"#).is_err());
         assert!(serde_json::from_str::<Pagination<IdKeyset>>(r#"{"limit":101}"#).is_err());
+        assert!(serde_json::from_str::<Pagination<IdKeyset>>(r#"{"limit":"ten"}"#).is_err());
     }
 
     #[test]
@@ -354,12 +359,20 @@ mod tests {
     fn overfetch_reports_the_last_retained_cursor() {
         let cursor = Cursor::encode(&IdKeyset { id: 2 }).unwrap();
 
-        let page = Page::from_overfetch(vec![1, 2, 3], 2, |_| Ok(cursor.clone())).unwrap();
+        let page = Page::from_overfetch(vec![1, 2, 3], 2, cursor_of).unwrap();
         assert_eq!(page.items(), [1, 2]);
         assert_eq!(page.next_cursor(), Some(cursor.clone()));
 
-        let last = Page::from_overfetch(vec![1, 2], 2, |_| Ok(cursor)).unwrap();
+        let last = Page::from_overfetch(vec![1, 2], 2, cursor_of).unwrap();
         assert_eq!(last.items(), [1, 2]);
         assert!(last.next_cursor().is_none());
+    }
+
+    #[test]
+    fn overfetch_propagates_cursor_errors() {
+        let error =
+            Page::from_overfetch(vec![1, 2, 3], 2, |_| Err(CursorError::Malformed)).unwrap_err();
+
+        assert!(matches!(error, CursorError::Malformed));
     }
 }

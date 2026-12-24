@@ -379,6 +379,17 @@ mod tests {
     #[test]
     fn unterminated_token_is_rejected() {
         assert!(bind_template("SELECT {{oops", Dialect::Postgres).is_err());
+        assert!(unused_param("SELECT {{oops", Dialect::Postgres, &Params::new()).is_err());
+
+        assert!(
+            prepare(
+                "SELECT {{oops",
+                Dialect::Postgres,
+                &BTreeMap::new(),
+                &Params::new()
+            )
+            .is_err()
+        );
     }
 
     #[test]

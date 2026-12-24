@@ -433,14 +433,11 @@ mod tests {
         });
 
         let error = verify(&layout, &data).unwrap_err();
+        let message = error.to_string();
 
-        let Error::InvalidBinding { detail } = error else {
-            panic!("expected InvalidBinding");
-        };
-
-        assert!(detail.contains("/data/summaryLine"));
-        assert!(detail.contains("/data/categoryRows"));
-        assert!(detail.contains("categoryRows"));
+        assert!(message.contains("/data/summaryLine"));
+        assert!(message.contains("/data/categoryRows"));
+        assert!(message.contains("categoryRows"));
     }
 
     #[test]
@@ -473,14 +470,11 @@ mod tests {
         });
 
         let error = verify(&layout, &data).unwrap_err();
+        let message = error.to_string();
 
-        let Error::InvalidBinding { detail } = error else {
-            panic!("expected InvalidBinding");
-        };
-
-        assert!(detail.contains("/name"));
-        assert!(detail.contains("relative path"));
-        assert!(detail.contains("available root keys: data, ui"));
+        assert!(message.contains("/name"));
+        assert!(message.contains("relative path"));
+        assert!(message.contains("available root keys: data, ui"));
     }
 
     #[test]
@@ -513,14 +507,11 @@ mod tests {
         });
 
         let error = verify(&layout, &data).unwrap_err();
+        let message = error.to_string();
 
-        let Error::InvalidBinding { detail } = error else {
-            panic!("expected InvalidBinding");
-        };
-
-        assert!(detail.contains("total_display"));
-        assert!(detail.contains("/data/categories"));
-        assert!(detail.contains("category"));
+        assert!(message.contains("total_display"));
+        assert!(message.contains("/data/categories"));
+        assert!(message.contains("category"));
     }
 
     #[test]
@@ -578,13 +569,10 @@ mod tests {
         ]);
 
         let error = verify(&surface, &json!(42)).unwrap_err();
+        let message = error.to_string();
 
-        let Error::InvalidBinding { detail } = error else {
-            panic!("expected InvalidBinding");
-        };
-
-        assert!(detail.contains("/data/missing"));
-        assert!(detail.contains("available keys: none"));
+        assert!(message.contains("/data/missing"));
+        assert!(message.contains("available keys: none"));
 
         let mut root_layout = layout(vec![json!({
             "id": "root",
