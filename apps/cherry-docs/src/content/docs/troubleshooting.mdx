@@ -6,8 +6,9 @@ description: The problems you are most likely to hit, and how to fix them.
 ## Sign-in says it is not configured
 
 The docs build needs `PUBLIC_CHERRY_AUTH_CLIENT_ID` (and the other `PUBLIC_CHERRY_AUTH_*`
-values). Run `mise run auth:up`; it registers the local Zitadel OIDC client and writes those
-values to `apps/cherry-docs/.env`. Restart the docs dev server after it changes.
+values). Run `mise run docs-deps:up`; it bootstraps auth if needed, registers the local
+Zitadel OIDC client, and writes those values to `apps/cherry-docs/.env`. Restart the docs
+dev server after it changes.
 
 ## No activation email arrives
 
@@ -17,9 +18,9 @@ active by rerunning `mise run auth:up` and then re-check the provider in the Zit
 
 ## Sign-in returns a 401 or audience error
 
-The browser token's `aud` must match `CHERRY_AUTH_AUDIENCE`. Run `mise run auth:up` so the
-docs client is registered in the current Zitadel project and `.env` is refreshed. Also check
-that `PUBLIC_CHERRY_API_BASE` points at the running server.
+The browser token's `aud` must match `CHERRY_AUTH_AUDIENCE`. Run `mise run docs-deps:up` so
+the docs client is registered in the current Zitadel project and `apps/cherry-docs/.env` is
+refreshed. Also check that `PUBLIC_CHERRY_API_BASE` points at the running server.
 
 ## The playground says it cannot reach the API
 

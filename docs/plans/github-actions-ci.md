@@ -34,7 +34,7 @@ one job, push it to GHCR, then run `test:all --lcov` inside it in a second job.
 - `container:` pinned to the content tag, running as the image's `dev` user.
 - `container:` cannot read `devcontainer.json`, so the job re-applies only what it drops:
   - the tool-home env (`CARGO_HOME`, `RUSTUP_HOME`, `MISE_DATA_DIR`, `XDG_DATA_HOME`) so the
-    cache paths stay stable, plus `CI=true` (which makes `db:up` a no-op);
+    cache paths stay stable, plus `CI=true` (which makes the datastore `*:up` tasks no-ops);
   - **derives `containerEnv` from `.devcontainer/devcontainer.json` at run time** (`jq` →
     `$GITHUB_ENV`), the same way it overrides `.env` locally (the database hosts among them);
   - **materializes `.env` from `.env.example`** (`.env` is gitignored).
@@ -160,7 +160,7 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
       # The runner mounts its own Node for JavaScript actions, so actions/cache needs no
       # node in the image; pin the tool homes so the cache paths below stay stable. CI is
-      # set explicitly because db:up keys off it to skip compose.
+      # set explicitly because the datastore `*:up` tasks key off it to skip compose.
       env:
         CI: "true"
         CARGO_HOME: /home/dev/.cargo
@@ -250,5 +250,5 @@ jobs:
 
 - `.devcontainer/Dockerfile`, `.devcontainer/devcontainer.json` — the image and its runtime
   config.
-- `.mise.toml` — `deps:install`, `test:all`, and the `db:up` CI guard.
+- `.mise.toml` — `deps:install`, `test:all`, and the datastore `*:up` CI guards.
 - `mise.lock` — part of the image tag hash.

@@ -62,7 +62,7 @@ depends = ["check:docker"]
 run = "docker network create cherry >/dev/null 2>&1 || true"
 
 [tasks."docker:network:reset"]
-description = "Remove the shared cherry docker network (recreated by db:up / stack:init)"
+description = "Remove the shared cherry docker network (recreated by vertical up tasks / stack:init)"
 depends = ["check:docker"]
 run = "docker network rm cherry >/dev/null 2>&1 || true"
 
@@ -148,7 +148,7 @@ usage = '''
 arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"
 flag "--lcov" help="Emit an lcov report instead of html (for CI)"
 '''
-depends = ["db:up"]
+depends = ["cherry-db:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -168,7 +168,7 @@ usage = '''
 arg "[flags]" var=#true help="Extra flags for moon run, e.g. --affected"
 flag "--lcov" help="Emit an lcov report instead of html (for CI)"
 '''
-depends = ["db:up", "auth:up"]
+depends = ["cherry-db:up", "auth:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -191,7 +191,7 @@ description = "Run every test suite with enforced coverage"
 usage = '''
 flag "--lcov" help="Emit an lcov report instead of html (for CI)"
 '''
-depends = ["db:up", "auth:up"]
+depends = ["cherry-db:up", "docs-db:up", "auth:up"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -332,7 +332,7 @@ fi
 
 [tasks."cherry-server:dev"]
 description = "Run the API server"
-depends = ["db:up"]
+depends = ["cherry-deps:up", "auth:up"]
 run = "mise run dev:exec 'moon run cherry-server:dev'"
 
 [tasks."cherry-server:build"]
@@ -345,34 +345,34 @@ run = "mise run dev:exec 'moon run cherry-server:bloat'"
 
 [tasks."cherry-docs:dev"]
 description = "Run the docs site"
-depends = ["db:up"]
+depends = ["docs-deps:up"]
 run = "mise run dev:exec 'moon run cherry-docs:dev'"
 
 [tasks."auth:up"]
-description = "Start local Mailpit and Zitadel, bootstrap the service account, and register the docs OIDC client"
-depends = ["check:docker", "mail:up"]
+description = "Start the auth vertical (Zitadel, Traefik, Mailpit), bootstrap the service account, and configure mail delivery"
+depends = ["check:docker"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
 mise run docker:network
 docker compose --profile auth up -d --wait
-exec mise run dev:exec 'cargo run --quiet -p cherry-core --features cli -- auth bootstrap && cargo run --quiet -p cherry-core --features cli -- mail bootstrap && moon run cherry-docs:register-oidc-app'
+exec mise run dev:exec 'cargo run --quiet -p cherry-core --features cli -- auth bootstrap && cargo run --quiet -p cherry-core --features cli -- mail bootstrap'
 '''
 
 [tasks."auth:down"]
-description = "Stop local Zitadel and its datastore"
+description = "Stop the Zitadel-owned auth services (leaves Mailpit running)"
 depends = ["check:docker"]
-run = "docker compose --profile auth stop"
+run = "docker compose --profile auth stop zitadel-pg traefik zitadel zitadel-login"
 
 [tasks."auth:reset"]
-description = "Destroy local Zitadel and its data"
+description = "Destroy the Zitadel-owned auth services and their data (leaves Mailpit)"
 depends = ["check:docker"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-docker compose --profile auth rm -sf
+docker compose --profile auth rm -sf zitadel-pg traefik zitadel zitadel-login
 docker volume rm -f cherry_zitadel-pg-data cherry_zitadel-bootstrap
 rm -rf .auth
 '''
@@ -392,8 +392,8 @@ description = "Remove the local mail catcher container"
 depends = ["check:docker"]
 run = "docker compose --profile mail rm -sf mailpit"
 
-[tasks."db:up"]
-description = "Ensure the datastores are running (compose locally, provided by the runner in CI)"
+[tasks."cherry-db:up"]
+description = "Ensure Cherry's Postgres is running (compose locally, provided by the runner in CI)"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -401,32 +401,112 @@ set -euo pipefail
 # In CI the runner provides the datastores (GitHub services) and there is no Docker
 # daemon, so provisioning them through compose would only fail.
 if [ -n "${CI:-}" ]; then
-  echo "db:up: CI detected; datastores are provided by the runner" >&2
+  echo "cherry-db:up: CI detected; datastores are provided by the runner" >&2
   exit 0
 fi
 
 mise run docker:network
-docker compose --profile db up -d --wait
+docker compose --profile cherry-db up -d --wait cherry-pg
 '''
+
+[tasks."cherry-db:down"]
+description = "Stop Cherry's Postgres"
+depends = ["check:docker"]
+run = "docker compose --profile cherry-db stop cherry-pg"
+
+[tasks."cherry-db:reset"]
+description = "Destroy Cherry's Postgres container and volume (run cherry-db:up or stack:init to recreate)"
+depends = ["check:docker"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+docker compose --profile cherry-db rm -sf cherry-pg
+docker volume rm -f cherry_cherry-pg-data
+'''
+
+[tasks."cherry-deps:up"]
+description = "Start Cherry's compose dependency closure (currently just Cherry's Postgres)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -n "${CI:-}" ]; then
+  echo "cherry-deps:up: CI detected; datastores are provided by the runner" >&2
+  exit 0
+fi
+
+mise run docker:network
+docker compose --profile cherry-deps up -d --wait
+'''
+
+[tasks."cherry-deps:down"]
+description = "Stop Cherry's owned compose dependencies (leaves shared auth and mail running)"
+run = "mise run cherry-db:down"
+
+[tasks."cherry-deps:reset"]
+description = "Destroy Cherry's owned compose dependencies and data (leaves shared auth and mail)"
+run = "mise run cherry-db:reset"
+
+[tasks."docs-db:up"]
+description = "Ensure the docs Postgres is running (compose locally, provided by the runner in CI)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -n "${CI:-}" ]; then
+  echo "docs-db:up: CI detected; datastores are provided by the runner" >&2
+  exit 0
+fi
+
+mise run docker:network
+docker compose --profile docs-db up -d --wait cherry-docs-pg
+'''
+
+[tasks."docs-db:down"]
+description = "Stop the docs Postgres"
+depends = ["check:docker"]
+run = "docker compose --profile docs-db stop cherry-docs-pg"
+
+[tasks."docs-db:reset"]
+description = "Destroy the docs Postgres container and volume (run docs-db:up or stack:init to recreate)"
+depends = ["check:docker"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+docker compose --profile docs-db rm -sf cherry-docs-pg
+docker volume rm -f cherry_cherry-docs-pg-data
+'''
+
+[tasks."docs-deps:up"]
+description = "Start the full docs dependency closure and register the docs OIDC client"
+depends = ["check:docker", "auth:up"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+mise run docker:network
+docker compose --profile docs-deps up -d --wait
+exec mise run dev:exec 'moon run cherry-docs:register-oidc-app'
+'''
+
+[tasks."docs-deps:down"]
+description = "Stop the docs-owned compose dependency (leaves shared Cherry, auth, and mail services running)"
+run = "mise run docs-db:down"
+
+[tasks."docs-deps:reset"]
+description = "Destroy the docs-owned compose dependency and data (leaves shared Cherry, auth, and mail services)"
+run = "mise run docs-db:reset"
 
 [tasks."db:seed"]
 description = "Migrate and seed every datastore (tenant zero + docs demo)"
-depends = ["db:up"]
+depends = ["cherry-db:up", "docs-db:up"]
 run = "mise run dev:exec 'moon run cherry-core:seed cherry-docs:register-datasource cherry-docs:register-policy cherry-docs:load-data'"
-
-[tasks."db:down"]
-description = "Stop the compose datastores"
-depends = ["check:docker"]
-run = "docker compose --profile db stop"
-
-[tasks."db:reset"]
-description = "Destroy the compose datastores and their volumes (run db:up or stack:init to recreate)"
-depends = ["check:docker"]
-run = "docker compose --profile db down --volumes --remove-orphans"
 
 [tasks."dev:up"]
 description = "Build and start the devcontainer and datastores (host only)"
-depends = ["check:host", "db:up"]
+depends = ["check:host", "cherry-db:up", "docs-db:up"]
 run = "devcontainer up --workspace-folder ."
 
 [tasks."dev:down"]
@@ -441,7 +521,7 @@ run = "docker rm -f cherry_devcontainer >/dev/null 2>&1 || true"
 
 [tasks."dev:shell"]
 description = "Open an interactive shell in the dev workspace (host only)"
-depends = ["check:host", "db:up"]
+depends = ["check:host", "cherry-db:up", "docs-db:up"]
 interactive = true
 run = "devcontainer up --workspace-folder . >/dev/null && exec devcontainer exec --workspace-folder . -- bash -l"
 
@@ -456,27 +536,24 @@ run = '''
 set -euo pipefail
 
 mise run deps:install
-mise run mail:up
-mise run auth:up
+mise run docs-deps:up
 mise run db:seed
 exec mise run stack:apps
 '''
 
 [tasks."stack:up"]
-description = "Bring the whole stack up: devcontainer, datastores, every app"
+description = "Bring the whole stack up: devcontainer, datastores, auth, every app"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
 mise run deps:install
-mise run mail:up
-mise run auth:up
-mise run db:up
+mise run docs-deps:up
 exec mise run stack:apps
 '''
 
 [tasks."stack:down"]
-description = "Tear the whole stack down: stop the devcontainer and datastores"
+description = "Tear the whole stack down: stop the devcontainer and every vertical's containers"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -484,19 +561,21 @@ set -euo pipefail
 mise run dev:down
 mise run auth:down
 mise run mail:down
-mise run db:down
+mise run cherry-deps:down
+mise run docs-deps:down
 '''
 
 [tasks."stack:reset"]
-description = "Destroy the whole stack: devcontainer, datastore volumes, and the shared network; run stack:init after"
+description = "Destroy the whole stack: devcontainer, all vertical data, and the shared network; run stack:init after"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
 mise run auth:reset
 mise run mail:reset
+mise run cherry-deps:reset
+mise run docs-deps:reset
 mise run dev:reset
-mise run db:reset
 mise run docker:network:reset
 '''
 

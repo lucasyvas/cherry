@@ -80,7 +80,7 @@ tasks:
     deps:
       - cherry-core:migrate
     script: >-
-      docker compose --profile db exec -T cherry-pg
+      docker compose --profile cherry-db exec -T cherry-pg
       psql -U postgres -d cherry
       -v url="$CHERRY_DOCS_DATABASE_URL"
       -v key="$CHERRY_ENCRYPTION_KEY"
@@ -99,7 +99,7 @@ tasks:
     deps:
       - cherry-core:migrate
     script: >-
-      docker compose --profile db exec -T cherry-pg
+      docker compose --profile cherry-db exec -T cherry-pg
       psql -U postgres -d cherry
       < apps/cherry-docs/fixtures/policy.sql
     options:
@@ -108,7 +108,7 @@ tasks:
 
   load-data:
     script: >-
-      docker compose --profile db exec -T cherry-docs-pg
+      docker compose --profile docs-db exec -T cherry-docs-pg
       psql -U postgres -d cherry_docs
       < apps/cherry-docs/fixtures/data.sql
     options:

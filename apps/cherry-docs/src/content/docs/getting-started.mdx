@@ -57,11 +57,14 @@ tenant-scoped request.
 The local development stack includes Zitadel and Mailpit. From the repository root:
 
 ```sh
-mise run auth:up   # Zitadel at http://localhost:8080, Mailpit at http://localhost:8025, docs OIDC registration
+mise run auth:up      # Zitadel at http://localhost:8080, Mailpit at http://localhost:8025
+mise run docs-deps:up # full docs closure + docs OIDC registration
 ```
 
-`mise run stack:init` and `mise run stack:up` start both. `auth:up` ensures Mailpit is
-running; `mise run mail:up` still starts it independently for other services. The Zitadel
+`mise run stack:init` and `mise run stack:up` start the full docs dependency closure.
+`auth:up` starts the auth vertical (Zitadel, Traefik, Mailpit) and bootstraps auth/mail;
+`docs-deps:up` adds the Cherry/docs datastores and registers the docs OIDC client.
+`mise run mail:up` still starts Mailpit independently for other services. The Zitadel
 hosted login/register page is at `http://localhost:8080`; the docs playground sends users there through
 OIDC Authorization Code + PKCE. Registration sends an activation email to Mailpit, and after
 activation the callback resolves the Cherry principal and assigns the docs-owned default

@@ -54,13 +54,16 @@ mise run stack:reset  # destructive: wipe the devcontainer, DB volumes, and netw
 The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the docs site serves
 `127.0.0.1:5173`. The stack also starts local auth and mail capture: Zitadel's hosted
 login/register is at `127.0.0.1:8080`, and Mailpit's inbox is at `127.0.0.1:8025`.
-`auth:up` ensures Mailpit is running, registers the docs OIDC client, and refreshes
-`apps/cherry-docs/.env`; sign up from the docs playground, follow the activation email in
-Mailpit, and the callback attaches the seeded default policy automatically.
+`docs-deps:up` starts the full docs dependency closure, bootstraps auth/mail, registers the
+docs OIDC client, and refreshes `apps/cherry-docs/.env`; sign up from the docs playground,
+follow the activation email in Mailpit, and the callback attaches the seeded default policy
+automatically.
 
-Compose services are grouped into independent profiles: `db` (`cherry-pg`,
-`cherry-docs-pg`), `auth` (`zitadel-pg`, `zitadel`, `zitadel-login`, `traefik`), and `mail` (`mailpit`). The `db:*`,
-`auth:*`, and `mail:*` mise tasks start each part separately; `stack:*` composes them.
+Compose profiles mirror vertical dependency closures: `cherry-db` (`cherry-pg`),
+`cherry-deps` (`cherry-pg` today), `docs-db` (`cherry-docs-pg`), `docs-deps` (the full docs
+closure), `auth` (`zitadel-pg`, `zitadel`, `zitadel-login`, `traefik`, plus `mailpit`), and
+`mail` (`mailpit`). `*:up` starts a closure; `*:down`/`*:reset` only tear down the vertical's
+owned services; `stack:*` composes them all.
 
 Commits run `.githooks/pre-commit` inside the devcontainer; `stack:init` (or a container
 start) sets `core.hooksPath`. Host commits need Docker and the `devcontainer` CLI

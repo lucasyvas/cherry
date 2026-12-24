@@ -499,27 +499,35 @@ for the workspace crates (`cherry=debug`).
   (`~6.0.3`) because `astro check` does not yet support TypeScript 7.
 - **Compose services & profiles:** all services share the external `cherry` Docker network
   (created by `mise run docker:network`, or the devcontainer's `initializeCommand`), so
-  peers resolve by service name. Profiles make stack parts independent: `db` holds
-  `cherry-pg` (the `cherry` schema) and `cherry-docs-pg` (the docs app's own datastore,
-  `cherry_docs`); `auth` holds `zitadel-pg`, `zitadel`, `zitadel-login`, and `traefik`; `mail` holds `mailpit` (SMTP
-  `mailpit:1025`, UI `:8025`). `db:up`/`db:down`/`db:reset`, `auth:*`, and `mail:*` target
-  their profile; `auth:up` ensures `mail:up` (Mailpit is shared dev infrastructure and
-  stays in its own profile), and `stack:*` composes all three. Zitadel v4 serves its
-  hosted login UI from the separate `zitadel-login` service; `traefik` routes
-  `/ui/v2/login` there and everything else to `zitadel` on `localhost:8080`. Inside
-  the container, `CHERRY_AUTH_API_URL=http://traefik` points bootstrap and docs OIDC
-  registration at that internal service (Traefik rewrites Host/X-Forwarded-Host to
-  `localhost:8080`), while the public issuer stays `http://localhost:8080`. `auth:up`
-  keeps only the Compose orchestration on the host, then runs `auth bootstrap`,
-  `mail bootstrap`, and `register-oidc-app` through one `dev:exec` inside the
-  container. Zitadel's `mail bootstrap` configures and activates
-  the SMTP provider pointing at Mailpit so signup verification emails are captured;
-  mail delivery remains its own bootstrap concern. `db:reset` destroys only the db profile via
-  `docker compose --profile db down -v --remove-orphans` (the orphans flag clears containers
-  left behind when a service is renamed; `db:up` / `stack:init` recreates them; `stack:reset`
-  also removes the shared network via `docker:network:reset`); Postgres 18+ moved `PGDATA`
-  into a versioned dir, so the volumes mount at `/var/lib/postgresql` (not
-  `/var/lib/postgresql/data`).
+  peers resolve by service name. Profiles are **vertical dependency closures/slices**, not
+  a horizontal tier: `cherry-db` → `cherry-pg` (the `cherry` schema); `cherry-deps` →
+  `cherry-pg` today (future Cherry Compose deps); `docs-db` → `cherry-docs-pg` (the docs
+  app's own datastore, `cherry_docs`); `docs-deps` → the full docs closure
+  (`cherry-docs-pg`, `cherry-pg`, the auth stack, and `mailpit`); `auth` → `zitadel-pg`,
+  `zitadel`, `zitadel-login`, `traefik`, and `mailpit`; `mail` → `mailpit` (SMTP
+  `mailpit:1025`, UI `:8025`). Ownership/dependencies: `auth` owns Zitadel and depends on
+  `mail` (signup verification needs SMTP); `docs-deps` depends on `cherry` and `auth`;
+  `cherry-deps` does **not** directly depend on `auth` (Cherry's runtime/bootstrap auth
+  needs are mise-task concerns), and `db:seed` is a cross-vertical action over
+  `cherry-db:up` + `docs-db:up`. `*:up` starts the profile closure; `*:down`/`*:reset` are
+  **owned-only** (`auth:down` stops Zitadel-owned services and leaves Mailpit for
+  `mail:down` or `stack:down`; `cherry-deps:down/reset` and `docs-deps:down/reset` delegate
+  to their `*-db` tasks); `stack:*` composes all verticals. Zitadel v4 serves its hosted
+  login UI from the separate `zitadel-login` service; `traefik` routes `/ui/v2/login` there
+  and everything else to `zitadel` on `localhost:8080`. Inside the container,
+  `CHERRY_AUTH_API_URL=http://traefik` points bootstrap and docs OIDC registration at that
+  internal service (Traefik rewrites Host/X-Forwarded-Host to `localhost:8080`), while the
+  public issuer stays `http://localhost:8080`. `auth:up` keeps only the Compose
+  orchestration on the host, then runs `auth bootstrap` and `mail bootstrap` through one
+  `dev:exec` inside the container. `docs-deps:up` depends on `auth:up`, starts the docs
+  closure, then runs `register-oidc-app` through `dev:exec` so docs OIDC registration is a
+  docs-owned bootstrap concern. Zitadel's `mail bootstrap` configures and activates the
+  SMTP provider pointing at Mailpit so signup verification emails are captured; mail
+  delivery remains its own bootstrap concern. `cherry-db:reset`/`docs-db:reset` remove only
+  their explicit service and named volume (`rm -sf` + `docker volume rm -f`), then
+  `*:up`/`stack:init` recreates them; `stack:reset` also removes the shared network via
+  `docker:network:reset`. Postgres 18+ moved `PGDATA` into a versioned dir, so the volumes
+  mount at `/var/lib/postgresql` (not `/var/lib/postgresql/data`).
 - **Seed:** `moon run cherry-core:seed` bootstraps tenant zero's default app (catalogue,
   app, model, api-key secret); `moon run cherry-docs:register-datasource` registers
   only its `demo` datasource into tenant zero; `cherry-docs:register-policy` registers
@@ -527,10 +535,11 @@ for the workspace crates (`cherry=debug`).
   cherry-core bakes in no project values, and no application binary is involved.
 - **Run:** `mise run stack:init` is the from-scratch entry point — it installs deps,
   migrates + seeds (`db:seed`), then runs every app (`stack:apps`). `mise run stack:up` is
-  the frequent command: install deps, start the compose datastores, then run every app's
-  `dev` task in the devcontainer (`moon run :dev`); `mise run stack:down` stops it all.
-  `mise run stack:reset` is the destructive one (`dev:reset` → `db:reset` →
-  `docker:network:reset`); `mise run reset:all` is the master reset (that plus `clean:all`).
+  the frequent command: install deps, start the full docs dependency closure (and auth/mail
+  bootstrap + docs OIDC registration), then run every app's `dev` task in the devcontainer
+  (`moon run :dev`); `mise run stack:down` stops it all. `mise run stack:reset` is the
+  destructive one (owned-only vertical resets → `dev:reset` → `docker:network:reset`);
+  `mise run reset:all` is the master reset (that plus `clean:all`).
   Run `stack:init` after either.
   Seeding is never in the frequent path. The `dev` tasks are run-only (they no longer
   migrate or seed): `moon run cherry-server:dev` serves
@@ -565,24 +574,26 @@ for the workspace crates (`cherry=debug`).
   needs no host mise. `stack:init` (one-time
   bootstrap: deps + `db:seed`) and `stack:up`/`stack:down` (frequent: devcontainer +
   datastores + every app's `dev` task) are the defaults; all app processes run in the
-  devcontainer via `moon run :dev`, each app `dev` task persistent. The `dev:*`/`db:*`
-  tasks remain for granular control. `*:down` only stops containers (kept for fast
-  restarts); `dev:reset`/`db:reset` destroy the container/volumes and `stack:reset` also
-  removes the shared network (`docker:network:reset`) for `stack:init` to recreate. Guard
-  tasks make an out-of-place command bail with a clear message instead of failing obscurely:
+  devcontainer via `moon run :dev`, each app `dev` task persistent. The `dev:*` and
+  vertical `cherry-db:*`/`cherry-deps:*`/`docs-db:*`/`docs-deps:*`/`auth:*`/`mail:*` tasks
+  remain for granular control. `*:down` only stops containers (kept for fast restarts);
+  `*:reset` destroys the owned containers/volumes and `stack:reset` also removes the shared
+  network (`docker:network:reset`) for `stack:init` to recreate. Guard tasks make an
+  out-of-place command bail with a clear message instead of failing obscurely:
   `check:host`
   (not inside the container, `devcontainer` CLI present) gates
   `dev:up`/`dev:down`/`dev:shell`, and `docker:network`
-  (which depends on `check:docker`) creates the `cherry` network and gates
-  `db:*`/`dev:up`/`dev:shell`. Cleanup is layered: every project has a `clean` task (Rust
+  (which depends on `check:docker`) creates the `cherry` network and gates the vertical
+  `*:up`/`dev:up`/`dev:shell` tasks. Cleanup is layered: every project has a `clean` task (Rust
   `cargo clean -p <crate>`, JS drops `dist`/`*.tsbuildinfo`, and `cherry-docs` also drops `.astro/`),
   `<project>:clean` references each via `moon run <project>:clean` through `dev:exec`,
   `clean:projects` runs them all through `dev:exec`, and `clean:all` removes every
   gitignored path with `git clean -Xdf -e '!.env'` — sparing only `.env` (root and
-  docs). Tasks that
-  actually need Postgres depend on `db:up` (`cherry-server:dev`, `cherry-docs:dev`,
-  `dev:up`, `dev:shell`), and the DB-backed suites (`test-integration`, `test-e2e`) depend
-  on `cherry-core:migrate`; `dev:exec`,
+  docs). Tasks that actually need Postgres depend on slices (`cherry-db:up`/`docs-db:up`)
+  or closures (`cherry-deps:up`/`docs-deps:up`): `cherry-server:dev` uses
+  `cherry-deps:up` + `auth:up`, `cherry-docs:dev` uses `docs-deps:up`, `dev:up`/`dev:shell`
+  use both DB slices, and `test:integration` uses `cherry-db:up`; `test:e2e` adds
+  `auth:up`. `dev:exec`,
   `tools:*`, `deps:*`, and `test-unit` stay datastore-free. `dev:shell` is marked `interactive` so mise
   hands it the TTY rather than capturing/prefixing its I/O.
 
