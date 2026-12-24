@@ -15,7 +15,6 @@ import { createCherryClient } from 'cherry-sdk-js';
 const client = createCherryClient({
   organizationId: '<organization-id>',
   appId: '<app-id>',
-  database: '<database-name>',
   baseUrl: '/api', // optional; defaults to `/api`
   accessToken: '<access-token>', // or an async function returning the current token
 });
@@ -25,11 +24,15 @@ Every `/v1` request must carry a bearer token. `accessToken` accepts either a st
 or a (possibly async) provider called before each request, which is useful for refreshing
 OAuth access tokens.
 
+The client is scoped to one organization and app. Databases are chosen per view, so saved
+views are addressed only by id.
+
 ## Compile and load
 
 ```ts
-// Ad-hoc generation; `onViewCreated` receives the minted view id.
+// Ad-hoc generation; the created view binds to the named database.
 const generated = await client.loadLayout('list my recent orders', {
+  database: '<database-name>',
   onViewCreated: (id) => console.log(id),
 });
 

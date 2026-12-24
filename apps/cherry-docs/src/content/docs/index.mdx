@@ -52,8 +52,11 @@ never stored as a frozen document. You keep the data, the schema, and the render
 ```ts title="Compile and render with the client SDK"
 import { createCherryClient } from 'cherry-sdk-js';
 
-const client = createCherryClient({ organizationId, appId, database: '<database-name>' });
-const surface = await client.loadLayout('list my recent orders');
+const client = createCherryClient({ organizationId, appId });
+
+const surface = await client.loadLayout('list my recent orders', {
+  database: '<database-name>',
+});
 ```
 
 Hand `surface` to a renderer — the [React SDK](/sdk/react/) renders it with the official

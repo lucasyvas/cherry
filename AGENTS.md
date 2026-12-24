@@ -167,7 +167,8 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   mirroring `libs/cherry-ui/catalogue.json` (`screen` is root-only via `allowedParents`);
   dynamic props receive A2UI setters; children go through A2UI resolved child lists.
 - `cherry-sdk-js`: thin create → render → poll HTTP client returning `RenderedSurface`; no UI
-  or parser dependencies.
+  or parser dependencies. The client binds org + app; `createView`/`loadLayout` take the
+  per-view `database` binding, while saved-view reads need none.
 - `cherry-sdk-react`: per layout creates a fresh `MessageProcessor` with the catalog for
   `layout.catalogId`, sends one inline `createSurface`, renders `A2uiSurface`, intercepts
   `cherry.reloadView` → `onReload({[param]: value})`; other actions ignored; errors surface via

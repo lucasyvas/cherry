@@ -15,7 +15,6 @@ import { createCherryClient } from 'cherry-sdk-react';
 const client = createCherryClient({
   organizationId: '<organization-id>',
   appId: '<app-id>',
-  database: '<database-name>',
   // Defaults to `/api`; point it at your server for production.
   baseUrl: 'https://cherry.example',
   // A static bearer token, or an async function returning a fresh token.
@@ -29,7 +28,7 @@ A surface is either generated from a prompt or loaded from a saved view:
 
 ```ts
 const surface = await client.loadView('<view-id>'); // newest rendered version
-// or: await client.loadLayout('list my recent orders'); // ad-hoc generation
+// or: await client.loadLayout('list my recent orders', { database: '<database-name>' }); // ad-hoc generation
 ```
 
 Hand it to the React host with the catalog factory. The factory receives the surface's
@@ -39,7 +38,7 @@ pinned `catalogId`, so the renderer validates against the same catalog the serve
 import { createCherryCatalog } from 'cherry-ui';
 import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
-const client = createCherryClient({ organizationId, appId, database });
+const client = createCherryClient({ organizationId, appId });
 
 <CherrySurface
   layout={surface}

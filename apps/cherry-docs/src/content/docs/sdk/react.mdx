@@ -12,13 +12,14 @@ property binding, template expansion, and surface state are handled by A2UI.
 
 ```tsx
 import { createCherryCatalog } from 'cherry-ui';
+
 import {
   CherrySurface,
   createCherryClient,
   type RenderedSurface,
 } from 'cherry-sdk-react';
 
-const client = createCherryClient({ organizationId, appId, database });
+const client = createCherryClient({ organizationId, appId });
 
 function View({ surface, onReload }: {
   surface: RenderedSurface;

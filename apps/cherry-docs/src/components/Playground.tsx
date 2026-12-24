@@ -56,7 +56,6 @@ export default function Playground() {
     () => ({
       organizationId: CONFIG.organizationId,
       appId: CONFIG.appId,
-      database: CONFIG.database,
       baseUrl: CONFIG.apiBase,
       accessToken: getAccessToken,
     }),
@@ -75,7 +74,12 @@ export default function Playground() {
     try {
       if (id === '') {
         // Ad-hoc generation: keep the created view id so a filter can reload it.
-        setSurface(await client.loadLayout(prompt, { onViewCreated: setViewId }));
+        setSurface(
+          await client.loadLayout(prompt, {
+            database: CONFIG.database,
+            onViewCreated: setViewId,
+          }),
+        );
       } else {
         setSurface(await client.loadView(id));
         setParams({});

@@ -16,8 +16,14 @@ const DEFAULT_TIMEOUT_MS = 90_000;
 /** Default `loadLayout` poll interval. */
 const DEFAULT_INTERVAL_MS = 1_000;
 
-/** Polling options for [`CherryClient.loadLayout`]. */
-export interface LoadOptions {
+/** Options for creating a view; the database binding is per view. */
+export interface CreateViewOptions {
+  /** The registered database name the created view binds to. */
+  database: string;
+}
+
+/** Generation and polling options for [`CherryClient.loadLayout`]. */
+export interface LoadOptions extends CreateViewOptions {
   /** Overall deadline in milliseconds. Defaults to 90 s. */
   timeoutMs?: number;
   /** Delay between polls in milliseconds. Defaults to 1 s. */
@@ -35,14 +41,12 @@ export type AccessTokenSource =
   | string
   | (() => string | null | undefined | Promise<string | null | undefined>);
 
-/** The client configuration: the org/app to talk to and the database to bind. */
+/** The client configuration: the org/app to talk to. */
 export interface CherryClientConfig {
   /** The `x-organization-id` header value. */
   organizationId: string;
   /** The app whose inherited catalogue and views are used. */
   appId: string;
-  /** The database name a created view binds to. */
-  database: string;
   /** The API base; defaults to the Vite dev proxy prefix `/api`. */
   baseUrl?: string;
   /** Bearer token or token provider for `Authorization: Bearer <token>`. */
@@ -184,8 +188,8 @@ interface Envelope<T> {
 
 /** The client returned by [`createCherryClient`], generic over the catalogue. */
 export interface CherryClient<TCatalogue = Record<string, unknown>> {
-  /** Create a view for a prompt. */
-  createView(prompt: string): Promise<View>;
+  /** Create a view for a prompt bound to a database. */
+  createView(prompt: string, options: CreateViewOptions): Promise<View>;
   /** Kick off a background render for a view (latest version, or `version`). */
   renderView(id: string, version?: number): Promise<unknown>;
   /** Fetch a view and its layout for the catalogue's latest version.
@@ -251,7 +255,7 @@ export interface CherryClient<TCatalogue = Record<string, unknown>> {
   /** Soft-delete a model (409 while a live app binds it). */
   deleteModel(id: string): Promise<void>;
   /** Create, render, poll, and return the materialized A2UI surface. */
-  loadLayout(prompt: string, options?: LoadOptions): Promise<RenderedSurface>;
+  loadLayout(prompt: string, options: LoadOptions): Promise<RenderedSurface>;
   /** Fetch an already-rendered view, bind params, and return its A2UI surface
    * (latest version, or `version`). */
   loadView(
@@ -337,10 +341,10 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     return version === undefined ? path : `${path}/${version}`;
   }
 
-  function createView(prompt: string): Promise<View> {
+  function createView(prompt: string, options: CreateViewOptions): Promise<View> {
     return request<View>(`/v1/apps/${config.appId}/views`, {
       method: 'POST',
-      body: JSON.stringify({ prompt, database: config.database }),
+      body: JSON.stringify({ prompt, database: options.database }),
     });
   }
 
@@ -512,15 +516,15 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
     return view.layout;
   }
 
-  async function loadLayout(prompt: string, options?: LoadOptions): Promise<RenderedSurface> {
-    const view = await createView(prompt);
+  async function loadLayout(prompt: string, options: LoadOptions): Promise<RenderedSurface> {
+    const view = await createView(prompt, { database: options.database });
 
-    options?.onViewCreated?.(view.id);
+    options.onViewCreated?.(view.id);
 
     await renderView(view.id);
 
-    const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const intervalMs = options?.intervalMs ?? DEFAULT_INTERVAL_MS;
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
