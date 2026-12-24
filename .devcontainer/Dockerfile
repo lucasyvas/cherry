@@ -6,7 +6,7 @@ FROM debian:trixie-slim
 ARG USER_UID=1001
 ARG USER_GID=1001
 ARG DEBIAN_FRONTEND=noninteractive
-ARG POSTGRES_VERSION=18
+ARG POSTGRES_VERSION=19
 
 # Base toolchain plus the Postgres client, which mise cannot provide. The Docker CLI and
 # compose come from the docker-outside-of-docker feature, which also wires the host

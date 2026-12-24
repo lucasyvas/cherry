@@ -38,7 +38,7 @@ one job, push it to GHCR, then run `test:all --lcov` inside it in a second job.
   - **derives `containerEnv` from `.devcontainer/devcontainer.json` at run time** (`jq` →
     `$GITHUB_ENV`), the same way it overrides `.env` locally (the database hosts among them);
   - **materializes `.env` from `.env.example`** (`.env` is gitignored).
-- **Datastores come from GitHub `services:`** (two `postgres:18-alpine`); no Docker socket
+- **Datastores come from GitHub `services:`** (two `postgres:19-alpine`); no Docker socket
   exists in a `container:` job, and a service name is its hostname, so `containerEnv`'s DB
   hosts resolve unchanged.
 - Caches only what the image doesn't bake: app deps (cargo registry/git, pnpm) and the build
@@ -172,7 +172,7 @@ jobs:
     # database hosts in containerEnv resolve unchanged. No Docker socket is needed.
     services:
       cherry-pg:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -183,7 +183,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       cherry-docs-pg:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

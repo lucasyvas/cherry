@@ -517,7 +517,7 @@ for the workspace crates (`cherry=debug`).
   mail delivery remains its own bootstrap concern. `db:reset` destroys only the db profile via
   `docker compose --profile db down -v --remove-orphans` (the orphans flag clears containers
   left behind when a service is renamed; `db:up` / `stack:init` recreates them; `stack:reset`
-  also removes the shared network via `docker:network:reset`); Postgres 18 moved `PGDATA`
+  also removes the shared network via `docker:network:reset`); Postgres 18+ moved `PGDATA`
   into a versioned dir, so the volumes mount at `/var/lib/postgresql` (not
   `/var/lib/postgresql/data`).
 - **Seed:** `moon run cherry-core:seed` bootstraps tenant zero's default app (catalogue,
