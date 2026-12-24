@@ -230,13 +230,14 @@ async fn generates_a_surface_through_the_real_tool_loop() {
 #[tokio::test(flavor = "multi_thread")]
 async fn retries_an_invalid_answer_with_the_corrective_message() {
     let sql = "SELECT json_build_object('message', 'hi')::text";
+    let fenced = format!("```json\n{}\n```", surface());
 
     let base_url = start_provider(vec![
         completion(
             None,
             json!([tool_call("call_1", "query_db", json!({ "sql": sql }))]),
         ),
-        completion(Some("not json"), Value::Null),
+        completion(Some(&fenced), Value::Null),
         completion(Some(&surface()), Value::Null),
     ]);
 

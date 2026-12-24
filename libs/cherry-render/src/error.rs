@@ -21,6 +21,12 @@ pub enum Error {
     /// underlying error is carried as the source, not interpolated).
     #[error("the surface did not satisfy the components catalog")]
     A2ui(#[from] cherry_a2ui::Error),
+    /// The model's final answer was not a raw JSON value (for example, it was
+    /// wrapped in a markdown code fence or contained surrounding prose).
+    #[error(
+        "the response was not valid JSON (return only the raw JSON value, with no markdown fences or prose): {0}"
+    )]
+    InvalidJson(#[source] serde_json::Error),
     /// JSON (de)serialization failed.
     #[error(transparent)]
     Serde(#[from] serde_json::Error),
@@ -122,6 +128,7 @@ mod tests {
             Error::A2ui(cherry_a2ui::Error::UnknownComponent {
                 component: "card".into(),
             }),
+            Error::InvalidJson(serde_json::from_str::<serde_json::Value>("{").unwrap_err()),
             Error::Serde(serde_json::from_str::<serde_json::Value>("{").unwrap_err()),
             Error::EmptyResponse,
             Error::UnknownParam { param: "q".into() },
@@ -139,6 +146,7 @@ mod tests {
         assert_eq!(cases[0].to_string(), "ai error: provider");
         assert_eq!(cases[1].to_string(), "tool error: tool");
         assert_eq!(cases[2].to_string(), "the view query is invalid: query");
-        assert_eq!(cases[5].to_string(), "the model returned an empty response");
+        assert!(cases[4].to_string().contains("not valid JSON"));
+        assert_eq!(cases[6].to_string(), "the model returned an empty response");
     }
 }

@@ -116,7 +116,7 @@ impl Cherry {
 
         let request = cherry_ai::Request {
             ai,
-            system: system_prompt(dialect),
+            system: system_prompt(dialect, &catalog)?,
             prompt,
             tools: to_tools(&tools),
             output,
@@ -184,7 +184,7 @@ fn parse_layout(catalog: &Catalog, text: &str) -> Result<SurfaceLayout> {
         return Err(Error::EmptyResponse);
     }
 
-    let value: Value = serde_json::from_str(trimmed)?;
+    let value: Value = serde_json::from_str(trimmed).map_err(Error::InvalidJson)?;
 
     Ok(catalog.parse_surface(value)?)
 }
@@ -334,19 +334,43 @@ INTERACTIVITY: to filter, emit a `filter` component with `param` and `label` (an
 
 SQL DIALECT: write the query in {DIALECT} SQL, and {JSON_HINT}.
 
-SQL PARAMETERS: a component may declare view `params` (shown by get_ui_component / catalog query parameters). To filter by one, write its token `{{name}}` directly in the query — never inside quotes or a string literal: `WHERE status = {{search}}`, not `'{{search}}'`. A declared default of `''` matches nothing, so guard an empty filter to show all rows, e.g. `WHERE ({{search}} = '' OR status = {{search}})`. Filter with an exact comparison only (no LIKE or ILIKE).
+{QUERY_PARAMS}
+
+SQL PARAMETERS: to filter by a declared query parameter, write its token `{{name}}` directly in the query — never inside quotes or a string literal: `WHERE status = {{search}}`, not `'{{search}}'`. A declared default of `''` matches nothing, so guard an empty filter to show all rows, e.g. `WHERE ({{search}} = '' OR status = {{search}})`. Filter with an exact comparison only (no LIKE or ILIKE).
 
 WORKFLOW:
 1. Call get_db_schema and get_ui_components_index to understand what is available, then get_ui_component for the components you will use.
 2. Draft a single SQL query that returns exactly one row with one JSON text column containing the data the surface needs. Call query_db with it to verify the result shape. If the result is empty, missing keys you plan to bind, or lacks the rows the surface needs, fix the SQL (for example guard an empty filter default) and call query_db again before answering.
 3. Respond with ONLY the A2UI surface layout JSON — no prose, no markdown."#;
 
-/// Build the system prompt for a dialect by substituting its two dependent
-/// fragments into [`SYSTEM_PROMPT`].
-fn system_prompt(dialect: Dialect) -> String {
-    SYSTEM_PROMPT
+/// Build the system prompt by substituting the dialect-dependent fragments and
+/// the catalog's declared query parameters into [`SYSTEM_PROMPT`].
+fn system_prompt(dialect: Dialect, catalog: &Catalog) -> Result<String> {
+    Ok(SYSTEM_PROMPT
         .replace("{DIALECT}", dialect.label())
         .replace("{JSON_HINT}", dialect.json_text_hint())
+        .replace("{QUERY_PARAMS}", &query_params_section(catalog)?))
+}
+
+/// Tell the model exactly which filter parameters the catalog declares. A
+/// filter may only name one of these, so naming an undeclared one (for example
+/// `status` in a catalog that only declares `search`) is rejected.
+fn query_params_section(catalog: &Catalog) -> Result<String> {
+    if catalog.params().is_empty() {
+        return Ok(
+            "QUERY PARAMETERS: this catalog declares no filter parameters. Do not emit \
+             `filter` components or `{{name}}` tokens."
+                .to_owned(),
+        );
+    }
+
+    let params = serde_json::to_string(catalog.params())?;
+
+    Ok(format!(
+        "QUERY PARAMETERS: these are the ONLY view query parameters declared by the catalog. \
+         A `filter` component's `param` and its SQL `{{{{name}}}}` token must use one of these \
+         names; if none fit the request, omit filters.\n{params}"
+    ))
 }
 
 /// The message appended on retry attempts.
@@ -425,7 +449,7 @@ mod tests {
 
         let not_json = parse_layout(&catalog, "oops");
 
-        assert!(matches!(not_json, Err(Error::Serde(_))));
+        assert!(matches!(not_json, Err(Error::InvalidJson(_))));
     }
 
     #[test]
@@ -438,11 +462,11 @@ mod tests {
 
         assert!(matches!(
             parse_layout(&catalog, &fenced),
-            Err(Error::Serde(_))
+            Err(Error::InvalidJson(_))
         ));
         assert!(matches!(
             parse_layout(&catalog, &prose),
-            Err(Error::Serde(_))
+            Err(Error::InvalidJson(_))
         ));
     }
 
@@ -458,12 +482,14 @@ mod tests {
 
     #[test]
     fn system_prompt_renders_literal_tokens_and_dialect_hints() {
-        let prompt = system_prompt(Dialect::Postgres);
+        let prompt = system_prompt(Dialect::Postgres, &screen_catalog()).unwrap();
 
         // Literal `{{name}}`, not a doubled-format artifact or a raw marker.
         assert!(prompt.contains("`{{name}}`"));
         assert!(!prompt.contains("{DIALECT}"));
         assert!(!prompt.contains("{JSON_HINT}"));
+        assert!(!prompt.contains("{QUERY_PARAMS}"));
+        assert!(prompt.contains("declares no filter parameters"));
 
         // The dialect fragments are substituted, period intact.
         assert!(prompt.contains("write the query in PostgreSQL SQL"));
@@ -632,6 +658,15 @@ mod tests {
             }]),
             ""
         );
+    }
+
+    #[test]
+    fn system_prompt_lists_only_declared_query_params() {
+        let prompt = system_prompt(Dialect::Postgres, &filter_catalog()).unwrap();
+
+        assert!(prompt.contains("ONLY view query parameters"));
+        assert!(prompt.contains(r#""search":{"description":"s","type":"string","default":""}"#));
+        assert!(prompt.contains(r#""status":{"description":"st","type":"string","default":""}"#));
     }
 
     #[test]
