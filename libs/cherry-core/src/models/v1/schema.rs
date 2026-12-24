@@ -83,6 +83,15 @@ impl std::convert::TryFrom<&str> for OpenAiUrl {
     }
 }
 
+impl std::str::FromStr for OpenAiUrl {
+    type Err = OpenAiUrlError;
+
+    /// Parse and validate a URL string for the `open_ai_url` column.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
 impl std::convert::TryFrom<String> for OpenAiUrl {
     type Error = OpenAiUrlError;
 
@@ -204,6 +213,14 @@ mod tests {
 
         assert_eq!(url.as_str(), "https://api.example.com/v1");
         assert_eq!(url.into_inner(), "https://api.example.com/v1");
+
+        assert_eq!(
+            "https://api.example.com/v1"
+                .parse::<OpenAiUrl>()
+                .unwrap()
+                .as_str(),
+            "https://api.example.com/v1"
+        );
     }
 
     #[test]

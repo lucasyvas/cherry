@@ -58,6 +58,15 @@ macro_rules! newtype {
             }
         }
 
+        impl std::str::FromStr for $name {
+            type Err = crate::utils::string::LengthExceeded;
+
+            /// Validate the character count and copy into the newtype.
+            fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+                Self::try_from(value)
+            }
+        }
+
         impl std::convert::TryFrom<String> for $name {
             type Error = crate::utils::string::LengthExceeded;
 
@@ -93,6 +102,15 @@ macro_rules! newtype {
                         },
                     ))
                 }
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = crate::utils::string::NonEmptyStringError;
+
+            /// Validate the value is non-empty and within the character bound.
+            fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+                Self::try_from(value)
             }
         }
 
@@ -214,6 +232,7 @@ mod tests {
         assert!(name == *text);
         assert_eq!(name.clone().into_inner(), text.to_owned());
         assert_eq!(Name::try_from(text.to_owned()).unwrap(), name);
+        assert_eq!("cherry".parse::<Name>().unwrap(), name);
     }
 
     #[test]
@@ -237,6 +256,7 @@ mod tests {
 
         assert_eq!(handle.as_str(), "cherry");
         assert_eq!(handle.clone().into_inner(), "cherry");
+        assert_eq!("cherry".parse::<Handle>().unwrap(), handle);
 
         assert!(matches!(
             Handle::try_from("cherry!"),

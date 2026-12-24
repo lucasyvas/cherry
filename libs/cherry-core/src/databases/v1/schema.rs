@@ -82,6 +82,15 @@ impl std::convert::TryFrom<&str> for ConnectionUrl {
     }
 }
 
+impl std::str::FromStr for ConnectionUrl {
+    type Err = ConnectionUrlError;
+
+    /// Parse, validate, and wrap a connection URL.
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
 impl std::convert::TryFrom<String> for ConnectionUrl {
     type Error = ConnectionUrlError;
 
@@ -177,6 +186,7 @@ mod tests {
         let secret: SecretValue = url.into();
 
         assert_eq!(secret.expose_secret(), "postgres://user:pw@db:5432/cherry");
+        assert!("postgres://db".parse::<ConnectionUrl>().is_ok());
     }
 
     #[test]
