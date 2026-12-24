@@ -179,12 +179,13 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   `cherry-a2ui:catalogue-check` moon task gates drift; `cherry-ui` typechecks matching
   implementations. Clients build renderers from the surface's `catalogId`.
 - `cherry-docs`: Astro/Starlight + React 19 + Tailwind v4; playground is a client-only React
-  island over HTTP, defaults to tenant zero, overridable via `PUBLIC_CHERRY_*` or runtime
-  Settings (localStorage). Docs owns `register-datasource`, `register-policy`, `load-data`
+  island over HTTP, defaults to tenant zero, overridable at build time via `PUBLIC_CHERRY_*`.
+  Docs owns `register-datasource`, `register-policy`, `load-data`
   (customers/products/orders/order_items/expenses), and `register-oidc-app` (writes
   `PUBLIC_CHERRY_AUTH_*` to `apps/cherry-docs/.env`). Playground uses OIDC Authorization Code
-  + PKCE, calls `/v1/auth/me` on callback to bootstrap the principal/defaults, and stores
-  tokens in `sessionStorage`.
+  + PKCE, calls `/v1/auth/me` on callback to bootstrap the principal/defaults, and keeps tokens
+  and per-state pending PKCE records in `localStorage` (shared across tabs, synced via `storage`
+  events, refreshes serialized with Web Locks).
 - **Docs content rule:** `apps/cherry-docs/src/content/docs/**` is strictly product
   documentation. Do not add repo paths, dev/mise/compose setup, local stack instructions, or
   auth-provider/implementation nuances to page content; keep those in `README.md`/`AGENTS.md`.
@@ -212,8 +213,10 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   are owned-only (`auth:*` leaves `mailpit`; `*-deps:down/reset` delegate to `*-db:*`);
   `db:seed` is cross-vertical over both DB slices. `auth:up` runs `auth bootstrap` + `mail
   bootstrap`; `docs-deps:up` depends on `auth:up`, starts the full closure, and runs
-  `register-oidc-app`. Postgres is 19 (`postgres:19-alpine`), volumes mount at
-  `/var/lib/postgresql`.
+  `register-oidc-app`. Compose images float at major/minor (`postgres:19-alpine`,
+  `mailpit:v1.35`, `traefik:v3.7`); Zitadel publishes no minor tag, so both Zitadel images share
+  an explicit release tag. Never use `latest` or pin the rest of the stack to patches. Volumes
+  mount at `/var/lib/postgresql`.
 - DB-backed task edges: `cherry-server:dev` → `cherry-deps:up` + `auth:up`;
   `cherry-docs:dev` → `docs-deps:up`; `dev:up`/`dev:shell`/`db:seed` → both DB slices;
   `test:integration` → `cherry-db:up`; `test:e2e` adds `auth:up`; `test:all` adds `docs-db:up`.

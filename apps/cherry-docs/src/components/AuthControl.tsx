@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { currentSession, getAccessToken, logout, startLogin } from '../lib/auth';
+import { getAccessToken, logout, startLogin, subscribeSession } from '../lib/auth';
 import type { AuthSession } from '../lib/auth';
 
 interface State {
@@ -34,8 +34,16 @@ export default function AuthControl() {
   const copyTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    setState({ loaded: true, session: currentSession() });
+    return subscribeSession((session) => {
+      setState((previous) => ({
+        loaded: true,
+        session,
+        error: session === null ? previous.error : undefined,
+      }));
+    });
+  }, []);
 
+  useEffect(() => {
     return () => {
       window.clearTimeout(copyTimer.current);
     };

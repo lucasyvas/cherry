@@ -4,13 +4,17 @@
 /**
  * Browser-side OIDC Authorization Code + PKCE session for the docs playground.
  *
- * Tokens live in `sessionStorage` because the callback is a separate page load
- * and this is a public browser client with no backend secret. The Zitadel
+ * Tokens and pending PKCE state live in `localStorage` so the callback works in
+ * a new tab (such as an activation-email link) and sign-in is shared across
+ * tabs. This is a public browser client with no backend secret. The Zitadel
  * hosted login page owns account creation, email verification, and sign-in.
  */
 
 const SESSION_KEY = 'cherry-docs:auth:session';
-const PENDING_KEY = 'cherry-docs:auth:pending';
+const PENDING_PREFIX = 'cherry-docs:auth:pending:';
+const PENDING_MAX_AGE_MS = 60 * 60 * 1000;
+const SESSION_EVENT = 'cherry-docs:auth:session-change';
+const REFRESH_LOCK = 'cherry-docs:auth:refresh';
 const SCOPES = 'openid profile email offline_access';
 const EXPIRY_SKEW_MS = 30_000;
 
@@ -41,6 +45,7 @@ interface PendingAuth {
   verifier: string;
   nonce: string;
   returnTo: string;
+  createdAt: number;
 }
 
 interface TokenResponse {
@@ -158,7 +163,7 @@ export function currentSession(): AuthSession | null {
   }
 
   try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
+    const raw = window.localStorage.getItem(SESSION_KEY);
 
     if (raw === null) {
       return null;
@@ -182,23 +187,189 @@ export function currentSession(): AuthSession | null {
   }
 }
 
-function persistSession(session: AuthSession): void {
-  window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+type SessionListener = (session: AuthSession | null) => void;
+
+const sessionListeners = new Set<SessionListener>();
+
+let observingStorage = false;
+
+function notifySessionListeners(): void {
+  const session = currentSession();
+
+  for (const listener of sessionListeners) {
+    listener(session);
+  }
 }
 
-function clearPending(): void {
-  if (typeof window !== 'undefined') {
-    window.sessionStorage.removeItem(PENDING_KEY);
+function observeStorage(): void {
+  if (observingStorage || typeof window === 'undefined') {
+    return;
   }
+
+  observingStorage = true;
+
+  window.addEventListener('storage', (event) => {
+    if (event.storageArea !== window.localStorage) {
+      return;
+    }
+
+    if (event.key === null || event.key === SESSION_KEY) {
+      notifySessionListeners();
+    }
+  });
+
+  window.addEventListener(SESSION_EVENT, notifySessionListeners);
+}
+
+function emitSessionChange(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SESSION_EVENT));
+  }
+}
+
+/**
+ * Subscribe to local and cross-tab session changes. The listener is called
+ * immediately with the current session.
+ */
+export function subscribeSession(listener: SessionListener): () => void {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+
+  observeStorage();
+  sessionListeners.add(listener);
+  listener(currentSession());
+
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
+function persistSession(session: AuthSession): void {
+  window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  emitSessionChange();
 }
 
 /** Clear local tokens (does not end the Zitadel SSO session). */
 export function clearSession(): void {
-  clearPending();
-
-  if (typeof window !== 'undefined') {
-    window.sessionStorage.removeItem(SESSION_KEY);
+  if (typeof window === 'undefined') {
+    return;
   }
+
+  try {
+    window.localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Storage unavailable; still notify listeners in this tab.
+  }
+
+  emitSessionChange();
+}
+
+function pendingKey(state: string): string {
+  return `${PENDING_PREFIX}${state}`;
+}
+
+function removePending(state: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  try {
+    window.localStorage.removeItem(pendingKey(state));
+  } catch {
+    // Storage unavailable; there is nothing to clean up.
+  }
+}
+
+/** Drop expired or malformed pending PKCE records from earlier login attempts. */
+function prunePending(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  const stale: string[] = [];
+  const now = Date.now();
+
+  try {
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+
+      if (key === null || !key.startsWith(PENDING_PREFIX)) {
+        continue;
+      }
+
+      const raw = window.localStorage.getItem(key);
+      let fresh = false;
+
+      try {
+        const parsed = JSON.parse(raw ?? '') as Partial<PendingAuth>;
+
+        fresh =
+          typeof parsed.state === 'string' &&
+          typeof parsed.createdAt === 'number' &&
+          now - parsed.createdAt <= PENDING_MAX_AGE_MS &&
+          pendingKey(parsed.state) === key;
+      } catch {
+        fresh = false;
+      }
+
+      if (!fresh) {
+        stale.push(key);
+      }
+    }
+
+    for (const key of stale) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage unavailable; login will report the real failure.
+  }
+}
+
+/** Read and remove the pending PKCE record for exactly this callback state. */
+function takePending(state: string): PendingAuth {
+  if (typeof window === 'undefined') {
+    throw new Error('No pending sign-in was found. Try signing in again.');
+  }
+
+  let raw: string | null;
+  const key = pendingKey(state);
+
+  try {
+    raw = window.localStorage.getItem(key);
+    window.localStorage.removeItem(key);
+  } catch {
+    throw new Error('The pending sign-in state was unreadable. Try signing in again.');
+  }
+
+  if (raw === null) {
+    throw new Error('No pending sign-in was found. Try signing in again.');
+  }
+
+  let parsed: Partial<PendingAuth>;
+
+  try {
+    parsed = JSON.parse(raw) as Partial<PendingAuth>;
+  } catch {
+    throw new Error('The pending sign-in state was unreadable. Try signing in again.');
+  }
+
+  if (
+    typeof parsed.state !== 'string' ||
+    parsed.state !== state ||
+    typeof parsed.verifier !== 'string' ||
+    typeof parsed.nonce !== 'string' ||
+    typeof parsed.returnTo !== 'string' ||
+    typeof parsed.createdAt !== 'number'
+  ) {
+    throw new Error('The pending sign-in state was unreadable. Try signing in again.');
+  }
+
+  if (Date.now() - parsed.createdAt > PENDING_MAX_AGE_MS) {
+    throw new Error('The pending sign-in expired. Try signing in again.');
+  }
+
+  return parsed as PendingAuth;
 }
 
 function sessionFromTokenResponse(
@@ -257,9 +428,17 @@ export async function startLogin(returnTo?: string): Promise<void> {
     returnTo ?? `${window.location.pathname}${window.location.search}`,
   );
 
-  const pending: PendingAuth = { state, verifier, nonce, returnTo: destination };
+  prunePending();
 
-  window.sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  const pending: PendingAuth = {
+    state,
+    verifier,
+    nonce,
+    returnTo: destination,
+    createdAt: Date.now(),
+  };
+
+  window.localStorage.setItem(pendingKey(state), JSON.stringify(pending));
 
   const authorize = new URL(`${config.issuer}/oauth/v2/authorize`);
 
@@ -283,39 +462,25 @@ export async function handleCallback(
 ): Promise<{ session: AuthSession; returnTo: string }> {
   const params = new URLSearchParams(search);
   const error = params.get('error');
+  const state = params.get('state');
 
   if (error !== null) {
+    if (state !== null) {
+      removePending(state);
+    }
+
     throw new Error(
       `Sign-in did not complete: ${params.get('error_description') ?? error}`,
     );
   }
 
   const code = params.get('code');
-  const state = params.get('state');
-  const rawPending = window.sessionStorage.getItem(PENDING_KEY);
-
-  clearPending();
 
   if (code === null || state === null) {
     throw new Error('The sign-in callback is missing its authorization code or state.');
   }
 
-  if (rawPending === null) {
-    throw new Error('No pending sign-in was found in this browser tab. Try signing in again.');
-  }
-
-  let pending: PendingAuth;
-
-  try {
-    pending = JSON.parse(rawPending) as PendingAuth;
-  } catch {
-    throw new Error('The pending sign-in state was unreadable. Try signing in again.');
-  }
-
-  if (pending.state !== state) {
-    throw new Error('The sign-in state did not match. Try signing in again.');
-  }
-
+  const pending = takePending(state);
   const config = authConfig();
 
   const payload = await tokenRequest(
@@ -378,9 +543,19 @@ async function refresh(session: AuthSession, config: AuthConfig): Promise<AuthSe
   }
 }
 
+async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  if (typeof navigator === 'undefined' || navigator.locks === undefined) {
+    return task();
+  }
+
+  return navigator.locks.request(REFRESH_LOCK, task);
+}
+
 /**
- * Return a valid access token, refreshing it when needed. Returns null when
- * there is no session or refreshing fails; the UI can then prompt for login.
+ * Return a valid access token, refreshing it when needed. Refreshes are
+ * serialized across tabs because refresh tokens are single-use/rotated.
+ * Returns null when there is no session or refreshing fails; the UI can then
+ * prompt for login.
  */
 export async function getAccessToken(): Promise<string | null> {
   const session = currentSession();
@@ -402,14 +577,38 @@ export async function getAccessToken(): Promise<string | null> {
     return null;
   }
 
-  const refreshed = await refresh(session, config);
+  return withRefreshLock(async () => {
+    const latest = currentSession();
 
-  if (refreshed === null) {
+    if (latest === null) {
+      return null;
+    }
+
+    if (Date.now() < latest.expiresAt - EXPIRY_SKEW_MS) {
+      return latest.accessToken;
+    }
+
+    const refreshed = await refresh(latest, config);
+
+    if (refreshed !== null) {
+      return refreshed.accessToken;
+    }
+
+    const current = currentSession();
+
+    if (current === null) {
+      return null;
+    }
+
+    // Another tab may have rotated the token while this tab was refreshing.
+    if (current.accessToken !== latest.accessToken) {
+      return Date.now() < current.expiresAt - EXPIRY_SKEW_MS ? current.accessToken : null;
+    }
+
     clearSession();
-    return null;
-  }
 
-  return refreshed.accessToken;
+    return null;
+  });
 }
 
 /** Ask the generic server to resolve this token's principal.

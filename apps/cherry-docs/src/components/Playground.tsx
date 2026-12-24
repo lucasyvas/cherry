@@ -8,7 +8,7 @@ import { Button, Card, Input, Label, createCherryCatalog } from 'cherry-ui';
 import type { CherryClientConfig, RenderedSurface } from 'cherry-sdk-react';
 import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
-import { currentSession, getAccessToken, startLogin } from '../lib/auth';
+import { getAccessToken, startLogin, subscribeSession } from '../lib/auth';
 import type { AuthSession } from '../lib/auth';
 
 type Status = 'idle' | 'loading' | 'done' | 'error';
@@ -49,7 +49,9 @@ export default function Playground() {
   const [tab, setTab] = useState<Tab>('preview');
 
   useEffect(() => {
-    setSession(currentSession());
+    return subscribeSession((nextSession) => {
+      setSession(nextSession);
+    });
   }, []);
 
   const config: CherryClientConfig = useMemo(

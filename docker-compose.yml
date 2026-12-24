@@ -51,7 +51,7 @@ services:
 
   mailpit:
     profiles: ["mail", "auth", "docs-deps"]
-    image: axllent/mailpit:v1.35.1
+    image: axllent/mailpit:v1.35
     ports:
       - "1025:1025"
       - "8025:8025"
@@ -60,7 +60,7 @@ services:
 
   traefik:
     profiles: ["auth", "docs-deps"]
-    image: traefik:v3.7.7
+    image: traefik:v3.7
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
@@ -89,7 +89,7 @@ services:
 
   zitadel:
     profiles: ["auth", "docs-deps"]
-    image: ghcr.io/zitadel/zitadel:v4.22.1
+    image: ghcr.io/zitadel/zitadel:v4.23.2
     user: "0"
     command: start-from-init --masterkeyFromEnv --tlsMode disabled
     environment:
@@ -163,7 +163,7 @@ services:
 
   zitadel-login:
     profiles: ["auth", "docs-deps"]
-    image: ghcr.io/zitadel/zitadel-login:v4.22.1
+    image: ghcr.io/zitadel/zitadel-login:v4.23.2
     user: "0"
     environment:
       ZITADEL_API_URL: http://zitadel:8080
