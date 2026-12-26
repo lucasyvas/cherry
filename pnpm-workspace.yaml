@@ -8,12 +8,13 @@ packages:
   - libs/cherry-ui
 
 catalog:
-  # @a2ui 0.19/0.17.2 expect Zod 3's `_def.typeName` internals, which Zod 4
-  # removed, so schema behavior scraping silently treats every prop as STATIC.
-  # Stay on the Zod 3-compatible A2UI line until upstream fixes that.
-  '@a2ui/markdown-it': 0.2.6
-  '@a2ui/react': 0.17.1
-  '@a2ui/web_core': 0.18.0
+  # @a2ui relies on Zod 3's `_def.typeName` internals, which Zod 4 removed, so
+  # schema behavior scraping silently treats every prop as STATIC. Upstream
+  # restored the Zod 3 dependency declarations in web_core 0.19.1 / react
+  # 0.17.3; stay on Zod 3 and this A2UI line until A2UI supports Zod 4.
+  '@a2ui/markdown-it': ^0.2.7
+  '@a2ui/react': ^0.17.3
+  '@a2ui/web_core': ^0.19.1
   '@astrojs/check': ^0.9.10
   '@astrojs/react': ^7.0.1
   '@astrojs/starlight': ^0.42.6
@@ -42,8 +43,6 @@ catalog:
 # catches up.
 overrides:
   '@astrojs/mdx': 8.1.6
-  # 0.2.7 peers on @a2ui/web_core 0.19; keep the transitive dependency aligned.
-  '@a2ui/markdown-it': 0.2.6
 
 storeDir: node_modules/.pnpm-store
 
