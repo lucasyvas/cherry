@@ -26,7 +26,7 @@ axum = "0.8"
 base64 = "0.23"
 clap = { version = "4", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 config = "0.15"
-jsonschema = { version = "0.67", default-features = false }
+jsonschema = { version = "0.68", default-features = false }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 jsonwebtoken-jwks-cache = "0.4"
 regex = "1"
