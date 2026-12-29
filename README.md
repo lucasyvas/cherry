@@ -24,8 +24,7 @@ reference consumer — it serves the product documentation and renders tenant ze
 | [`cherry-server`](apps/cherry-server) | bin | Axum v1 HTTP API, envelope, extractors, composition root; also re-surfaces `migrate` |
 | [`cherry-sdk-js`](libs/cherry-sdk-js) | pkg | Framework-agnostic TypeScript HTTP client returning materialized A2UI surfaces |
 | [`cherry-sdk-react`](libs/cherry-sdk-react) | pkg | React host for the official `@a2ui/react` renderer, wiring `cherry.reloadView` filter actions |
-| [`cherry-ui`](libs/cherry-ui) | pkg | shadcn (Base UI) implementations of Cherry's 22-component A2UI catalog, plus design tokens |
-| [`cherry-web`](apps/cherry-web) | app | Astro/Starlight web app with product documentation and the embedded A2UI playground; dog-food consumer of tenant zero |
+| [`cherry-web`](apps/cherry-web) | app | Astro/Starlight web app with product documentation, the embedded A2UI playground, and the reference shadcn catalog under `src/ui`; dog-food consumer of tenant zero |
 
 ## Getting started
 
@@ -97,7 +96,7 @@ proprietary applications, while the service and engine remain copyleft.
 
 | Path | License |
 |---|---|
-| `apps/cherry-server`, `libs/cherry-core`, `libs/cherry-render`, `libs/cherry-ai`, `libs/cherry-ui`, `apps/cherry-web`, and repo tooling | [AGPL-3.0-or-later](LICENSE) |
+| `apps/cherry-server`, `libs/cherry-core`, `libs/cherry-render`, `libs/cherry-ai`, `apps/cherry-web`, and repo tooling | [AGPL-3.0-or-later](LICENSE) |
 | `libs/cherry-a2ui`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react` | [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE) |
 
 The server and engine are AGPL-3.0-or-later: running a modified Cherry as a network

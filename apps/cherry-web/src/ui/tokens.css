@@ -2,11 +2,12 @@
  * SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * cherry-ui design tokens: the shadcn (Base UI) semantic color variables and
- * their Tailwind `@theme` wiring, without Tailwind's preflight or a base reset.
+ * Reference UI catalog design tokens: the shadcn (Base UI) semantic color
+ * variables and their Tailwind `@theme` wiring, without Tailwind's preflight or
+ * a base reset.
  *
  * Import this from a host stylesheet that already loads Tailwind (see
- * `cherry-web`); import `cherry-ui/styles.css` for the full standalone stack.
+ * `src/styles/global.css`); import `./styles.css` for the full standalone stack.
  *
  * Dark mode keys off Starlight's `[data-theme='dark']` as well as the
  * conventional `.dark` class, so the catalog components follow the host's theme.

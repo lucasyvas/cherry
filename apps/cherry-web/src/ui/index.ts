@@ -4,15 +4,14 @@
  */
 
 /**
- * cherry-ui: shadcn (Base UI) components for Cherry's A2UI catalog. The
- * catalog implementation and its design tokens are exported; app chrome can
- * also use the shadcn primitives directly.
+ * Reference A2UI catalog and UI kit: shadcn (Base UI) components, the catalog
+ * factory, and design tokens for Cherry's 22-component A2UI catalog. Everything
+ * needed to copy or adapt the example lives in this directory alongside
+ * `catalogue.json`; app chrome can also use the shadcn primitives directly.
  */
 
 export { createCherryCatalog, cherryComponents } from './registry';
-
 export { cn } from './lib/utils';
-
 export { Button, buttonVariants } from './components/ui/button';
 
 export {

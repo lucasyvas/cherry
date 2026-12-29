@@ -4,12 +4,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Card, Input, Label, createCherryCatalog } from 'cherry-ui';
 import type { CherryClientConfig, RenderedSurface } from 'cherry-sdk-react';
 import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
 import { getAccessToken, startLogin, subscribeSession } from '../lib/auth';
 import type { AuthSession } from '../lib/auth';
+import { Button, Card, Input, Label, createCherryCatalog } from '../ui';
 
 type Status = 'idle' | 'loading' | 'done' | 'error';
 type Tab = 'preview' | 'surface';

@@ -47,14 +47,6 @@ tasks:
     options:
       cache: false
 
-  catalogue-check:
-    command: cargo run --quiet --features cli --bin cherry-a2ui -- catalog validate ../cherry-ui/catalogue.json
-    inputs:
-      - src/**
-      - schema/**
-      - /libs/cherry-ui/catalogue.json
-      - '@group(rust-manifest)'
-
   clean:
     script: cargo clean -p cherry-a2ui
     options:

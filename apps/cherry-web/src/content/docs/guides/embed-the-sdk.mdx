@@ -4,8 +4,9 @@ description: Render a Cherry A2UI surface in your own React application.
 ---
 
 The client SDK turns a Cherry view into a live **A2UI v1.0** surface. `cherry-sdk-js` is the
-framework-agnostic HTTP client; `cherry-sdk-react` hosts the official `@a2ui/react` renderer;
-`cherry-ui` supplies Cherry's shadcn component implementations and catalog.
+framework-agnostic HTTP client; `cherry-sdk-react` hosts the official `@a2ui/react` renderer.
+The web app's [`src/ui` reference directory](https://github.com/lucasyvas/cherry/tree/main/apps/cherry-web/src/ui)
+supplies Cherry's shadcn component implementations and catalog in one copyable folder.
 
 ## Install and configure
 
@@ -35,7 +36,7 @@ Hand it to the React host with the catalog factory. The factory receives the sur
 pinned `catalogId`, so the renderer validates against the same catalog the server used:
 
 ```tsx
-import { createCherryCatalog } from 'cherry-ui';
+import { createCherryCatalog } from './catalog';
 import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
 const client = createCherryClient({ organizationId, appId });

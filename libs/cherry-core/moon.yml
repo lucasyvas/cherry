@@ -73,15 +73,6 @@ tasks:
       cache: false
       envFile: true
 
-  seed:
-    deps:
-      - migrate
-    command: cargo run --quiet -p cherry-core --features cli -- seed --catalogue libs/cherry-ui/catalogue.json --components-id 00000000-0000-7000-8000-000000000003 --components-name cherry-ui --app-id 00000000-0000-7000-8000-000000000004 --app-name cherry --secret-id 00000000-0000-7000-8000-000000000005 --model-id 00000000-0000-7000-8000-000000000006
-    options:
-      cache: false
-      envFile: true
-      runFromWorkspaceRoot: true
-
   clean:
     script: cargo clean -p cherry-core
     options:

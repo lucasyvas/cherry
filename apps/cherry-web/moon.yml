@@ -7,6 +7,7 @@ tasks:
   precommit:
     deps:
       - check
+      - catalogue-check
     inputs:
       - '**/*'
       - '*'
@@ -28,7 +29,6 @@ tasks:
       - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-react:check
-      - cherry-ui:check
     options:
       envFile: true
 
@@ -43,7 +43,6 @@ tasks:
       - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-react:check
-      - cherry-ui:check
     options:
       envFile: true
 
@@ -58,7 +57,6 @@ tasks:
       envFile: true
     deps:
       - cherry-sdk-react:check
-      - cherry-ui:check
       - cherry-server:ready
 
   ready:
@@ -75,6 +73,23 @@ tasks:
       internal: true
       runInCI: false
       outputStyle: 'stream'
+
+  catalogue-check:
+    deps:
+      - cherry-a2ui:check
+    command: cargo run --quiet -p cherry-a2ui --features cli --bin cherry-a2ui -- catalog validate apps/cherry-web/src/ui/catalogue.json
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+
+  seed:
+    deps:
+      - cherry-core:migrate
+    command: cargo run --quiet -p cherry-core --features cli -- seed --catalogue apps/cherry-web/src/ui/catalogue.json --components-id 00000000-0000-7000-8000-000000000003 --components-name cherry-ui --app-id 00000000-0000-7000-8000-000000000004 --app-name cherry --secret-id 00000000-0000-7000-8000-000000000005 --model-id 00000000-0000-7000-8000-000000000006
+    options:
+      cache: false
+      envFile: true
+      runFromWorkspaceRoot: true
 
   register-datasource:
     deps:

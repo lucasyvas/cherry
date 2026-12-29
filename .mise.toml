@@ -217,10 +217,6 @@ exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo 
 description = "Clean cherry-a2ui build artifacts"
 run = "mise run dev:exec 'moon run cherry-a2ui:clean'"
 
-[tasks."cherry-ui:clean"]
-description = "Clean cherry-ui build artifacts"
-run = "mise run dev:exec 'moon run cherry-ui:clean'"
-
 [tasks."cherry-sdk-js:clean"]
 description = "Clean cherry-sdk-js build artifacts"
 run = "mise run dev:exec 'moon run cherry-sdk-js:clean'"
@@ -502,7 +498,7 @@ run = "mise run cherry-web-db:reset"
 [tasks."db:seed"]
 description = "Migrate and seed every datastore"
 depends = ["cherry-db:up", "cherry-web-db:up"]
-run = "mise run dev:exec 'moon run cherry-core:seed cherry-web:register-datasource cherry-web:register-policy cherry-web:load-data'"
+run = "mise run dev:exec 'moon run cherry-web:seed cherry-web:register-datasource cherry-web:register-policy cherry-web:load-data'"
 
 [tasks."dev:up"]
 description = "Build and start the devcontainer and datastores"

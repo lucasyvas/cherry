@@ -44,8 +44,9 @@ This needs an explicit decision before publishing:
   package can work without them), and make `cherry-sdk-js` a dependency or peer.
 - A2UI still requires Zod 3 internals (`zod ^3.25.76`); encode compatible ranges and document
   the peer install command. Test both pnpm and npm resolution.
-- Consider whether any component/catalog concerns belong in a third package (see the
-  `cherry-ui` exploration note) before freezing the SDK split.
+- Consider whether any component/catalog concerns belong in a third package before freezing
+  the SDK split. The reference catalog currently lives in `apps/cherry-web/src/ui`; it would
+  be re-extracted if it becomes a published product.
 
 ## Mise publish lifecycle
 

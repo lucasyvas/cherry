@@ -11,7 +11,7 @@ property binding, template expansion, and surface state are handled by A2UI.
 ## Render a surface
 
 ```tsx
-import { createCherryCatalog } from 'cherry-ui';
+import { createCherryCatalog } from './catalog';
 
 import {
   CherrySurface,
@@ -44,7 +44,9 @@ function View({ surface, onReload }: {
 - **`onReload`** — receives the filter's `{[param]: value}` object. Merge it into your
   current params, call `client.loadView(viewId, merged)`, and store the returned surface.
 
-`cherry-ui` provides the all-Cherry shadcn catalog of 22 components. To ship your own design
+The web app's [`src/ui` reference directory](https://github.com/lucasyvas/cherry/tree/main/apps/cherry-web/src/ui)
+contains the complete all-Cherry shadcn catalog of 22 components, its A2UI registry,
+catalogue JSON, and design tokens in one folder to copy or adapt. To ship your own design
 system instead, author an A2UI catalog and a matching React catalog of
 `createComponentImplementation` component implementations, then pass its factory here.
 

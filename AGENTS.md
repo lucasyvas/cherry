@@ -18,8 +18,7 @@
 | `cherry-server` | bin | Axum v1 API, envelope, extractors, composition root, optional OpenAPI/Scalar docs |
 | `cherry-sdk-js` | pkg | Framework-agnostic TypeScript HTTP client returning materialized surfaces |
 | `cherry-sdk-react` | pkg | React host over `@a2ui/react`; builds a per-surface `MessageProcessor`, sends one `createSurface`, bridges `cherry.reloadView` |
-| `cherry-ui` | pkg | shadcn (Base UI) implementations of the 22-component Cherry A2UI catalog and design tokens |
-| `cherry-web` | app | Astro/Starlight web app: product documentation + playground; dog-food consumer of tenant zero |
+| `cherry-web` | app | Astro/Starlight web app: product documentation + playground, plus the reference shadcn catalog and design tokens under `src/ui`; dog-food consumer of tenant zero |
 
 ```
 cherry-server  → {cherry-render, cherry-core}
@@ -27,7 +26,7 @@ cherry-core    → {cherry-render, cherry-a2ui}
 cherry-render  → {cherry-ai, cherry-a2ui}
 cherry-ai      → reqwest (OpenAI-compatible chat completions)
 cherry-web → cherry-sdk-react → cherry-sdk-js
-cherry-web → cherry-ui → @a2ui/react + @a2ui/web_core
+cherry-web (src/ui) → @a2ui/react + @a2ui/web_core
 cherry-sdk-react → @a2ui/react + @a2ui/web_core
 ```
 
@@ -148,8 +147,8 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   schema/extension/role/tables/RLS/views and adds system user/cherry org. CLI runs as admin
   role then syncs app role password from config.
 - Seeding is `cherry_core::seed` through the same CLI: project supplies authored catalog and
-  stable ids into tenant zero; core carries no project values. `cherry-web` owns its
-  datasource/policy fixtures and demo data (`fixtures/*.sql`).
+  stable ids into tenant zero; core carries no project values. `cherry-web` owns its seed
+  invocation, datasource/policy fixtures, and demo data (`fixtures/*.sql`).
 
 ## Configuration
 
@@ -166,9 +165,11 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 
 ## Frontend & client SDK
 
-- A2UI owns rendering. `cherry-ui` builds a v1.0 catalog from 22 component implementations
-  mirroring `libs/cherry-ui/catalogue.json` (`screen` is root-only via `allowedParents`);
-  dynamic props receive A2UI setters; children go through A2UI resolved child lists.
+- A2UI owns rendering. `apps/cherry-web/src/ui` is the self-contained reference catalog: 22
+  component implementations, the A2UI registry, `catalogue.json` (`screen` is root-only via
+  `allowedParents`), shadcn primitives, and design tokens/styles. Dynamic props receive A2UI
+  setters; children go through A2UI resolved child lists. Docs link this single folder as the
+  copyable example.
 - `cherry-sdk-js`: thin create → render → poll HTTP client returning `RenderedSurface`; no UI
   or parser dependencies. The client binds org + app; `createView`/`loadLayout` take the
   per-view `database` binding, while saved-view reads need none.
@@ -179,7 +180,7 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 - Filter reload contract: server binds to `/ui/<param>` and sets action context `{param,
   value: {"@path": "/ui/<param>"}}`; host merges params, reloads the view, replaces surface.
 - Catalog JSON is hand-authored A2UI v1.0; `cherry-a2ui` validates it and the
-  `cherry-a2ui:catalogue-check` moon task gates drift; `cherry-ui` typechecks matching
+  `cherry-web:catalogue-check` moon task gates drift; `cherry-web` typechecks matching
   implementations. Clients build renderers from the surface's `catalogId`.
 - `cherry-web`: Astro/Starlight + React 19 + Tailwind v4; playground is a client-only React
   island over HTTP, defaults to tenant zero, overridable at build time via `PUBLIC_CHERRY_*`.
@@ -192,6 +193,8 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 - **Docs content rule:** `apps/cherry-web/src/content/docs/**` is strictly product
   documentation. Do not add repo paths, dev/mise/compose setup, local stack instructions, or
   auth-provider/implementation nuances to page content; keep those in `README.md`/`AGENTS.md`.
+  Linking the single reference UI directory (`apps/cherry-web/src/ui`) as the copyable catalog
+  example is the allowed exception.
 
 ## Development workflow
 
@@ -241,7 +244,7 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   stamping, `cargo fmt --check`, affected moon precommit). Full gate:
   `moon run :check :clippy :test-doc :test-unit :test-integration :test-e2e :build` plus
   `license:check`.
-- Licenses: AGPL-3.0-or-later for server/engine, `cherry-ui`, `cherry-web`, repo tooling;
+- Licenses: AGPL-3.0-or-later for server/engine, `cherry-web`, repo tooling;
   MIT OR Apache-2.0 for `cherry-a2ui`, `cherry-sdk-js`, `cherry-sdk-react`. Every tracked
   source file carries an SPDX header (`2026 Lucas Vasilakopoulos`); `.spdx/apply.sh` and
   `license:annotate`/`license:check` manage them.
