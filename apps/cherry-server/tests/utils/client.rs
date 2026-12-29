@@ -184,7 +184,7 @@ impl RequestBuilder {
         let mut request = Request::builder().method(self.method).uri(&self.uri);
 
         if let Some(org) = self.org {
-            request = request.header("x-organization-id", org.to_string());
+            request = request.header("x-cherry-org-id", org.to_string());
         }
 
         if let Some(token) = self.bearer {

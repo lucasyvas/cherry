@@ -9,9 +9,10 @@ use sea_query::{BinOper, Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Quer
 use sea_query_sqlx::SqlxBinder;
 use sqlx::postgres::PgTransaction;
 use sqlx::{AssertSqlSafe, PgPool};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
+use crate::OrgId;
 use crate::auth::v1::error::AuthError;
 use crate::auth::v1::model::StoredPrincipal;
 
@@ -243,6 +244,29 @@ impl AuthRepository {
         parse_scopes(stored)
     }
 
+    /// Load every scope granted directly to a principal, grouped by
+    /// organization. Stored values are parsed strictly.
+    pub(crate) async fn find_all_grant_scopes(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        principal_id: Uuid,
+    ) -> Result<HashMap<OrgId, HashSet<Scope>>> {
+        let (sql, values) = Query::select()
+            .columns([PrincipalGrants::OrgId, PrincipalGrants::Scope])
+            .from(PrincipalGrants::Table)
+            .and_where(
+                Expr::col(PrincipalGrants::PrincipalId)
+                    .binary(BinOper::Equal, Expr::val(principal_id)),
+            )
+            .build_sqlx(PostgresQueryBuilder);
+
+        let stored: Vec<(Uuid, String)> = sqlx::query_as_with(AssertSqlSafe(sql.as_str()), values)
+            .fetch_all(&mut **tx)
+            .await?;
+
+        parse_org_scopes(stored)
+    }
+
     /// Assign every live default policy to a principal. Existing assignments
     /// are preserved, so calling repeatedly is idempotent.
     pub(crate) async fn assign_default_policies(
@@ -287,6 +311,40 @@ impl AuthRepository {
             .await?;
 
         Ok(())
+    }
+
+    /// Load every scope a principal receives from its assigned live policies,
+    /// grouped by organization. Stored scope values are parsed strictly.
+    pub(crate) async fn find_all_policy_scopes(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        principal_id: Uuid,
+    ) -> Result<HashMap<OrgId, HashSet<Scope>>> {
+        let (sql, values) = Query::select()
+            .column((PolicyScopes::Table, PolicyScopes::OrgId))
+            .column((PolicyScopes::Table, PolicyScopes::Scope))
+            .from(PrincipalPolicies::Table)
+            .inner_join(
+                Policies::Table,
+                Expr::col((Policies::Table, Policies::Id))
+                    .equals((PrincipalPolicies::Table, PrincipalPolicies::PolicyId)),
+            )
+            .inner_join(
+                PolicyScopes::Table,
+                Expr::col((PolicyScopes::Table, PolicyScopes::PolicyId))
+                    .equals((Policies::Table, Policies::Id)),
+            )
+            .and_where(
+                Expr::col((PrincipalPolicies::Table, PrincipalPolicies::PrincipalId))
+                    .binary(BinOper::Equal, Expr::val(principal_id)),
+            )
+            .build_sqlx(PostgresQueryBuilder);
+
+        let stored: Vec<(Uuid, String)> = sqlx::query_as_with(AssertSqlSafe(sql.as_str()), values)
+            .fetch_all(&mut **tx)
+            .await?;
+
+        parse_org_scopes(stored)
     }
 
     /// Load the scopes a principal receives from its assigned live policies
@@ -341,4 +399,49 @@ fn parse_scopes(stored: Vec<String>) -> Result<HashSet<Scope>> {
     }
 
     Ok(scopes)
+}
+
+/// Parse stored `(org_id, scope)` rows strictly into per-organization scopes.
+fn parse_org_scopes(stored: Vec<(Uuid, String)>) -> Result<HashMap<OrgId, HashSet<Scope>>> {
+    let mut orgs: HashMap<OrgId, HashSet<Scope>> = HashMap::new();
+
+    for (org_id, value) in stored {
+        let org_id =
+            OrgId::try_from(org_id).map_err(|error| AuthError::Unexpected(Box::new(error)))?;
+
+        let scope = Scope::from_str(&value)?;
+
+        orgs.entry(org_id).or_default().insert(scope);
+    }
+
+    Ok(orgs)
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
+    use super::*;
+
+    #[test]
+    fn parse_org_scopes_groups_rows_and_rejects_invalid_values() {
+        let org = OrgId::new();
+        let other = OrgId::new();
+
+        let parsed = parse_org_scopes(vec![
+            (org.as_uuid(), "apps_read".to_string()),
+            (org.as_uuid(), "views_read".to_string()),
+            (other.as_uuid(), "apps_read".to_string()),
+        ])
+        .unwrap();
+
+        assert_eq!(
+            parsed.get(&org),
+            Some(&HashSet::from([Scope::AppsRead, Scope::ViewsRead]))
+        );
+
+        assert_eq!(parsed.get(&other), Some(&HashSet::from([Scope::AppsRead])));
+        assert!(parse_org_scopes(vec![(org.as_uuid(), "not_a_scope".to_string())]).is_err());
+        assert!(parse_org_scopes(vec![(Uuid::nil(), "apps_read".to_string())]).is_err());
+    }
 }

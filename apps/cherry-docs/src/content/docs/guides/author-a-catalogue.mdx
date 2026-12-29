@@ -74,7 +74,7 @@ register it. Create a catalogue with its first version:
 
 ```sh
 curl -sS -X POST http://127.0.0.1:3000/v1/components \
-  -H "X-Organization-Id: $ORG" \
+  -H "X-Cherry-Org-Id: $ORG" \
   -H 'content-type: application/json' \
   -d @catalog.json
 ```
@@ -84,7 +84,7 @@ as your design system evolves:
 
 ```sh
 curl -sS -X POST http://127.0.0.1:3000/v1/components/$COMPONENTS_ID/versions \
-  -H "X-Organization-Id: $ORG" \
+  -H "X-Cherry-Org-Id: $ORG" \
   -H 'content-type: application/json' \
   -d '{ "catalogue": { "protocolVersion": "1.0", "catalogId": "…", "components": { … } } }'
 ```

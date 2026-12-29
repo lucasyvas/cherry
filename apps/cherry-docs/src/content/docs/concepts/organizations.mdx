@@ -11,7 +11,7 @@ serve many organizations, and each organization's data is isolated from the othe
 All tenant-scoped routes require an organization id:
 
 ```http
-X-Organization-Id: <organization-id>
+X-Cherry-Org-Id: <organization-id>
 ```
 
 The value must be a **UUID v7**. A missing or malformed header is a `400` with an error

@@ -49,7 +49,7 @@ curl -sS -X POST http://127.0.0.1:3000/v1/organizations \
   -d '{"name": "Acme"}'
 ```
 
-The response includes the new organization id. Send it as `X-Organization-Id` on every
+The response includes the new organization id. Send it as `X-Cherry-Org-Id` on every
 tenant-scoped request.
 
 `CHERRY_TOKEN` is an access token from the identity provider configured for the server; see

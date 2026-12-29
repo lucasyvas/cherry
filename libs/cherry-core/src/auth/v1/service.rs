@@ -6,7 +6,7 @@
 //! org-scoped grants.
 
 use ::uuid::Uuid;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::OrgId;
@@ -185,6 +185,40 @@ impl AuthService {
         Ok(scopes)
     }
 
+    /// Load every organization's effective scopes for a principal: direct
+    /// grants unioned with scopes from assigned live policies, grouped by
+    /// organization.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AuthError::Unexpected`] on database failure or a malformed
+    /// stored scope.
+    pub async fn all_org_scopes(
+        &self,
+        actor: Actor,
+        principal_id: PrincipalId,
+    ) -> Result<HashMap<OrgId, HashSet<Scope>>, AuthError> {
+        let mut tx = Tx::admin(self.repository.pool(), actor, None).await?;
+        let raw = tx.inner().await?;
+
+        let mut orgs = self
+            .repository
+            .find_all_grant_scopes(raw, principal_id.as_uuid())
+            .await?;
+
+        for (org_id, scopes) in self
+            .repository
+            .find_all_policy_scopes(raw, principal_id.as_uuid())
+            .await?
+        {
+            orgs.entry(org_id).or_default().extend(scopes);
+        }
+
+        tx.commit().await?;
+
+        Ok(orgs)
+    }
+
     /// Find the live principal for `subject`, inserting and re-reading it when
     /// absent. A concurrent first insert may win; the second read returns the
     /// winning row so both requests resolve to the same principal.
@@ -260,5 +294,7 @@ mod tests {
                 .await
                 .is_err()
         );
+
+        assert!(service.all_org_scopes(actor, principal_id).await.is_err());
     }
 }

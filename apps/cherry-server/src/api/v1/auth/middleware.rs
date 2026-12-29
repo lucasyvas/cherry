@@ -14,7 +14,7 @@ use cherry_core::V1Services;
 use cherry_core::auth::{AuthenticatedPrincipal, PrincipalClaims, Scope};
 use cherry_core::db::Actor;
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{AuthState, VerifyError};
@@ -54,13 +54,12 @@ impl AdminContext {
     }
 }
 
-/// An org-scoped authenticated context: a non-admin principal with a valid
-/// organization header and the scopes granted to it for that organization.
+/// An org-scoped authenticated context: a non-admin principal and the scopes
+/// granted to it, grouped by the organizations it can access.
 #[derive(Debug, Clone)]
 pub struct ScopedContext {
     principal: AuthenticatedPrincipal,
-    org_id: OrgId,
-    scopes: HashSet<Scope>,
+    orgs: HashMap<OrgId, HashSet<Scope>>,
 }
 
 impl ScopedContext {
@@ -74,14 +73,14 @@ impl ScopedContext {
         Actor::Principal(self.principal.id())
     }
 
-    /// This context's organization id.
-    pub fn org_id(&self) -> OrgId {
-        self.org_id
+    /// The scopes granted to the principal for `org_id`, when it has any.
+    pub fn org_scopes(&self, org_id: OrgId) -> Option<&HashSet<Scope>> {
+        self.orgs.get(&org_id)
     }
 
-    /// The scopes granted to the principal for this organization.
-    pub fn scopes(&self) -> &HashSet<Scope> {
-        &self.scopes
+    /// The organizations the principal has grants in, and their scopes.
+    pub fn orgs(&self) -> &HashMap<OrgId, HashSet<Scope>> {
+        &self.orgs
     }
 
     /// Whether this context is the global admin branch (always false here).
@@ -96,26 +95,20 @@ impl ScopedContext {
 
     /// Whether the principal holds `scope` for `org_id`.
     pub fn has_scope(&self, org_id: OrgId, scope: Scope) -> bool {
-        self.org_id == org_id && self.scopes.contains(&scope)
+        self.org_scopes(org_id)
+            .is_some_and(|scopes| scopes.contains(&scope))
     }
 
     /// Require every scope in `scopes` for `org_id`, returning a
-    /// machine-readable denial when any grant is missing or the context belongs
-    /// to another organization.
+    /// machine-readable denial when any grant is missing.
     pub fn authorize(&self, org_id: OrgId, scopes: impl AsRef<[Scope]>) -> Result<(), ScopeDenied> {
         let required = scopes.as_ref();
+        let empty = HashSet::new();
+        let current = self.orgs.get(&org_id).unwrap_or(&empty);
 
-        if self.org_id == org_id && required.iter().all(|scope| self.scopes.contains(scope)) {
+        if required.iter().all(|scope| current.contains(scope)) {
             return Ok(());
         }
-
-        let empty = HashSet::new();
-
-        let current = if self.org_id == org_id {
-            &self.scopes
-        } else {
-            &empty
-        };
 
         Err(ScopeDenied::new(org_id, required.iter().copied(), current))
     }
@@ -294,9 +287,9 @@ where
     }
 }
 
-/// A scoped-only extractor: succeeds for a non-admin principal with a parsed
-/// org header and its database-loaded grants. Admins have no scoped branch, so
-/// this extractor rejects them with `403`.
+/// A scoped-only extractor: succeeds for a non-admin principal with a valid
+/// org header and its database-loaded grants across every organization.
+/// Admins have no scoped branch, so this extractor rejects them with `403`.
 impl FromRequestParts<V1Services> for ScopedContext {
     type Rejection = Response;
 
@@ -310,20 +303,17 @@ impl FromRequestParts<V1Services> for ScopedContext {
             return Err(forbidden("scoped access required"));
         }
 
-        let OrgIdExtractor(org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
-        let scopes = load_org_scopes(state, &principal, org_id).await?;
+        let OrgIdExtractor(_org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
+        let orgs = load_org_scopes(state, &principal).await?;
 
-        Ok(Self {
-            principal,
-            org_id,
-            scopes,
-        })
+        Ok(Self { principal, orgs })
     }
 }
 
 /// The either-branch extractor: admins become [`AuthContext::Admin`] and
-/// everyone else becomes [`AuthContext::Scoped`] with their org header's
-/// database grants loaded.
+/// everyone else becomes [`AuthContext::Scoped`] with their database-loaded
+/// grants across every organization. Non-admin requests still require a valid
+/// org header.
 impl FromRequestParts<V1Services> for AuthContext {
     type Rejection = Response;
 
@@ -337,28 +327,23 @@ impl FromRequestParts<V1Services> for AuthContext {
             return Ok(Self::Admin(AdminContext::new(principal)));
         }
 
-        let OrgIdExtractor(org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
-        let scopes = load_org_scopes(state, &principal, org_id).await?;
+        let OrgIdExtractor(_org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
+        let orgs = load_org_scopes(state, &principal).await?;
 
-        Ok(Self::Scoped(ScopedContext {
-            principal,
-            org_id,
-            scopes,
-        }))
+        Ok(Self::Scoped(ScopedContext { principal, orgs }))
     }
 }
 
 async fn load_org_scopes(
     state: &V1Services,
     principal: &AuthenticatedPrincipal,
-    org_id: OrgId,
-) -> Result<HashSet<Scope>, Response> {
+) -> Result<HashMap<OrgId, HashSet<Scope>>, Response> {
     match state
         .auth
-        .org_scopes(Actor::System, principal.id(), org_id)
+        .all_org_scopes(Actor::System, principal.id())
         .await
     {
-        Ok(scopes) => Ok(scopes),
+        Ok(orgs) => Ok(orgs),
 
         Err(error) => {
             tracing::error!(%error, "loading organization scopes failed");
@@ -527,13 +512,12 @@ mod tests {
 
         let context = ScopedContext {
             principal,
-            org_id,
-            scopes: scopes.clone(),
+            orgs: HashMap::from([(org_id, scopes.clone())]),
         };
 
         assert_eq!(context.principal().id(), id);
-        assert_eq!(context.org_id(), org_id);
-        assert_eq!(context.scopes(), &scopes);
+        assert_eq!(context.org_scopes(org_id), Some(&scopes));
+        assert_eq!(context.orgs().len(), 1);
         assert!(!context.is_admin());
         assert!(!context.claims().is_admin());
         assert!(actor_matches(context.actor(), id));
@@ -555,6 +539,32 @@ mod tests {
     }
 
     #[test]
+    fn scoped_context_tracks_multiple_organizations() {
+        let principal = principal(false);
+        let org_id = OrgId::new();
+        let other_org = OrgId::new();
+
+        let context = ScopedContext {
+            principal,
+            orgs: HashMap::from([
+                (org_id, HashSet::from([Scope::AppsRead])),
+                (other_org, HashSet::from([Scope::ViewsRead])),
+            ]),
+        };
+
+        assert!(context.has_scope(org_id, Scope::AppsRead));
+        assert!(context.has_scope(other_org, Scope::ViewsRead));
+        assert!(!context.has_scope(other_org, Scope::AppsRead));
+        assert!(context.authorize(org_id, [Scope::AppsRead]).is_ok());
+        assert!(context.authorize(other_org, [Scope::ViewsRead]).is_ok());
+
+        let denied = context.authorize(other_org, [Scope::AppsRead]).unwrap_err();
+
+        assert_eq!(denied.org_id, other_org);
+        assert_eq!(denied.current, vec![Scope::ViewsRead]);
+    }
+
+    #[test]
     fn auth_context_dispatches_admin_and_scoped_branches() {
         let org_id = OrgId::new();
         let admin_principal = principal(true);
@@ -573,8 +583,7 @@ mod tests {
 
         let scoped = AuthContext::Scoped(ScopedContext {
             principal: scoped_principal,
-            org_id,
-            scopes: HashSet::from([Scope::AppsRead]),
+            orgs: HashMap::from([(org_id, HashSet::from([Scope::AppsRead]))]),
         });
 
         assert_eq!(scoped.principal().id(), scoped_id);
@@ -766,7 +775,7 @@ mod more_tests {
         let mut builder = Request::builder().uri("/v1/test");
 
         if let Some(org) = org {
-            builder = builder.header("x-organization-id", org.to_string());
+            builder = builder.header("x-cherry-org-id", org.to_string());
         }
 
         let (mut parts, _) = builder.body(Body::empty()).unwrap().into_parts();

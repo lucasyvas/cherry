@@ -23,7 +23,7 @@ export APP=<app-id>
 
    ```sh
    curl -sS -X POST "$BASE/apps/$APP/views" \
-     -H "X-Organization-Id: $ORG" \
+     -H "X-Cherry-Org-Id: $ORG" \
      -H 'content-type: application/json' \
      -d '{"prompt": "list my recent orders", "database": "<database-name>"}'
    ```
@@ -32,7 +32,7 @@ export APP=<app-id>
 
    ```sh
    curl -sS -X POST "$BASE/apps/$APP/views/$VIEW_ID/render" \
-     -H "X-Organization-Id: $ORG"
+     -H "X-Cherry-Org-Id: $ORG"
    ```
 
    The server responds `202 Accepted` immediately.
@@ -41,7 +41,7 @@ export APP=<app-id>
 
    ```sh
    curl -sS "$BASE/apps/$APP/views/$VIEW_ID" \
-     -H "X-Organization-Id: $ORG"
+     -H "X-Cherry-Org-Id: $ORG"
    ```
 
 </Steps>

@@ -43,7 +43,7 @@ export type AccessTokenSource =
 
 /** The client configuration: the org/app to talk to. */
 export interface CherryClientConfig {
-  /** The `x-organization-id` header value. */
+  /** The `x-cherry-org-id` header value. */
   organizationId: string;
   /** The app whose inherited catalogue and views are used. */
   appId: string;
@@ -277,7 +277,7 @@ export function createCherryClient<TCatalogue = Record<string, unknown>>(
   async function headers(extra?: HeadersInit): Promise<Headers> {
     const headers = new Headers({
       'Content-Type': 'application/json',
-      'x-organization-id': config.organizationId,
+      'x-cherry-org-id': config.organizationId,
     });
 
     const source = config.accessToken;

@@ -18,7 +18,7 @@ use thiserror::Error;
 use crate::api::v1::responses::{ResponseError, error_response};
 
 /// The header carrying the org id.
-const ORG_HEADER: &str = "x-organization-id";
+const ORG_HEADER: &str = "x-cherry-org-id";
 
 /// The required org header, described for the OpenAPI spec. A schema-only type:
 /// the real extraction is [`OrgId`].
@@ -28,7 +28,7 @@ const ORG_HEADER: &str = "x-organization-id";
 #[allow(dead_code, reason = "OpenAPI schema type; never instantiated")]
 pub struct OrgHeaderParam {
     /// The organization id (UUID).
-    #[param(rename = "x-organization-id")]
+    #[param(rename = "x-cherry-org-id")]
     pub organization_id: String,
 }
 
@@ -48,7 +48,7 @@ pub struct PaginationParams {
     pub after: Option<String>,
 }
 
-/// The org from the `x-organization-id` header (v7; 400 on missing/malformed).
+/// The org from the `x-cherry-org-id` header (v7; 400 on missing/malformed).
 pub struct OrgId(pub cherry_core::OrgId);
 
 impl<S> FromRequestParts<S> for OrgId
@@ -67,7 +67,7 @@ where
                 error_response(
                     StatusCode::BAD_REQUEST,
                     ResponseError {
-                        message: "x-organization-id is missing or not a uuid v7".to_string(),
+                        message: "x-cherry-org-id is missing or not a uuid v7".to_string(),
                         context: None,
                     },
                 )

@@ -184,6 +184,27 @@ async fn scoped_grants_are_org_and_scope_specific() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn non_admin_with_grants_in_multiple_orgs_can_use_either_header() {
+    let harness = Harness::new().await;
+    let principal = harness.new_principal().await;
+    let org = harness.admin_create_org().await;
+    let other_org = harness.admin_create_org().await;
+
+    harness
+        .grant(&principal.subject, org, &[Scope::ComponentsRead])
+        .await;
+
+    harness
+        .grant(&principal.subject, other_org, &[Scope::ComponentsRead])
+        .await;
+
+    for org in [org, other_org] {
+        let response = principal.client.get("/v1/components").org(org).send().await;
+        assert_eq!(response.status, StatusCode::OK);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn admin_can_access_any_org_without_grants() {
     let harness = Harness::new().await;
     let org = harness.admin_create_org().await;
@@ -687,7 +708,7 @@ async fn invalid_org_header_is_still_bad_request_for_authenticated_principals() 
     let response = harness
         .non_admin_client()
         .get("/v1/components")
-        .header("x-organization-id", "not-a-uuid")
+        .header("x-cherry-org-id", "not-a-uuid")
         .send()
         .await;
 

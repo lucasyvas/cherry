@@ -55,7 +55,9 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 ## Tenancy, auth, transactions, secrets
 
 - Scope is the organization only; app id is in the path. `OrgId` extractor reads
-  `X-Organization-Id` (UUID v7, `400` on missing/malformed); no middleware/task-local.
+  `X-Cherry-Org-Id` (UUID v7, `400` on missing/malformed); no middleware/task-local.
+  The scoped auth context maps every organization the principal has grants in to its
+  effective scopes; the header selects the request's organization.
 - One non-superuser DB role (`cherry`), `FORCE ROW LEVEL SECURITY`; compose superuser is
   only for migrations. Server handles auth + DB claims/grants; RLS is containment.
 - Session vars `app.organization_id` / `app.principal_id` on every transaction; `''` is the

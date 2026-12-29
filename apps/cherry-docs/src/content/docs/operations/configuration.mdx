@@ -31,7 +31,7 @@ a Cherry principal. Authorization is database-backed: the principal's admin clai
 organization grants determine access, and other token claims are ignored.
 
 Admins bypass organization scope checks. Non-admin principals need explicit grants for the
-organization named in `X-Organization-Id`.
+organization named in `X-Cherry-Org-Id`.
 
 :::caution
 Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the

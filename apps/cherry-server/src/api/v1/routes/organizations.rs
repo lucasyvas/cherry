@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Organizations routes: creation and the organization's own lifecycle. These
-//! endpoints are tenant roots, so they carry no `x-organization-id` header and
+//! endpoints are tenant roots, so they carry no `x-cherry-org-id` header and
 //! are addressed purely by id.
 
 use axum::Router;

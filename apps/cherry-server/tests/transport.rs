@@ -61,7 +61,7 @@ async fn rejects_a_missing_or_malformed_org_header() {
         harness
             .non_admin_client()
             .get("/v1/components")
-            .header("x-organization-id", "not-a-uuid")
+            .header("x-cherry-org-id", "not-a-uuid")
             .send()
             .await
             .status,
