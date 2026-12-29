@@ -36,6 +36,12 @@ The connection URL is stored encrypted at rest and is never returned over the AP
 `CHERRY_ENCRYPTION_KEY` stable; rotating it later invalidates stored secrets.
 </Aside>
 
+While any live view using a database has a rendered layout, its `schema` and `dialect` are
+locked. The `name` and connection `url` can still be updated — for example to rotate
+credentials — but the new target must use the same effective schema. See
+[Backwards compatibility](/guides/backwards-compatibility/) for safe database migration and
+connection-rotation practices.
+
 ## What the agent can do
 
 To build a layout, the engine introspects your schema, composes a query from the view's

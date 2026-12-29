@@ -91,5 +91,7 @@ curl -sS -X POST http://127.0.0.1:3000/v1/components/$COMPONENTS_ID/versions \
 
 :::note
 Versions are append-only and views stay **pinned** to the version they were validated
-against, so shipping a new version never breaks an existing view.
+against, so shipping a new version never breaks an existing view. Keep changes additive
+within a `catalogId`, and see [Backwards compatibility](/guides/backwards-compatibility/) before
+making a breaking component change or shipping a new renderer.
 :::

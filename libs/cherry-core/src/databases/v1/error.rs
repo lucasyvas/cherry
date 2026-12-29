@@ -5,6 +5,7 @@
 
 use std::error::Error as StdError;
 
+use crate::databases::DatabaseId;
 use crate::db::{is_restrict_violation, is_unique_violation};
 use crate::error::Error;
 
@@ -22,6 +23,11 @@ pub enum DatabasesError {
     /// The database is still referenced by live views.
     #[error("database still referenced by live views")]
     HasViews,
+
+    /// The database's schema or dialect would change after a view has a
+    /// rendered layout.
+    #[error("database schema or dialect cannot change after a view has been rendered")]
+    HasRenderedViews(DatabaseId),
 
     /// The requested dialect is not a supported form (the value is carried as
     /// context, not interpolated into the message).

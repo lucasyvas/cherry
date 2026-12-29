@@ -39,6 +39,7 @@ parameter values, receives the materialized surface, and renders it with a fresh
 processor.
 
 The layout being rebuilt on every read is what lets one saved view react to filters and new
-data without recompiling. See [The A2UI surface](/concepts/a2ui/) for the surface shape, the
-[HTTP API](/http-api/) for shared conventions, and the server's OpenAPI reference for the
-routes.
+data without recompiling. Updating a view's prompt or database does not overwrite its existing
+layouts — re-render to apply the change. See [Backwards compatibility](/guides/backwards-compatibility/)
+for evolving databases, catalogues, and rendered views safely, [The A2UI surface](/concepts/a2ui/)
+for the surface shape, and the [HTTP API](/http-api/) for shared conventions.

@@ -11,12 +11,14 @@ use sea_query_sqlx::SqlxBinder;
 use sqlx::AssertSqlSafe;
 use sqlx::PgPool;
 use sqlx::postgres::PgTransaction;
+use uuid::Uuid;
 
 use crate::OrgId;
 use crate::databases::v1::error::DatabasesError;
 use crate::databases::v1::model::Database;
 use crate::databases::v1::schema::{self, DATABASES_COLUMNS, DatabaseId, Databases, Name};
 use crate::pagination::{Cursor, Page, Pagination};
+use crate::views::v1::schema::{ViewLayouts, Views};
 
 /// The repository's result channel: the databases domain's error.
 type Result<T> = std::result::Result<T, DatabasesError>;
@@ -170,6 +172,45 @@ impl DatabasesRepository {
             pagination.limit(),
             |database| Cursor::encode(&database.id),
         )?)
+    }
+
+    /// Whether any live view bound to the database has a rendered layout.
+    /// Layouts were generated against the database's schema and dialect, so
+    /// their presence locks those fields in the service.
+    pub async fn has_rendered_views(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        org_id: OrgId,
+        database_id: DatabaseId,
+    ) -> Result<bool> {
+        let (sql, values) = Query::select()
+            .column((Views::Table, Views::Id))
+            .from(Views::Table)
+            .inner_join(
+                ViewLayouts::Table,
+                Expr::col((Views::Table, Views::Id))
+                    .equals((ViewLayouts::Table, ViewLayouts::ViewId)),
+            )
+            .and_where(
+                Expr::col((Views::Table, Views::OrgId))
+                    .binary(BinOper::Equal, Expr::val(org_id.as_uuid())),
+            )
+            .and_where(
+                Expr::col((Views::Table, Views::DatabaseId))
+                    .binary(BinOper::Equal, Expr::val(database_id.as_uuid())),
+            )
+            .and_where(
+                Expr::col((ViewLayouts::Table, ViewLayouts::OrgId))
+                    .binary(BinOper::Equal, Expr::val(org_id.as_uuid())),
+            )
+            .limit(1)
+            .build_sqlx(PostgresQueryBuilder);
+
+        let found: Option<Uuid> = sqlx::query_scalar_with(AssertSqlSafe(sql.as_str()), values)
+            .fetch_optional(&mut **tx)
+            .await?;
+
+        Ok(found.is_some())
     }
 
     /// Update a definition in place by id, returning the persisted row. A

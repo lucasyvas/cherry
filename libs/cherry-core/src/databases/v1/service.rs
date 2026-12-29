@@ -44,7 +44,9 @@ impl DatabasesService {
     /// URL is encrypted into the secrets store and the definition upserted to
     /// reference it. Registering an existing name re-encrypts the current
     /// secret in place (so its id — and any views referencing it — stay
-    /// stable) instead of churning a new row.
+    /// stable) instead of churning a new row. Changing `schema` or `dialect`
+    /// is rejected (`HasRenderedViews`) once any view bound to the database
+    /// has a rendered layout.
     ///
     /// One org-born transaction carries the whole flow: the definition row is
     /// org-scoped (RLS contains the read + upsert), and the secret ops are an
@@ -72,6 +74,16 @@ impl DatabasesService {
             .repository
             .find_by_name(tx.inner().await?, &name)
             .await?;
+
+        if let Some(existing) = &existing
+            && definition_changed(existing, Some(&schema), Some(dialect))
+            && self
+                .repository
+                .has_rendered_views(tx.inner().await?, org_id, existing.id)
+                .await?
+        {
+            return Err(DatabasesError::HasRenderedViews(existing.id));
+        }
 
         // Admin-scoped dip: store a new secret, or re-encrypt the existing one
         // in place.
@@ -207,7 +219,8 @@ impl DatabasesService {
     /// unchanged. The URL, when present, is re-encrypted into the existing
     /// secret (so `secret_id` — and any views referencing the definition — stay
     /// stable) and the row updated in place. A missing definition is
-    /// `NotFound`; a name already taken is `NameConflict`.
+    /// `NotFound`; a name already taken is `NameConflict`; changing `schema`
+    /// or `dialect` after a view has a rendered layout is `HasRenderedViews`.
     #[expect(
         clippy::too_many_arguments,
         reason = "the optional fields mirror the database's mutable columns"
@@ -230,6 +243,15 @@ impl DatabasesService {
             .find_by_id(tx.inner().await?, org_id, database_id)
             .await?
             .ok_or(DatabasesError::NotFound)?;
+
+        if definition_changed(&existing, schema.as_ref(), dialect)
+            && self
+                .repository
+                .has_rendered_views(tx.inner().await?, org_id, database_id)
+                .await?
+        {
+            return Err(DatabasesError::HasRenderedViews(database_id));
+        }
 
         if let Some(url) = url {
             let mut admin = tx.as_admin();
@@ -279,4 +301,15 @@ impl DatabasesService {
 
         Ok(())
     }
+}
+
+/// Whether a registration or update would change the persisted schema or
+/// dialect. Omitted fields are not changes.
+fn definition_changed(
+    existing: &Database,
+    schema: Option<&Schema>,
+    dialect: Option<Dialect>,
+) -> bool {
+    schema.is_some_and(|schema| schema != &existing.schema)
+        || dialect.is_some_and(|dialect| dialect != existing.dialect)
 }

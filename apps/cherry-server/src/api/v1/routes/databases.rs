@@ -86,7 +86,7 @@ pub fn router() -> Router<V1Services> {
 /// Register (or update) a database definition for the request's org. The
 /// dialect is deserialized as the canonical `POSTGRES` enum value (any other
 /// spelling is a 400 envelope via [`ValidJson`]); the definition is upserted
-/// by name.
+/// by name. Changing `schema` or `dialect` after a view has rendered is `409`.
 #[cfg_attr(
     feature = "openapi",
     utoipa::path(
@@ -95,12 +95,13 @@ pub fn router() -> Router<V1Services> {
         tag = "Databases",
         operation_id = "registerDatabase",
         summary = "Register a database",
-        description = "Registers a database definition, or updates the existing definition with the same name.",
+        description = "Registers a database definition, or updates the existing definition with the same name. The schema and dialect cannot change after a view has rendered.",
         params(OrgHeaderParam),
         request_body = RegisterDatabase,
         responses(
             (status = 201, description = "The registered database definition", body = DataResponse<Database>),
-            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse)
+            (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
+            (status = 409, description = "The database has rendered views and its schema or dialect differs", body = ErrorResponse)
         )
     )
 )]
@@ -112,7 +113,7 @@ pub(crate) async fn register_database(
 ) -> HandlerResult<Database> {
     auth.authorize(org_id, [Scope::DatabasesWrite])?;
 
-    let database = databases
+    match databases
         .register(
             None,
             auth.actor(),
@@ -122,9 +123,16 @@ pub(crate) async fn register_database(
             body.schema,
             body.dialect,
         )
-        .await?;
+        .await
+    {
+        Ok(database) => Ok(Response::Success(StatusCode::CREATED, database)),
 
-    Ok(Response::Success(StatusCode::CREATED, database))
+        Err(DatabasesError::HasRenderedViews(database_id)) => {
+            Ok(database_schema_locked(database_id))
+        }
+
+        Err(err) => Err(err.into()),
+    }
 }
 
 /// The org's database definitions, newest first.
@@ -197,7 +205,8 @@ pub(crate) async fn get_database(
 }
 
 /// Update a database definition by id. `404` when it does not exist; `409`
-/// when another definition already carries the name.
+/// when another definition already carries the name, or when changing `schema`
+/// or `dialect` after a view has rendered.
 #[cfg_attr(
     feature = "openapi",
     utoipa::path(
@@ -206,7 +215,7 @@ pub(crate) async fn get_database(
         tag = "Databases",
         operation_id = "updateDatabase",
         summary = "Update a database",
-        description = "Updates the database definition's name, connection, schema, or dialect.",
+        description = "Updates the database definition's name, connection, schema, or dialect. The schema and dialect cannot change after a view has rendered.",
         params(
             OrgHeaderParam,
             ("database_id" = String, Path, description = "The database definition id (UUID).")
@@ -216,7 +225,7 @@ pub(crate) async fn get_database(
             (status = 200, description = "The updated database definition", body = DataResponse<Database>),
             (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
             (status = 404, description = "Database not found", body = ErrorResponse),
-            (status = 409, description = "A database with that name already exists", body = ErrorResponse)
+            (status = 409, description = "A database with that name already exists, or the database has rendered views and its schema or dialect differs", body = ErrorResponse)
         )
     )
 )]
@@ -251,6 +260,10 @@ pub(crate) async fn update_database(
             "a database with that name already exists",
             Some(json!({ "database_id": database_id })),
         )),
+
+        Err(DatabasesError::HasRenderedViews(database_id)) => {
+            Ok(database_schema_locked(database_id))
+        }
 
         Err(err) => Err(err.into()),
     }
@@ -315,6 +328,19 @@ where
     Response::error(
         StatusCode::NOT_FOUND,
         "database not found",
+        Some(json!({ "database_id": database_id })),
+    )
+}
+
+/// The `409` envelope for changing a database definition's schema or dialect
+/// after one of its views has a rendered layout.
+fn database_schema_locked<T>(database_id: DatabaseId) -> Response<T>
+where
+    T: serde::Serialize,
+{
+    Response::error(
+        StatusCode::CONFLICT,
+        "database schema or dialect cannot change after a view has been rendered",
         Some(json!({ "database_id": database_id })),
     )
 }

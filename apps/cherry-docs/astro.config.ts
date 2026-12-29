@@ -87,6 +87,7 @@ export default defineConfig({
             { label: 'Render your first view', link: '/guides/render-your-first-view/' },
             { label: 'Connect a database', link: '/guides/connect-a-database/' },
             { label: 'Author a catalogue', link: '/guides/author-a-catalogue/' },
+            { label: 'Backwards compatibility', link: '/guides/backwards-compatibility/' },
             { label: 'Embed the SDK', link: '/guides/embed-the-sdk/' },
           ],
         },

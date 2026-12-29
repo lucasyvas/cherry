@@ -1,0 +1,124 @@
+---
+title: Backwards compatibility
+description: Built-in protections and client responsibilities when evolving databases, catalogues, and views.
+---
+
+Cherry keeps saved views usable across routine changes, but it does not control the external
+database you connect or the renderer in your application. Backwards compatibility is shared:
+Cherry protects its own records, while you keep the database contract and client renderer
+compatible with what is already deployed.
+
+## Built-in protections
+
+### Catalogues
+
+- Catalogue versions are **append-only snapshots**. Each rendered layout is pinned to the
+  exact version it was generated and validated against.
+- Adding a new catalogue version never rewrites or blanks an existing view. An unversioned
+  read returns the newest version that already has a layout; if none has a layout yet, it
+  falls back to the latest version with `layout: null`.
+- A version pinned by a live view cannot be deleted (`409 Conflict`), and a catalogue must
+  keep at least one version.
+- A catalogue cannot be deleted while a live app references it.
+- Surfaces are validated against the pinned catalogue when generated and again when
+  materialized. Each resulting surface carries its `catalogId`.
+
+### Databases
+
+- Cherry's agent only runs a single read-only query per view and never writes to the
+  connected database. Use a least-privilege read-only role so the database enforces this too.
+- While any live view bound to a database has a rendered layout, the definition's `schema`
+  and `dialect` are **locked**. A `PATCH`, or re-registering the same name, that would change
+  either returns `409 Conflict`. Repeating the current values is accepted.
+- The database's **name** and connection **url** remain mutable. The URL is encrypted at
+  rest and is never returned over the API.
+- A database cannot be deleted while live views reference it.
+
+### Views, apps, and models
+
+- Updating a view's `prompt` or `database` binding leaves existing layouts in place; re-render
+  the view to regenerate them for the new intent or binding.
+- Deleting a view removes its layouts; a new view starts unrendered.
+- A view's query parameters are part of its saved layout: a supplied parameter the query does
+  not use is rejected with `400`, and every filter parameter must appear in the query as a
+  bare `{{name}}` token.
+- An app is born bound to a catalogue and cannot be deleted while it has live views. Changing
+  an app's `model` affects future renders only; existing layouts stay pinned.
+
+## Your responsibilities
+
+### Keep the external database contract stable
+
+Locking a definition's `schema` and `dialect` does **not** lock the external database itself.
+Cherry reads stored queries fresh on every view load, so a table or column that is renamed,
+dropped, retyped, or given incompatible data can make an existing view fail or return
+unexpected results. Cherry cannot detect or prevent changes made directly to your database.
+
+- Treat the tables, views, columns, and types used by Cherry views as a public contract.
+- Prefer stable database views or functions as a compatibility layer over underlying tables.
+- Use expand-and-contract migrations: add the new shape, keep the old shape working, re-render
+  and verify affected views, then remove the old shape.
+- Run a smoke read of affected views after a migration. A stored layout that cannot run is a
+  server error, not a silent fallback.
+
+### Rotate connections without changing the target
+
+Changing a database `url` is intended for credential, host, or connection-pool rotation. The
+new target must have the same effective schema, data shape, and permissions. If you point it
+at a materially different database, existing layouts may fail or show different data; re-render
+the affected views.
+
+When you need a different schema shape, prefer a new database definition with a new name:
+
+1. Register the new database definition.
+2. Update affected views to reference it and re-render them.
+3. Delete the old definition once no live views reference it.
+
+### Keep catalogue changes compatible
+
+The client renderer must understand the components in the catalogue version a layout was
+generated against. Cherry cannot verify what a client has deployed.
+
+- Within one `catalogId`, make additive changes: add components and optional properties, and
+  keep existing names and meanings stable. Do not rename, remove, or repurpose a component or
+  property that existing layouts may already use.
+- Use a **new `catalogId`** for a breaking component or protocol change, and ship a matching
+  renderer catalog before rendering views against that version.
+- Route each surface using its `catalogId` to the matching renderer catalog. An unknown
+  component is a validation error, not a fallback component.
+- Update your renderer and SDK before asking the server to render views against a new version.
+  Existing views remain pinned to their old version until re-rendered.
+
+### Re-render deliberately
+
+Existing layouts are snapshots; changing a resource definition does not silently rewrite
+them. Re-render when you want a view to adopt:
+
+- a new catalogue version,
+- a new prompt or database binding,
+- a materially different database target or schema shape, or
+- a new app model.
+
+After starting a render, poll the view until its layout is no longer `null`. Use the
+unversioned read for the newest rendered version, or request an exact catalogue version when
+your client needs a specific contract.
+
+### Keep resource handles stable
+
+A database `name` is the lookup handle for creating views and ad-hoc generation. Renaming a
+database keeps its id, so saved views remain bound, but any script, SDK call, or operator
+workflow using the old name must be updated. Catalogues are also identified by a stable
+`catalogId`; changing it is a breaking client change.
+
+## Compatibility checklist
+
+| Change | Server protection | Your responsibility |
+| --- | --- | --- |
+| Add a catalogue version | Existing views stay pinned | Keep changes additive under the same `catalogId`, deploy matching renderer support, re-render when ready |
+| Breaking catalogue change | Pinned layouts remain intact | Use a new `catalogId`, ship the renderer first, then render against the new version |
+| Change database `schema` or `dialect` | Locked with `409` once a view has rendered | Make changes before rendering, or use a new database definition |
+| Rotate database `url` | Allowed | Keep the same effective schema and data shape; re-render after material changes |
+| Rename database | Allowed; saved views keep the id | Update clients and scripts that look it up by name |
+| Change external tables or columns | Not enforceable by Cherry | Use compatibility views and expand-and-contract migrations; verify and re-render views |
+| Update view prompt or database binding | Allowed; existing layouts stay | Re-render the view to apply the change |
+| Delete a database, catalogue, app, or pinned version | Blocked with `409` | Remove or repoint dependents first |

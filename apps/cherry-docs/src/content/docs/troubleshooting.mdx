@@ -25,7 +25,10 @@ A resource with live dependents cannot be deleted:
 - an organization with live dependents,
 - a catalogue's **last** version.
 
-Remove or move dependents first.
+A database's `schema` or `dialect` also cannot change while one of its live views has a
+rendered layout; the `url` and `name` remain mutable. Remove or move dependents first, or
+create a new database definition for a different schema shape. See
+[Backwards compatibility](/guides/backwards-compatibility/) for safe evolution practices.
 
 ## Secrets stopped working after a restart
 

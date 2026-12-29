@@ -47,7 +47,7 @@ are rejected.
 | `202` | A render was accepted and runs in the background. |
 | `400` | Malformed input, unknown dialect, invalid catalogue, or a missing referenced row in a body. |
 | `404` | An absent resource, or a versioned layout that does not exist. |
-| `409` | A conflict: duplicate name, a live dependent, a pinned catalogue version, or deleting a catalogue's last version. |
+| `409` | A conflict: duplicate name, a live dependent, a pinned catalogue version, deleting a catalogue's last version, or changing a database's schema/dialect after a view has rendered. |
 | `500` | A stored layout that cannot be run or parsed against its pinned catalogue, or an unexpected failure (logged). |
 
 ## Transport

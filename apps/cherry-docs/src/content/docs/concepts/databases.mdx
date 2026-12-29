@@ -28,5 +28,13 @@ Registering a database upserts it by name:
 Cherry's agent only ever reads; it cannot mutate your data. Point `url` at a
 least-privilege read-only role so the database enforces it too.
 
-See the [HTTP API](/http-api/) for the shared conventions, and the server's OpenAPI reference
-for the routes.
+## Changing a definition
+
+While any live view bound to a database has a rendered layout, its `schema` and `dialect` are
+locked: changing either through `PATCH` or re-registering the same name returns
+`409 Conflict`. The `name` and connection `url` can still change. Cherry locks only its
+definition; changes made directly to the external database remain your responsibility.
+
+See [Backwards compatibility](/guides/backwards-compatibility/) for safe migration and
+connection-rotation practices, the [HTTP API](/http-api/) for the shared conventions, and the
+server's OpenAPI reference for the routes.
