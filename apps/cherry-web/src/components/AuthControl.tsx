@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Header auth control for the docs site: login/logout plus copying the current
+ * Header auth control for the web app: login/logout plus copying the current
  * access token for API clients. It only reads the local session after
  * hydration; the Zitadel hosted login owns signup and login.
  */

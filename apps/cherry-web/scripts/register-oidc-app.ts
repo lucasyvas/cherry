@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Register the docs-only public OIDC client in the local Zitadel instance.
+ * Register the web-only public OIDC client in the local Zitadel instance.
  *
- * This is consumer-owned bootstrap: core/server stay generic while the docs
+ * This is consumer-owned bootstrap: core/server stay generic while the web
  * app owns its browser client, redirect URIs, and public `PUBLIC_CHERRY_AUTH_*`
  * settings. Run after `mise run auth:up` has provisioned the PAT and project.
  */
@@ -16,15 +16,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAT_PATH = resolve(ROOT, '.auth/pat');
 const ROOT_ENV_PATH = resolve(ROOT, '.env');
-const DOCS_ENV_PATH = resolve(ROOT, 'apps/cherry-docs/.env');
-const DOCS_ENV_EXAMPLE_PATH = resolve(ROOT, 'apps/cherry-docs/.env.example');
+const WEB_ENV_PATH = resolve(ROOT, 'apps/cherry-web/.env');
+const WEB_ENV_EXAMPLE_PATH = resolve(ROOT, 'apps/cherry-web/.env.example');
 
 const ISSUER = 'http://localhost:8080';
 const API_ORIGIN = (process.env.CHERRY_AUTH_API_URL ?? ISSUER).replace(/\/+$/, '');
-const DOCS_ORIGIN = 'http://localhost:5173';
-const REDIRECT_URI = `${DOCS_ORIGIN}/auth/callback`;
-const POST_LOGOUT_REDIRECT_URI = `${DOCS_ORIGIN}/`;
-const APP_NAME = 'Cherry Docs';
+const WEB_ORIGIN = 'http://localhost:5173';
+const REDIRECT_URI = `${WEB_ORIGIN}/auth/callback`;
+const POST_LOGOUT_REDIRECT_URI = `${WEB_ORIGIN}/`;
+const APP_NAME = 'Cherry Web';
 
 interface ProjectSearchResponse {
   result?: Array<{ id: string; name: string }>;
@@ -55,7 +55,7 @@ const APP_CONFIG = {
   version: 'OIDC_VERSION_1_0',
   devMode: true,
   accessTokenType: 'OIDC_TOKEN_TYPE_JWT',
-  additionalOrigins: [DOCS_ORIGIN],
+  additionalOrigins: [WEB_ORIGIN],
 } as const;
 
 async function api<T>(
@@ -165,9 +165,9 @@ async function upsertEnv(path: string, updates: Record<string, string>): Promise
       throw error;
     }
 
-    // Seed a missing docs env from its example so it keeps the non-auth keys.
+    // Seed a missing web env from its example so it keeps the non-auth keys.
     try {
-      contents = await readFile(DOCS_ENV_EXAMPLE_PATH, 'utf8');
+      contents = await readFile(WEB_ENV_EXAMPLE_PATH, 'utf8');
     } catch (exampleError) {
       if ((exampleError as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw exampleError;
@@ -230,14 +230,14 @@ async function main(): Promise<void> {
   const projectId = await findProject(pat, expectedAudience);
   const clientId = await ensureApp(pat, projectId);
 
-  await upsertEnv(DOCS_ENV_PATH, {
+  await upsertEnv(WEB_ENV_PATH, {
     PUBLIC_CHERRY_AUTH_ISSUER: ISSUER,
     PUBLIC_CHERRY_AUTH_CLIENT_ID: clientId,
     PUBLIC_CHERRY_AUTH_REDIRECT_URI: REDIRECT_URI,
     PUBLIC_CHERRY_AUTH_POST_LOGOUT_REDIRECT_URI: POST_LOGOUT_REDIRECT_URI,
   });
 
-  console.log(`docs OIDC client ready (${APP_NAME}, client_id=${clientId})`);
+  console.log(`web OIDC client ready (${APP_NAME}, client_id=${clientId})`);
 }
 
 await main();

@@ -5,11 +5,11 @@ intent into a validated UI layout by querying an organization's database through
 the surface is materialized on read from a read-only query, never stored. Cherry is B2B,
 multi-tenant, and self-hosted.
 
-The project is **tenant zero**: [`cherry-docs`](apps/cherry-docs) is the product
-documentation site and dog-food reference consumer — it renders tenant zero's seeded `cherry`
-app over HTTP, with a playground built in.
+The project is **tenant zero**: [`cherry-web`](apps/cherry-web) is the web app and dog-food
+reference consumer — it serves the product documentation and renders tenant zero's seeded
+`cherry` app over HTTP, with a playground built in.
 
-- **Product documentation:** [`apps/cherry-docs`](apps/cherry-docs) (served at
+- **Web app (docs + playground):** [`apps/cherry-web`](apps/cherry-web) (served at
   `127.0.0.1:5173` in dev).
 - **Architecture & invariants:** [`AGENTS.md`](AGENTS.md).
 
@@ -25,7 +25,7 @@ app over HTTP, with a playground built in.
 | [`cherry-sdk-js`](libs/cherry-sdk-js) | pkg | Framework-agnostic TypeScript HTTP client returning materialized A2UI surfaces |
 | [`cherry-sdk-react`](libs/cherry-sdk-react) | pkg | React host for the official `@a2ui/react` renderer, wiring `cherry.reloadView` filter actions |
 | [`cherry-ui`](libs/cherry-ui) | pkg | shadcn (Base UI) implementations of Cherry's 22-component A2UI catalog, plus design tokens |
-| [`cherry-docs`](apps/cherry-docs) | app | Astro/Starlight documentation site with the embedded A2UI playground; dog-food consumer of tenant zero |
+| [`cherry-web`](apps/cherry-web) | app | Astro/Starlight web app with product documentation and the embedded A2UI playground; dog-food consumer of tenant zero |
 
 ## Getting started
 
@@ -35,7 +35,7 @@ Create the local environment files from their examples (both are gitignored):
 
 ```sh
 cp .env.example .env
-cp apps/cherry-docs/.env.example apps/cherry-docs/.env
+cp apps/cherry-web/.env.example apps/cherry-web/.env
 ```
 
 The root `.env` configures the server — Postgres, the encryption key, and the AI provider.
@@ -51,19 +51,19 @@ mise run stack:down   # stop everything (containers and volumes are kept)
 mise run stack:reset  # destructive: wipe the devcontainer, DB volumes, and network
 ```
 
-The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the docs site serves
+The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the web app serves
 `127.0.0.1:5173`. The stack also starts local auth and mail capture: Zitadel's hosted
 login/register is at `127.0.0.1:8080`, and Mailpit's inbox is at `127.0.0.1:8025`.
-`docs-deps:up` starts the full docs dependency closure, bootstraps auth/mail, registers the
-docs OIDC client, and refreshes `apps/cherry-docs/.env`; sign up from the docs playground,
+`cherry-web:up` starts the full web dependency closure, bootstraps auth/mail, registers the
+web OIDC client, and refreshes `apps/cherry-web/.env`; sign up from the web playground,
 follow the activation email in Mailpit, and the callback attaches the seeded default policy
 automatically.
 
-Compose profiles mirror vertical dependency closures: `cherry-db` (`cherry-pg`),
-`cherry-deps` (`cherry-pg` today), `docs-db` (`cherry-docs-pg`), `docs-deps` (the full docs
-closure), `auth` (`zitadel-pg`, `zitadel`, `zitadel-login`, `traefik`, plus `mailpit`), and
-`mail` (`mailpit`). `*:up` starts a closure; `*:down`/`*:reset` only tear down the vertical's
-owned services; `stack:*` composes them all.
+Compose profiles mirror vertical dependency closures: `cherry-db` (`cherry-pg`), `cherry`
+(`cherry-pg` today), `cherry-web-db` (`cherry-web-pg`), `cherry-web` (the full web closure),
+`auth` (`zitadel-pg`, `zitadel`, `zitadel-login`, `traefik`, plus `mailpit`), and `mail`
+(`mailpit`). `*:up` starts a closure; `*:down`/`*:reset` only tear down the vertical's owned
+services; `stack:*` composes them all.
 
 Commits run `.githooks/pre-commit` inside the devcontainer; `stack:init` (or a container
 start) sets `core.hooksPath`. Host commits need Docker and the `devcontainer` CLI
@@ -84,7 +84,7 @@ mise run test:all           # everything (gated)
 The partial tasks accept moon flags to scope by changed projects, e.g. `mise run test:unit --affected`.
 The DB-backed suites depend on `cherry-core:migrate` and start the compose datastores. E2E
 tests additionally require `mise run auth:up` (local Zitadel, its provisioning PAT in
-`.auth/pat`, and the docs-owned OIDC client); the harness dynamically provisions and cleans
+`.auth/pat`, and the web-owned OIDC client); the harness dynamically provisions and cleans
 up real Zitadel machine users.
 Test tasks set `cache: false` — a cached test is a silent skip — while `check`/`clippy` stay
 cacheable. Every Rust task pulls in the workspace `rust-manifest` file group so a dependency
@@ -97,7 +97,7 @@ proprietary applications, while the service and engine remain copyleft.
 
 | Path | License |
 |---|---|
-| `apps/cherry-server`, `libs/cherry-core`, `libs/cherry-render`, `libs/cherry-ai`, `libs/cherry-ui`, `apps/cherry-docs`, and repo tooling | [AGPL-3.0-or-later](LICENSE) |
+| `apps/cherry-server`, `libs/cherry-core`, `libs/cherry-render`, `libs/cherry-ai`, `libs/cherry-ui`, `apps/cherry-web`, and repo tooling | [AGPL-3.0-or-later](LICENSE) |
 | `libs/cherry-a2ui`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react` | [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE) |
 
 The server and engine are AGPL-3.0-or-later: running a modified Cherry as a network

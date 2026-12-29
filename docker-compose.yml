@@ -3,7 +3,7 @@
 
 services:
   cherry-pg:
-    profiles: ["cherry-db", "cherry-deps", "docs-deps"]
+    profiles: ["cherry-db", "cherry", "cherry-web"]
     image: postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
@@ -16,22 +16,22 @@ services:
     networks:
       - cherry
 
-  cherry-docs-pg:
-    profiles: ["docs-db", "docs-deps"]
+  cherry-web-pg:
+    profiles: ["cherry-web-db", "cherry-web"]
     image: postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: cherry_docs
+      POSTGRES_DB: cherry_web
     ports:
       - "5433:5432"
     volumes:
-      - cherry-docs-pg-data:/var/lib/postgresql
+      - cherry-web-pg-data:/var/lib/postgresql
     networks:
       - cherry
 
   zitadel-pg:
-    profiles: ["auth", "docs-deps"]
+    profiles: ["auth", "cherry-web"]
     image: postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
@@ -50,7 +50,7 @@ services:
       - cherry
 
   mailpit:
-    profiles: ["mail", "auth", "docs-deps"]
+    profiles: ["mail", "auth", "cherry-web"]
     image: axllent/mailpit:v1.35
     ports:
       - "1025:1025"
@@ -59,7 +59,7 @@ services:
       - cherry
 
   traefik:
-    profiles: ["auth", "docs-deps"]
+    profiles: ["auth", "cherry-web"]
     image: traefik:v3.7
     command:
       - --providers.docker=true
@@ -88,7 +88,7 @@ services:
       - cherry
 
   zitadel:
-    profiles: ["auth", "docs-deps"]
+    profiles: ["auth", "cherry-web"]
     image: ghcr.io/zitadel/zitadel:v4.23.2
     user: "0"
     command: start-from-init --masterkeyFromEnv --tlsMode disabled
@@ -162,7 +162,7 @@ services:
       - "traefik.http.routers.zitadel-internal.priority=300"
 
   zitadel-login:
-    profiles: ["auth", "docs-deps"]
+    profiles: ["auth", "cherry-web"]
     image: ghcr.io/zitadel/zitadel-login:v4.23.2
     user: "0"
     environment:
@@ -206,6 +206,6 @@ networks:
 
 volumes:
   cherry-pg-data:
-  cherry-docs-pg-data:
+  cherry-web-pg-data:
   zitadel-pg-data:
   zitadel-bootstrap:

@@ -5,7 +5,7 @@
 
 /// <reference types="astro/client" />
 
-/** The `PUBLIC_` variables the docs app reads (inlined at build time). */
+/** The `PUBLIC_` variables the web app reads (inlined at build time). */
 interface ImportMetaEnv {
   readonly PUBLIC_CHERRY_API_BASE?: string;
   readonly PUBLIC_CHERRY_ORGANIZATION_ID?: string;

@@ -51,7 +51,7 @@ export default defineConfig({
         Header: './src/components/Header.astro',
       },
       editLink: {
-        baseUrl: 'https://github.com/lucasyvas/cherry/edit/main/apps/cherry-docs/',
+        baseUrl: 'https://github.com/lucasyvas/cherry/edit/main/apps/cherry-web/',
       },
       social: [
         {

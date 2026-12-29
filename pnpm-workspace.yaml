@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 packages:
-  - apps/cherry-docs
+  - apps/cherry-web
   - libs/cherry-sdk-js
   - libs/cherry-sdk-react
   - libs/cherry-ui

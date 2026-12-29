@@ -27,6 +27,6 @@
     "CHERRY_PG_HOST": "cherry-pg",
     "CHERRY_AUTH_API_URL": "http://traefik",
     "CHERRY_AUTH_JWKS_URL": "http://traefik/oauth/v2/keys",
-    "CHERRY_DOCS_DATABASE_URL": "postgres://postgres:postgres@cherry-docs-pg:5432/cherry_docs"
+    "CHERRY_WEB_DATABASE_URL": "postgres://postgres:postgres@cherry-web-pg:5432/cherry_web"
   }
 }

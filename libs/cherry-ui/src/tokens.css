@@ -6,7 +6,7 @@
  * their Tailwind `@theme` wiring, without Tailwind's preflight or a base reset.
  *
  * Import this from a host stylesheet that already loads Tailwind (see
- * `cherry-docs`); import `cherry-ui/styles.css` for the full standalone stack.
+ * `cherry-web`); import `cherry-ui/styles.css` for the full standalone stack.
  *
  * Dark mode keys off Starlight's `[data-theme='dark']` as well as the
  * conventional `.dark` class, so the catalog components follow the host's theme.

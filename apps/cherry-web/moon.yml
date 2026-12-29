@@ -63,10 +63,10 @@ tasks:
 
   ready:
     deps:
-      - target: cherry-docs:dev
+      - target: cherry-web:dev
         type: 'wait'
     script: |
-      echo 'waiting for cherry-docs on :5173' >&2
+      echo 'waiting for cherry-web on :5173' >&2
       until curl -fsL --max-time 2 -o /dev/null http://127.0.0.1:5173/ 2>/dev/null; do
         sleep 1
       done
@@ -82,9 +82,9 @@ tasks:
     script: >-
       docker compose --profile cherry-db exec -T cherry-pg
       psql -U postgres -d cherry
-      -v url="$CHERRY_DOCS_DATABASE_URL"
+      -v url="$CHERRY_WEB_DATABASE_URL"
       -v key="$CHERRY_ENCRYPTION_KEY"
-      < apps/cherry-docs/fixtures/datasource.sql
+      < apps/cherry-web/fixtures/datasource.sql
     options:
       cache: false
       envFile: true
@@ -101,16 +101,16 @@ tasks:
     script: >-
       docker compose --profile cherry-db exec -T cherry-pg
       psql -U postgres -d cherry
-      < apps/cherry-docs/fixtures/policy.sql
+      < apps/cherry-web/fixtures/policy.sql
     options:
       cache: false
       runFromWorkspaceRoot: true
 
   load-data:
     script: >-
-      docker compose --profile docs-db exec -T cherry-docs-pg
-      psql -U postgres -d cherry_docs
-      < apps/cherry-docs/fixtures/data.sql
+      docker compose --profile cherry-web-db exec -T cherry-web-pg
+      psql -U postgres -d cherry_web
+      < apps/cherry-web/fixtures/data.sql
     options:
       cache: false
       runFromWorkspaceRoot: true

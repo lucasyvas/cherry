@@ -15,7 +15,7 @@ repository as the reference implementation.
 
 - `libs/cherry-ui` contains the 22 component implementations, `catalogue.json`, the catalog
   factory, design tokens, and styles.
-- Only `apps/cherry-docs` consumes it today (components, `Playground.tsx`, CSS
+- Only `apps/cherry-web` consumes it today (components, `Playground.tsx`, CSS
   `@source`/tokens, docs import samples and `cherry-ui:check` dependencies).
 - The Rust side also depends on the catalog file's path:
   `libs/cherry-a2ui/moon.yml` validates it and `libs/cherry-core/moon.yml` seeds it.
@@ -43,7 +43,7 @@ repository as the reference implementation.
 
 ## Recommendation / revisit points
 
-- Lean toward folding once the app is renamed `cherry-web`, provided no external consumer
+- Lean toward folding now that the app is renamed `cherry-web`, provided no external consumer
   is expected to import `cherry-ui` as a package.
 - Revisit after the npm-publishing design decides whether a reusable component catalog is
   itself a product; if so, keep or re-extract `cherry-ui` rather than losing the package

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Standalone entry point: Tailwind + preflight + cherry-ui's design tokens.
- * A host that already owns Tailwind (e.g. cherry-docs, which layers Tailwind
+ * A host that already owns Tailwind (e.g. cherry-web, which layers Tailwind
  * under Starlight) should import `cherry-ui/tokens.css` instead, so it does not
  * pull a second preflight reset into the page.
  */

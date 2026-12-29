@@ -182,17 +182,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-      cherry-docs-pg:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: cherry_docs
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     defaults:
       run:
         shell: bash

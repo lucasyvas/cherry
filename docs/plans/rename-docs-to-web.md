@@ -1,6 +1,6 @@
 # Plan — Rename cherry-docs to cherry-web and add self-serve onboarding
 
-**Status:** proposed; not started.
+**Status:** rename in progress; onboarding and credentials not started.
 
 ## Goal
 
@@ -17,9 +17,11 @@ so deployment has no usable onboarding path.
 - Update every reference in the repo:
   - `pnpm-workspace.yaml`, moon project/task references (`cherry-docs:dev`,
     `cherry-ui` checks, `cherry-docs:clean` in `.mise.toml`, test/stack task edges).
-  - `docker-compose.yml` service/volume names (`cherry-docs-pg`) and profiles
-    (`docs-db` / `docs-deps`); decide whether to rename the profiles/volumes to `web-*`
-    in the same sweep, noting local resets are required for renamed volumes.
+  - `docker-compose.yml` service/volume names (`cherry-docs-pg` → `cherry-web-pg`,
+    `cherry-docs-pg-data` → `cherry-web-pg-data`) and profiles (`cherry-deps` → `cherry`,
+    `docs-deps` → `cherry-web`, `docs-db` → `cherry-web-db`), noting local resets are
+    required for renamed volumes. `cherry-web-db` remains a standalone slice because
+    `db:seed` and `dev:up` boot the demo datastore without the auth stack.
   - `.env` paths (`apps/cherry-web/.env`), `scripts/register-oidc-app.ts`, docs fixtures,
     `astro.config.ts` edit links, `.gitignore`/README/AGENTS references.
   - Browser storage keys (`cherry-docs:auth:*`) and task/script comments; changing the auth
@@ -29,8 +31,10 @@ so deployment has no usable onboarding path.
 
 ## Onboarding and credentials page
 
-- Add an authenticated page (e.g. `/app`, outside the Starlight content tree) reusing the
-  existing OIDC Authorization Code + PKCE flow in `src/lib/auth.ts`:
+- Add an authenticated page (e.g. `/account`, inside the Starlight content tree as an MDX
+  page with a client-only React island like the playground; only `/auth/callback` needs to
+  stay standalone) reusing the existing OIDC Authorization Code + PKCE flow in
+  `src/lib/auth.ts`:
   1. Signed-out: explain and start sign-in.
   2. Signed-in without an org: create an organization (name input; show created org id).
   3. Signed-in with an org: list/create/rotate/revoke org-scoped credentials.
@@ -53,8 +57,8 @@ so deployment has no usable onboarding path.
 
 ## Open questions
 
-- Final public name/path: `cherry-web` directory/package only, or also rename the compose
-  profiles and Docker volumes now?
+- Profile/volume names settled: `cherry`, `cherry-web`, `cherry-web-db`; `cherry-web-pg`
+  and `cherry-web-pg-data`. Public page path still open (`/account` vs `/app`).
 - Are credentials API tokens or OIDC client credentials, and what is the initial scope set?
 - Can any verified account create an org, or is org creation gated by invitation/approval?
 

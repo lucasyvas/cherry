@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Browser-side OIDC Authorization Code + PKCE session for the docs playground.
+ * Browser-side OIDC Authorization Code + PKCE session for the web playground.
  *
  * Tokens and pending PKCE state live in `localStorage` so the callback works in
  * a new tab (such as an activation-email link) and sign-in is shared across
@@ -10,11 +10,11 @@
  * hosted login page owns account creation, email verification, and sign-in.
  */
 
-const SESSION_KEY = 'cherry-docs:auth:session';
-const PENDING_PREFIX = 'cherry-docs:auth:pending:';
+const SESSION_KEY = 'cherry-web:auth:session';
+const PENDING_PREFIX = 'cherry-web:auth:pending:';
 const PENDING_MAX_AGE_MS = 60 * 60 * 1000;
-const SESSION_EVENT = 'cherry-docs:auth:session-change';
-const REFRESH_LOCK = 'cherry-docs:auth:refresh';
+const SESSION_EVENT = 'cherry-web:auth:session-change';
+const REFRESH_LOCK = 'cherry-web:auth:refresh';
 const SCOPES = 'openid profile email offline_access';
 const EXPIRY_SKEW_MS = 30_000;
 

@@ -2,8 +2,9 @@
 
 - Server-driven UI compiler: a model turns an intent into a validated A2UI v1.0 surface by
   querying an org's database through tools.
-- Self-hosted, multi-tenant B2B OSS. In this repo Cherry is **tenant zero**; `cherry-docs`
-  is the product documentation site and dog-food consumer, talking to the server over HTTP.
+- Self-hosted, multi-tenant B2B OSS. In this repo Cherry is **tenant zero**; `cherry-web`
+  is the web app (product documentation + playground) and dog-food consumer, talking to the
+  server over HTTP.
 - The code is the source of truth; below are invariants and non-obvious conventions.
 
 ## Workspace
@@ -18,15 +19,15 @@
 | `cherry-sdk-js` | pkg | Framework-agnostic TypeScript HTTP client returning materialized surfaces |
 | `cherry-sdk-react` | pkg | React host over `@a2ui/react`; builds a per-surface `MessageProcessor`, sends one `createSurface`, bridges `cherry.reloadView` |
 | `cherry-ui` | pkg | shadcn (Base UI) implementations of the 22-component Cherry A2UI catalog and design tokens |
-| `cherry-docs` | app | Astro/Starlight product documentation + playground; dog-food consumer of tenant zero |
+| `cherry-web` | app | Astro/Starlight web app: product documentation + playground; dog-food consumer of tenant zero |
 
 ```
 cherry-server  → {cherry-render, cherry-core}
 cherry-core    → {cherry-render, cherry-a2ui}
 cherry-render  → {cherry-ai, cherry-a2ui}
 cherry-ai      → reqwest (OpenAI-compatible chat completions)
-cherry-docs → cherry-sdk-react → cherry-sdk-js
-cherry-docs → cherry-ui → @a2ui/react + @a2ui/web_core
+cherry-web → cherry-sdk-react → cherry-sdk-js
+cherry-web → cherry-ui → @a2ui/react + @a2ui/web_core
 cherry-sdk-react → @a2ui/react + @a2ui/web_core
 ```
 
@@ -147,7 +148,7 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   schema/extension/role/tables/RLS/views and adds system user/cherry org. CLI runs as admin
   role then syncs app role password from config.
 - Seeding is `cherry_core::seed` through the same CLI: project supplies authored catalog and
-  stable ids into tenant zero; core carries no project values. `cherry-docs` owns its
+  stable ids into tenant zero; core carries no project values. `cherry-web` owns its
   datasource/policy fixtures and demo data (`fixtures/*.sql`).
 
 ## Configuration
@@ -180,15 +181,15 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 - Catalog JSON is hand-authored A2UI v1.0; `cherry-a2ui` validates it and the
   `cherry-a2ui:catalogue-check` moon task gates drift; `cherry-ui` typechecks matching
   implementations. Clients build renderers from the surface's `catalogId`.
-- `cherry-docs`: Astro/Starlight + React 19 + Tailwind v4; playground is a client-only React
+- `cherry-web`: Astro/Starlight + React 19 + Tailwind v4; playground is a client-only React
   island over HTTP, defaults to tenant zero, overridable at build time via `PUBLIC_CHERRY_*`.
-  Docs owns `register-datasource`, `register-policy`, `load-data`
+  Web owns `register-datasource`, `register-policy`, `load-data`
   (customers/products/orders/order_items/expenses), and `register-oidc-app` (writes
-  `PUBLIC_CHERRY_AUTH_*` to `apps/cherry-docs/.env`). Playground uses OIDC Authorization Code
+  `PUBLIC_CHERRY_AUTH_*` to `apps/cherry-web/.env`). Playground uses OIDC Authorization Code
   + PKCE, calls `/v1/auth/me` on callback to bootstrap the principal/defaults, and keeps tokens
   and per-state pending PKCE records in `localStorage` (shared across tabs, synced via `storage`
   events, refreshes serialized with Web Locks).
-- **Docs content rule:** `apps/cherry-docs/src/content/docs/**` is strictly product
+- **Docs content rule:** `apps/cherry-web/src/content/docs/**` is strictly product
   documentation. Do not add repo paths, dev/mise/compose setup, local stack instructions, or
   auth-provider/implementation nuances to page content; keep those in `README.md`/`AGENTS.md`.
 
@@ -197,32 +198,35 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 - Host tooling is only `docker`, `devcontainer`, and `mise`; run workspace commands via
   `mise run dev:exec '<command>'`. The devcontainer mounts the workspace at `/cherry` and uses
   Docker outside-of-docker; `postStartCommand` installs deps and hooks.
-- `stack:init` = deps + `docs-deps:up` + `db:seed` + apps; `stack:up` = deps + `docs-deps:up`
-  + apps; `stack:down` stops container + all vertical containers; `stack:reset` resets every
-  owned vertical, devcontainer, and shared network (`reset:all` also cleans build output).
+- `stack:init` = deps + `cherry-web:up` + `db:seed` + apps; `stack:up` = deps +
+  `cherry-web:up` + apps; `stack:down` stops container + all vertical containers; `stack:reset`
+  resets every owned vertical, devcontainer, and shared network (`reset:all` also cleans build
+  output).
 - Compose profiles are **vertical closures/slices**:
 
   | Profile | Services |
   |---|---|
-  | `cherry-db` / `cherry-deps` | `cherry-pg` |
-  | `docs-db` | `cherry-docs-pg` |
-  | `docs-deps` | `cherry-docs-pg`, `cherry-pg`, auth stack, `mailpit` |
+  | `cherry-db` / `cherry` | `cherry-pg` |
+  | `cherry-web-db` | `cherry-web-pg` (demo data) |
+  | `cherry-web` | `cherry-web-pg`, `cherry-pg`, auth stack, `mailpit` |
   | `auth` | `zitadel-pg`, `traefik`, `zitadel`, `zitadel-login`, `mailpit` |
   | `mail` | `mailpit` |
 
-- Dependencies/ownership: `auth` depends on `mail`; `docs-deps` depends on `cherry` + `auth`;
-  `cherry-deps` has no direct auth dependency. `*:up` starts the closure; `*:down`/`*:reset`
-  are owned-only (`auth:*` leaves `mailpit`; `*-deps:down/reset` delegate to `*-db:*`);
+- Dependencies/ownership: `auth` depends on `mail`; `cherry-web` depends on `cherry` + `auth`;
+  `cherry` has no direct auth dependency. `*:up` starts the closure; `*:down`/`*:reset`
+  are owned-only (`auth:*` leaves `mailpit`; `cherry:down/reset` and
+  `cherry-web:down/reset` delegate to `cherry-db:*` and `cherry-web-db:*`);
   `db:seed` is cross-vertical over both DB slices. `auth:up` runs `auth bootstrap` + `mail
-  bootstrap`; `docs-deps:up` depends on `auth:up`, starts the full closure, and runs
+  bootstrap`; `cherry-web:up` depends on `auth:up`, starts the full closure, and runs
   `register-oidc-app`. Compose images float at major/minor (`postgres:19-alpine`,
   `mailpit:v1.35`, `traefik:v3.7`); Zitadel publishes no minor tag, so both Zitadel images share
   an explicit release tag. Never use `latest` or pin the rest of the stack to patches. Volumes
   mount at `/var/lib/postgresql`.
-- DB-backed task edges: `cherry-server:dev` → `cherry-deps:up` + `auth:up`;
-  `cherry-docs:dev` → `docs-deps:up`; `dev:up`/`dev:shell`/`db:seed` → both DB slices;
-  `test:integration` → `cherry-db:up`; `test:e2e` adds `auth:up`; `test:all` adds `docs-db:up`.
-  Datastore `*:up` tasks are no-ops under `CI=true` (runner provides services).
+- DB-backed task edges: `cherry-server:dev` → `cherry:up` + `auth:up`;
+  `cherry-web:dev` → `cherry-web:up`; `dev:up`/`dev:shell`/`db:seed` → both DB slices;
+  `test:integration` → `cherry-db:up`; `test:e2e` adds `auth:up`; `test:all` adds no extra slice
+  (Rust tests do not use the web demo DB). Datastore `*:up` tasks are no-ops under `CI=true`
+  (runner provides services).
 - Tests: nextest with `.config/nextest.toml`; all tests run in parallel under READ COMMITTED,
   sharing the `cherry` DB and cleaning up their own orgs. **Do not reintroduce
   `libs/cherry-core/src/test_support.rs` or a shared test-support module.** Domain logic is
@@ -237,15 +241,15 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   stamping, `cargo fmt --check`, affected moon precommit). Full gate:
   `moon run :check :clippy :test-doc :test-unit :test-integration :test-e2e :build` plus
   `license:check`.
-- Licenses: AGPL-3.0-or-later for server/engine, `cherry-ui`, `cherry-docs`, repo tooling;
+- Licenses: AGPL-3.0-or-later for server/engine, `cherry-ui`, `cherry-web`, repo tooling;
   MIT OR Apache-2.0 for `cherry-a2ui`, `cherry-sdk-js`, `cherry-sdk-react`. Every tracked
   source file carries an SPDX header (`2026 Lucas Vasilakopoulos`); `.spdx/apply.sh` and
   `license:annotate`/`license:check` manage them.
 - Rust deps: versions in `[workspace.dependencies]`; native-tls everywhere (no rustls).
 - JS workspace: pnpm with one root lockfile, `workspace:*` and catalog versions; no
   `package.json` scripts — moon invokes binaries directly; `esbuild` is allowlisted for
-  build scripts; `cherry-docs` pins TypeScript 6.
-- `clean:all` uses `git clean -Xdf -e '!.env'` (preserves root/docs `.env`).
+  build scripts; `cherry-web` pins TypeScript 6.
+- `clean:all` uses `git clean -Xdf -e '!.env'` (preserves root/web `.env`).
 
 ## Deferred / known gaps
 
