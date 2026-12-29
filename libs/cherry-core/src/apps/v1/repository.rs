@@ -11,7 +11,7 @@ use sqlx::{AssertSqlSafe, PgPool, postgres::PgTransaction};
 
 use crate::apps::v1::error::AppsError;
 use crate::apps::v1::model::App;
-use crate::apps::v1::schema::{self, APPS_COLUMNS, APPS_INSERT_COLUMNS, AppId, Apps};
+use crate::apps::v1::schema::{self, APPS_COLUMNS, APPS_INSERT_COLUMNS, AppId, Apps, Name};
 use crate::pagination::{Cursor, Page, Pagination};
 
 /// The repository's result channel: the apps domain's error.
@@ -76,6 +76,26 @@ impl AppsRepository {
             .columns(APPS_COLUMNS)
             .from(Apps::Table)
             .and_where(Expr::col(Apps::Id).binary(BinOper::Equal, Expr::val(app_id.as_uuid())))
+            .build_sqlx(PostgresQueryBuilder);
+
+        Ok(
+            sqlx::query_as_with::<_, schema::App, _>(AssertSqlSafe(sql.as_str()), values)
+                .fetch_optional(&mut **tx)
+                .await?
+                .map(Into::into),
+        )
+    }
+
+    /// Find an app by unique name in the current org.
+    pub async fn find_by_name(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        name: &Name,
+    ) -> Result<Option<App>> {
+        let (sql, values) = Query::select()
+            .columns(APPS_COLUMNS)
+            .from(Apps::Table)
+            .and_where(Expr::col(Apps::Name).binary(BinOper::Equal, Expr::val(name.as_str())))
             .build_sqlx(PostgresQueryBuilder);
 
         Ok(

@@ -73,6 +73,26 @@ impl AppsService {
         Ok(app)
     }
 
+    /// Load an app by name; `None` when the org has no such app.
+    pub async fn get_by_name(
+        &self,
+        tx: Option<&mut OrgTx<'_, '_>>,
+        actor: Actor,
+        org_id: OrgId,
+        name: &Name,
+    ) -> Result<Option<App>, AppsError> {
+        let mut tx = Tx::org(self.repository.pool(), org_id, actor, tx).await?;
+
+        let app = self
+            .repository
+            .find_by_name(tx.inner().await?, name)
+            .await?;
+
+        tx.commit().await?;
+
+        Ok(app)
+    }
+
     /// The org's apps, newest first.
     pub async fn list(
         &self,

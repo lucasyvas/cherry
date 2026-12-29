@@ -208,7 +208,7 @@ mise run test:doc
 # `--profraw-only` keeps the instrumented build incremental.
 mise run dev:exec "cargo llvm-cov clean --profraw-only && moon run :test-unit :test-integration :test-e2e -- --no-report"
 
-# Only the entrypoint/migrate/seed CLIs, live-provider AI, and
+# Only the entrypoint/migrate CLIs, live-provider AI, and
 # defensive branches behind a service precondition stay uncovered
 exec mise run dev:exec "cargo llvm-cov report --workspace ${artifacts} && cargo llvm-cov report --workspace --fail-under-regions 90 --fail-under-functions 90 --fail-under-lines 90"
 '''
@@ -496,9 +496,9 @@ description = "Destroy the web-owned compose dependency and data"
 run = "mise run cherry-web-db:reset"
 
 [tasks."db:seed"]
-description = "Migrate and seed every datastore"
+description = "Migrate Cherry, seed the default organization demo, and load the cherry-web dataset"
 depends = ["cherry-db:up", "cherry-web-db:up"]
-run = "mise run dev:exec 'moon run cherry-web:seed cherry-web:register-datasource cherry-web:register-policy cherry-web:load-data'"
+run = "mise run dev:exec 'moon run cherry-web:db-seed'"
 
 [tasks."dev:up"]
 description = "Build and start the devcontainer and datastores"

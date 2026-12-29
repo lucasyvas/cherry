@@ -26,14 +26,16 @@ LANGUAGE sql IMMUTABLE
 AS $$ SELECT value ~ '^[A-Z]+(_[A-Z]+)*$' $$;
 
 -- Seed constants for the rows the migration itself seeds (the system principal and
--- the tenant-zero org). Project-owned rows (app, components catalogue, model,
--- secret) are supplied by the project's seed command, not by the migration.
+-- the default org). Project-owned rows (database, app, components catalogue, model)
+-- are supplied outside the migration, not by cherry-core.
 CREATE FUNCTION cherry.default_principal_id() RETURNS uuid
 LANGUAGE sql IMMUTABLE AS $$ SELECT '00000000-0000-7000-8000-000000000001'::uuid $$;
 CREATE FUNCTION cherry.default_org_id() RETURNS uuid
 LANGUAGE sql IMMUTABLE AS $$ SELECT '00000000-0000-7000-8000-000000000002'::uuid $$;
 CREATE FUNCTION cherry.default_org_name() RETURNS text
 LANGUAGE sql IMMUTABLE AS $$ SELECT 'Cherry' $$;
+CREATE FUNCTION cherry.default_org_admin_policy_id() RETURNS uuid
+LANGUAGE sql IMMUTABLE AS $$ SELECT '00000000-0000-7000-8000-000000000003'::uuid $$;
 
 -- Audit: created_by/updated_by = app.principal_id, else the system principal.
 CREATE FUNCTION cherry.audit_principal() RETURNS uuid
@@ -141,7 +143,8 @@ BEGIN
          OR cherry.audit_references('apps', OLD.id)
          OR cherry.audit_references('views', OLD.id)
          OR cherry.audit_references('view_layouts', OLD.id)
-         OR cherry.audit_references('databases', OLD.id))
+         OR cherry.audit_references('databases', OLD.id)
+         OR cherry.audit_references('clients', OLD.id))
     THEN
         PERFORM cherry.restrict_violation('principal');
     END IF;
@@ -256,6 +259,7 @@ BEGIN
     END IF;
     IF OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
        AND (EXISTS (SELECT 1 FROM cherry.policies p WHERE p.org_id = OLD.id AND p.deleted_at IS NULL)
+         OR EXISTS (SELECT 1 FROM cherry.clients c WHERE c.org_id = OLD.id AND c.deleted_at IS NULL)
          OR EXISTS (SELECT 1 FROM cherry.databases d WHERE d.org_id = OLD.id AND d.deleted_at IS NULL)
          OR EXISTS (SELECT 1 FROM cherry.models m WHERE m.org_id = OLD.id AND m.deleted_at IS NULL)
          OR EXISTS (SELECT 1 FROM cherry.components c WHERE c.org_id = OLD.id AND c.deleted_at IS NULL)
@@ -317,33 +321,35 @@ CREATE VIEW cherry.vw_principal_grants WITH (security_invoker = true) AS
 
 CREATE INDEX idx_principal_grants_org_id ON cherry.principal_grants (org_id);
 
--- Authorization policies: an org's named scope bundles. A policy marked
--- `is_default` is assigned to every non-admin principal during auth resolution;
--- effective org scopes are the union of direct grants and assigned live
--- policies. Consumer applications own their policy rows (for example, a docs
--- app seeding its playground policy); the auth domain knows only these generic
--- concepts. Soft-deleting a policy makes it ineffective for every assignee and
--- clears its assignments.
-CREATE FUNCTION cherry.soft_delete_policy() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = cherry
-AS $$
-BEGIN
-    IF TG_OP = 'DELETE' THEN
-        PERFORM cherry.apply_soft_delete(replace(TG_TABLE_NAME, 'vw_', ''), format('id = %L', OLD.id));
-        RETURN NULL;
-    END IF;
-    IF OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL THEN
-        DELETE FROM cherry.principal_policies WHERE policy_id = OLD.id;
-    END IF;
-    RETURN NEW;
-END;
-$$;
+-- Principal-level capabilities: not tied to an organization and therefore not
+-- representable by org-scoped grants or policies. Only auth/admin transactions
+-- read or write them.
+CREATE TABLE cherry.principal_scopes (
+    principal_id uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    scope        varchar(64) NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (principal_id, scope),
+    CONSTRAINT ck_principal_scopes_scope CHECK (scope <> '')
+);
 
+ALTER TABLE cherry.principal_scopes ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY admin_isolation ON cherry.principal_scopes USING (cherry.is_admin()) WITH CHECK (cherry.is_admin());
+
+CREATE VIEW cherry.vw_principal_scopes WITH (security_invoker = true) AS
+    SELECT principal_id, scope, created_at
+    FROM cherry.principal_scopes;
+
+-- Authorization policies: org-owned named documents. The application strictly
+-- validates each document on write; when reading, an invalid or unsupported
+-- document fails closed for that policy. Effective org access is the union of
+-- direct grants and assigned live policies; an assigned org_admin policy is a
+-- wildcard over its owning organization only. Soft-deleting a policy makes it
+-- ineffective for every assignee and clears its assignments.
 CREATE TABLE cherry.policies (
     org_id     uuid NOT NULL REFERENCES cherry.organizations (id) ON DELETE RESTRICT,
     id         uuid PRIMARY KEY,
     name       varchar(64) NOT NULL,
-    is_default boolean NOT NULL DEFAULT false,
+    document   jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,
@@ -351,54 +357,27 @@ CREATE TABLE cherry.policies (
     updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
-    UNIQUE (org_id, name),
     CONSTRAINT ck_policies_id_uuid_v7 CHECK (cherry.is_uuid_v7(id)),
-    CONSTRAINT ck_policies_name CHECK (name <> '')
+    CONSTRAINT ck_policies_name CHECK (name <> ''),
+    CONSTRAINT ck_policies_document CHECK (jsonb_typeof(document) = 'object')
 );
+
+CREATE UNIQUE INDEX uq_policies_org_id_name_live
+    ON cherry.policies (org_id, name) WHERE deleted_at IS NULL;
 
 ALTER TABLE cherry.policies ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON cherry.policies USING (cherry.org_scope(org_id)) WITH CHECK (cherry.org_scope(org_id));
 CREATE TRIGGER set_audit_fields BEFORE INSERT OR UPDATE ON cherry.policies FOR EACH ROW EXECUTE FUNCTION cherry.set_audit_fields();
 
 CREATE VIEW cherry.vw_policies WITH (security_invoker = true) AS
-    SELECT org_id, id, name, is_default, created_at, updated_at, created_by, updated_by
+    SELECT org_id, id, name, document, created_at, updated_at, created_by, updated_by
     FROM cherry.policies WHERE deleted_at IS NULL;
-
-CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_policies
-    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_policy();
-
-CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.policies
-    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_policy();
 
 CREATE INDEX idx_policies_org_id_not_deleted
     ON cherry.policies (org_id) WHERE deleted_at IS NULL;
-CREATE INDEX idx_policies_default_not_deleted
-    ON cherry.policies (id) WHERE is_default AND deleted_at IS NULL;
 
--- A policy's scopes are its immutable-content children; replacing them is a
--- delete/insert of the policy's scope set.
-CREATE TABLE cherry.policy_scopes (
-    org_id     uuid NOT NULL REFERENCES cherry.organizations (id) ON DELETE RESTRICT,
-    policy_id  uuid NOT NULL,
-    scope      varchar(64) NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (policy_id, scope),
-    FOREIGN KEY (org_id, policy_id) REFERENCES cherry.policies (org_id, id) ON DELETE RESTRICT,
-    CONSTRAINT ck_policy_scopes_scope CHECK (scope <> '')
-);
-
-ALTER TABLE cherry.policy_scopes ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
-CREATE POLICY org_isolation ON cherry.policy_scopes USING (cherry.org_scope(org_id)) WITH CHECK (cherry.org_scope(org_id));
-
-CREATE VIEW cherry.vw_policy_scopes WITH (security_invoker = true) AS
-    SELECT org_id, policy_id, scope, created_at
-    FROM cherry.policy_scopes;
-
-CREATE INDEX idx_policy_scopes_org_id ON cherry.policy_scopes (org_id);
-
--- Policies assigned to principals. Default policies are assigned idempotently
--- during auth resolution; a policy's effective scopes stay live as the policy
--- is edited and disappear when the policy is soft-deleted.
+-- Policies assigned to principals. Assignments are explicit; there is no
+-- implicit/default attachment during authentication.
 CREATE TABLE cherry.principal_policies (
     principal_id uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     policy_id    uuid NOT NULL REFERENCES cherry.policies (id) ON DELETE RESTRICT,
@@ -414,6 +393,95 @@ CREATE VIEW cherry.vw_principal_policies WITH (security_invoker = true) AS
     FROM cherry.principal_policies;
 
 CREATE INDEX idx_principal_policies_policy_id ON cherry.principal_policies (policy_id);
+
+-- Client bindings: an org-scoped auth record binding an external subject to a
+-- dedicated Cherry principal and, when org scopes are selected, a managed scopes
+-- policy. Cherry owns the client's uuid v7 id; external provider client ids and
+-- secrets never live here.
+CREATE TABLE cherry.clients (
+    org_id       uuid NOT NULL REFERENCES cherry.organizations (id) ON DELETE RESTRICT,
+    id           uuid PRIMARY KEY,
+    name         varchar(64) NOT NULL,
+    principal_id uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    policy_id    uuid,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    deleted_at   timestamptz,
+    created_by   uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    updated_by   uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    deleted_by   uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
+    UNIQUE (org_id, id),
+    FOREIGN KEY (org_id, policy_id) REFERENCES cherry.policies (org_id, id) ON DELETE RESTRICT,
+    CONSTRAINT ck_clients_id_uuid_v7 CHECK (cherry.is_uuid_v7(id)),
+    CONSTRAINT ck_clients_name CHECK (name <> '')
+);
+
+CREATE UNIQUE INDEX uq_clients_org_id_name_live
+    ON cherry.clients (org_id, name) WHERE deleted_at IS NULL;
+
+CREATE UNIQUE INDEX uq_clients_principal_id
+    ON cherry.clients (principal_id)
+    WHERE deleted_at IS NULL;
+
+ALTER TABLE cherry.clients ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+CREATE POLICY org_isolation ON cherry.clients USING (cherry.org_scope(org_id)) WITH CHECK (cherry.org_scope(org_id));
+CREATE TRIGGER set_audit_fields BEFORE INSERT OR UPDATE ON cherry.clients FOR EACH ROW EXECUTE FUNCTION cherry.set_audit_fields();
+
+CREATE VIEW cherry.vw_clients WITH (security_invoker = true) AS
+    SELECT org_id, id, name, principal_id, policy_id, created_at, updated_at, created_by, updated_by
+    FROM cherry.clients WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_clients_org_id_not_deleted
+    ON cherry.clients (org_id) WHERE deleted_at IS NULL;
+
+CREATE INDEX idx_clients_policy_id_not_deleted
+    ON cherry.clients (policy_id) WHERE deleted_at IS NULL;
+
+-- A policy cannot be soft-deleted while a live client still references it as
+-- its managed policy; other assignments are cleared so the policy is inert.
+CREATE FUNCTION cherry.soft_delete_policy() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = cherry
+AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        PERFORM cherry.apply_soft_delete(replace(TG_TABLE_NAME, 'vw_', ''), format('id = %L', OLD.id));
+        RETURN NULL;
+    END IF;
+    IF OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM cherry.clients c
+                   WHERE c.org_id = OLD.org_id AND c.policy_id = OLD.id AND c.deleted_at IS NULL)
+        THEN
+            PERFORM cherry.restrict_violation('policy');
+        END IF;
+        DELETE FROM cherry.principal_policies WHERE policy_id = OLD.id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION cherry.soft_delete_client() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = cherry
+AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        PERFORM cherry.apply_soft_delete(replace(TG_TABLE_NAME, 'vw_', ''), format('id = %L', OLD.id));
+        RETURN NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_policies
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_policy();
+
+CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.policies
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_policy();
+
+CREATE TRIGGER soft_delete INSTEAD OF DELETE ON cherry.vw_clients
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_client();
+
+CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.clients
+    FOR EACH ROW EXECUTE FUNCTION cherry.soft_delete_client();
 
 -- Components: an org's consumer-defined UI catalogues. A catalogue is a stable,
 -- named identity; its definitions are append-only `components_versions`
@@ -492,9 +560,11 @@ CREATE TABLE cherry.components (
     updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     UNIQUE (org_id, id),
-    UNIQUE (org_id, name),
     CONSTRAINT ck_components_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
 );
+
+CREATE UNIQUE INDEX uq_components_org_id_name_live
+    ON cherry.components (org_id, name) WHERE deleted_at IS NULL;
 
 ALTER TABLE cherry.components ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON cherry.components USING (cherry.org_scope(org_id)) WITH CHECK (cherry.org_scope(org_id));
@@ -697,10 +767,12 @@ CREATE TABLE cherry.databases (
     created_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     updated_by uuid NOT NULL REFERENCES cherry.principals (id) ON DELETE RESTRICT,
     deleted_by uuid REFERENCES cherry.principals (id) ON DELETE RESTRICT,
-    UNIQUE (org_id, name),
     UNIQUE (org_id, id),
     CONSTRAINT ck_databases_id_uuid_v7 CHECK (cherry.is_uuid_v7(id))
 );
+
+CREATE UNIQUE INDEX uq_databases_org_id_name_live
+    ON cherry.databases (org_id, name) WHERE deleted_at IS NULL;
 
 ALTER TABLE cherry.databases ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON cherry.databases USING (cherry.org_scope(org_id)) WITH CHECK (cherry.org_scope(org_id));
@@ -832,11 +904,20 @@ CREATE TRIGGER guard_soft_delete BEFORE UPDATE ON cherry.view_layouts
 CREATE INDEX idx_view_layouts_org_view_not_deleted ON cherry.view_layouts (org_id, view_id) WHERE deleted_at IS NULL;
 CREATE INDEX idx_view_layouts_version_id_not_deleted ON cherry.view_layouts (org_id, components_version_id) WHERE deleted_at IS NULL;
 
--- Seed: the migration seeds only the structurally required rows — the system
--- principal (audit FKs reference it) and the tenant-zero org. The project's app,
--- catalogue, model, and secret are created by the seed command.
+-- Seed: the migration seeds platform bootstrap rows — the system principal
+-- (audit FKs reference it), the default org, and its system org_admin policy.
+-- Startup assigns that policy to the configured admin. The project's database,
+-- app, catalogue, and model are created by project seed tooling.
 INSERT INTO cherry.principals (id)
 VALUES (cherry.default_principal_id());
 
 INSERT INTO cherry.organizations (id, name)
 VALUES (cherry.default_org_id(), cherry.default_org_name());
+
+INSERT INTO cherry.policies (org_id, id, name, document)
+VALUES (
+    cherry.default_org_id(),
+    cherry.default_org_admin_policy_id(),
+    'org_admin',
+    '{"version":1,"type":"org_admin"}'::jsonb
+);

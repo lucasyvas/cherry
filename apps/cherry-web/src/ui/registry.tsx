@@ -4,8 +4,8 @@
  */
 
 /**
- * Cherry's A2UI v1.0 React catalog: the 22 renderable components of
- * `catalogue.json`, implemented with shadcn (Base UI) primitives and the
+ * Cherry's A2UI v1.0 React catalog: the 22 renderable components of the
+ * canonical demo `catalogue.json`, implemented with shadcn (Base UI) primitives and the
  * official `@a2ui/react` component factory. A2UI owns binding, lists, actions,
  * and state; these implementations are ordinary presentational React
  * components.

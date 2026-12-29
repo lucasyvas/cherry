@@ -231,10 +231,14 @@ async function main(): Promise<void> {
   const clientId = await ensureApp(pat, projectId);
 
   await upsertEnv(WEB_ENV_PATH, {
+    PUBLIC_CHERRY_API_BASE: '',
     PUBLIC_CHERRY_AUTH_ISSUER: ISSUER,
     PUBLIC_CHERRY_AUTH_CLIENT_ID: clientId,
     PUBLIC_CHERRY_AUTH_REDIRECT_URI: REDIRECT_URI,
     PUBLIC_CHERRY_AUTH_POST_LOGOUT_REDIRECT_URI: POST_LOGOUT_REDIRECT_URI,
+    CHERRY_WEB_API_URL: process.env.CHERRY_WEB_API_URL ?? 'http://127.0.0.1:3000',
+    CHERRY_WEB_ZITADEL_API_URL: API_ORIGIN,
+    CHERRY_WEB_ZITADEL_PROVISIONING_TOKEN: pat,
   });
 
   console.log(`web OIDC client ready (${APP_NAME}, client_id=${clientId})`);

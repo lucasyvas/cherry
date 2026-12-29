@@ -47,7 +47,7 @@ export interface CherryClientConfig {
   organizationId: string;
   /** The app whose inherited catalogue and views are used. */
   appId: string;
-  /** The API base; defaults to the Vite dev proxy prefix `/api`. */
+  /** The API base; defaults to the same origin (empty prefix). */
   baseUrl?: string;
   /** Bearer token or token provider for `Authorization: Bearer <token>`. */
   accessToken?: AccessTokenSource;
@@ -272,7 +272,7 @@ export interface CherryClient<TCatalogue = Record<string, unknown>> {
 export function createCherryClient<TCatalogue = Record<string, unknown>>(
   config: CherryClientConfig,
 ): CherryClient<TCatalogue> {
-  const base = config.baseUrl ?? '/api';
+  const base = config.baseUrl ?? '';
 
   async function headers(extra?: HeadersInit): Promise<Headers> {
     const headers = new Headers({

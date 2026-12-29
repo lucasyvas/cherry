@@ -11,10 +11,10 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use cherry_core::OrgId;
 use cherry_core::V1Services;
-use cherry_core::auth::{AuthenticatedPrincipal, PrincipalClaims, Scope};
+use cherry_core::auth::{AuthenticatedPrincipal, OrgAccess, PrincipalClaims, Scope};
 use cherry_core::db::Actor;
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::{AuthState, VerifyError};
@@ -54,12 +54,14 @@ impl AdminContext {
     }
 }
 
-/// An org-scoped authenticated context: a non-admin principal and the scopes
-/// granted to it, grouped by the organizations it can access.
+/// An org-scoped authenticated context: a non-admin principal and the
+/// effective access loaded for the request's `x-cherry-org-id` organization.
+/// Other organizations are not loaded, so checks against them are denied.
 #[derive(Debug, Clone)]
 pub struct ScopedContext {
     principal: AuthenticatedPrincipal,
-    orgs: HashMap<OrgId, HashSet<Scope>>,
+    org_id: OrgId,
+    access: Option<OrgAccess>,
 }
 
 impl ScopedContext {
@@ -73,14 +75,14 @@ impl ScopedContext {
         Actor::Principal(self.principal.id())
     }
 
-    /// The scopes granted to the principal for `org_id`, when it has any.
-    pub fn org_scopes(&self, org_id: OrgId) -> Option<&HashSet<Scope>> {
-        self.orgs.get(&org_id)
+    /// The request organization this context was loaded for.
+    pub fn org_id(&self) -> OrgId {
+        self.org_id
     }
 
-    /// The organizations the principal has grants in, and their scopes.
-    pub fn orgs(&self) -> &HashMap<OrgId, HashSet<Scope>> {
-        &self.orgs
+    /// The effective access loaded for the request organization, if any.
+    pub fn access(&self) -> Option<&OrgAccess> {
+        self.access.as_ref()
     }
 
     /// Whether this context is the global admin branch (always false here).
@@ -93,24 +95,39 @@ impl ScopedContext {
         self.principal.claims()
     }
 
-    /// Whether the principal holds `scope` for `org_id`.
+    fn access_for(&self, org_id: OrgId) -> Option<&OrgAccess> {
+        (org_id == self.org_id)
+            .then_some(self.access.as_ref())
+            .flatten()
+    }
+
+    /// Whether the principal holds `scope` for `org_id` (org admins satisfy
+    /// every org scope in their organization).
     pub fn has_scope(&self, org_id: OrgId, scope: Scope) -> bool {
-        self.org_scopes(org_id)
-            .is_some_and(|scopes| scopes.contains(&scope))
+        self.access_for(org_id)
+            .is_some_and(|access| access.has_scope(scope))
     }
 
     /// Require every scope in `scopes` for `org_id`, returning a
     /// machine-readable denial when any grant is missing.
     pub fn authorize(&self, org_id: OrgId, scopes: impl AsRef<[Scope]>) -> Result<(), ScopeDenied> {
         let required = scopes.as_ref();
-        let empty = HashSet::new();
-        let current = self.orgs.get(&org_id).unwrap_or(&empty);
 
-        if required.iter().all(|scope| current.contains(scope)) {
-            return Ok(());
+        match self.access_for(org_id) {
+            Some(access) if required.iter().all(|scope| access.has_scope(*scope)) => Ok(()),
+
+            Some(access) => Err(ScopeDenied::new(
+                org_id,
+                required.iter().copied(),
+                &access.scopes,
+            )),
+
+            None => Err(ScopeDenied::new(
+                org_id,
+                required.iter().copied(),
+                &HashSet::new(),
+            )),
         }
-
-        Err(ScopeDenied::new(org_id, required.iter().copied(), current))
     }
 }
 
@@ -151,6 +168,19 @@ impl AuthContext {
     /// The database-backed claims.
     pub fn claims(&self) -> &PrincipalClaims {
         self.principal().claims()
+    }
+
+    /// Whether the context may administer `org_id`: global admins always may,
+    /// and scoped contexts may when assigned that organization's `org_admin`
+    /// policy.
+    pub fn can_administer_org(&self, org_id: OrgId) -> bool {
+        match self {
+            Self::Admin(_) => true,
+
+            Self::Scoped(context) => context
+                .access_for(org_id)
+                .is_some_and(|access| access.org_admin),
+        }
     }
 
     /// Whether the context satisfies `scope` for `org_id`. Admins satisfy every
@@ -194,6 +224,11 @@ impl PrincipalContext {
     /// Whether the principal holds the global admin claim.
     pub fn is_admin(&self) -> bool {
         self.principal.is_admin()
+    }
+
+    /// The transaction actor for this request's principal.
+    pub fn actor(&self) -> Actor {
+        Actor::Principal(self.principal.id())
     }
 }
 
@@ -288,8 +323,8 @@ where
 }
 
 /// A scoped-only extractor: succeeds for a non-admin principal with a valid
-/// org header and its database-loaded grants across every organization.
-/// Admins have no scoped branch, so this extractor rejects them with `403`.
+/// org header and loads only that organization's effective access. Admins have
+/// no scoped branch, so this extractor rejects them with `403`.
 impl FromRequestParts<V1Services> for ScopedContext {
     type Rejection = Response;
 
@@ -303,17 +338,20 @@ impl FromRequestParts<V1Services> for ScopedContext {
             return Err(forbidden("scoped access required"));
         }
 
-        let OrgIdExtractor(_org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
-        let orgs = load_org_scopes(state, &principal).await?;
+        let OrgIdExtractor(org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
+        let access = load_request_org_access(state, &principal, org_id).await?;
 
-        Ok(Self { principal, orgs })
+        Ok(Self {
+            principal,
+            org_id,
+            access,
+        })
     }
 }
 
-/// The either-branch extractor: admins become [`AuthContext::Admin`] and
-/// everyone else becomes [`AuthContext::Scoped`] with their database-loaded
-/// grants across every organization. Non-admin requests still require a valid
-/// org header.
+/// The either-branch extractor: admins become [`AuthContext::Admin`] with no
+/// organization lookup, and everyone else becomes [`AuthContext::Scoped`] with
+/// access loaded only for the request's `x-cherry-org-id` organization.
 impl FromRequestParts<V1Services> for AuthContext {
     type Rejection = Response;
 
@@ -327,26 +365,31 @@ impl FromRequestParts<V1Services> for AuthContext {
             return Ok(Self::Admin(AdminContext::new(principal)));
         }
 
-        let OrgIdExtractor(_org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
-        let orgs = load_org_scopes(state, &principal).await?;
+        let OrgIdExtractor(org_id) = OrgIdExtractor::from_request_parts(parts, state).await?;
+        let access = load_request_org_access(state, &principal, org_id).await?;
 
-        Ok(Self::Scoped(ScopedContext { principal, orgs }))
+        Ok(Self::Scoped(ScopedContext {
+            principal,
+            org_id,
+            access,
+        }))
     }
 }
 
-async fn load_org_scopes(
+async fn load_request_org_access(
     state: &V1Services,
     principal: &AuthenticatedPrincipal,
-) -> Result<HashMap<OrgId, HashSet<Scope>>, Response> {
+    org_id: OrgId,
+) -> Result<Option<OrgAccess>, Response> {
     match state
         .auth
-        .all_org_scopes(Actor::System, principal.id())
+        .org_access(Actor::System, principal.id(), org_id)
         .await
     {
-        Ok(orgs) => Ok(orgs),
+        Ok(access) => Ok(access),
 
         Err(error) => {
-            tracing::error!(%error, "loading organization scopes failed");
+            tracing::error!(%error, "loading organization access failed");
 
             Err(error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -490,6 +533,13 @@ mod tests {
         matches!(actor, Actor::Principal(actor_id) if actor_id == id)
     }
 
+    fn org_access(scopes: HashSet<Scope>) -> OrgAccess {
+        OrgAccess {
+            org_admin: false,
+            scopes,
+        }
+    }
+
     #[test]
     fn admin_context_exposes_the_principal_and_claims() {
         let principal = principal(true);
@@ -512,12 +562,13 @@ mod tests {
 
         let context = ScopedContext {
             principal,
-            orgs: HashMap::from([(org_id, scopes.clone())]),
+            org_id,
+            access: Some(org_access(scopes.clone())),
         };
 
         assert_eq!(context.principal().id(), id);
-        assert_eq!(context.org_scopes(org_id), Some(&scopes));
-        assert_eq!(context.orgs().len(), 1);
+        assert_eq!(context.org_id(), org_id);
+        assert_eq!(context.access().map(|access| &access.scopes), Some(&scopes));
         assert!(!context.is_admin());
         assert!(!context.claims().is_admin());
         assert!(actor_matches(context.actor(), id));
@@ -539,29 +590,27 @@ mod tests {
     }
 
     #[test]
-    fn scoped_context_tracks_multiple_organizations() {
+    fn scoped_context_denies_other_organizations_without_loading_them() {
         let principal = principal(false);
         let org_id = OrgId::new();
         let other_org = OrgId::new();
 
         let context = ScopedContext {
             principal,
-            orgs: HashMap::from([
-                (org_id, HashSet::from([Scope::AppsRead])),
-                (other_org, HashSet::from([Scope::ViewsRead])),
-            ]),
+            org_id,
+            access: Some(org_access(HashSet::from([Scope::AppsRead]))),
         };
 
         assert!(context.has_scope(org_id, Scope::AppsRead));
-        assert!(context.has_scope(other_org, Scope::ViewsRead));
-        assert!(!context.has_scope(other_org, Scope::AppsRead));
+        assert!(!context.has_scope(other_org, Scope::ViewsRead));
         assert!(context.authorize(org_id, [Scope::AppsRead]).is_ok());
-        assert!(context.authorize(other_org, [Scope::ViewsRead]).is_ok());
 
-        let denied = context.authorize(other_org, [Scope::AppsRead]).unwrap_err();
+        let denied = context
+            .authorize(other_org, [Scope::ViewsRead])
+            .unwrap_err();
 
         assert_eq!(denied.org_id, other_org);
-        assert_eq!(denied.current, vec![Scope::ViewsRead]);
+        assert!(denied.current.is_empty());
     }
 
     #[test]
@@ -583,7 +632,8 @@ mod tests {
 
         let scoped = AuthContext::Scoped(ScopedContext {
             principal: scoped_principal,
-            orgs: HashMap::from([(org_id, HashSet::from([Scope::AppsRead]))]),
+            org_id,
+            access: Some(org_access(HashSet::from([Scope::AppsRead]))),
         });
 
         assert_eq!(scoped.principal().id(), scoped_id);
@@ -624,12 +674,12 @@ mod tests {
 
         assert_eq!(
             body["error"]["context"]["required_scopes"],
-            json!(["apps_read", "views_read"])
+            json!([Scope::AppsRead, Scope::ViewsRead])
         );
 
         assert_eq!(
             body["error"]["context"]["current_scopes"],
-            json!(["apps_read"])
+            json!([Scope::AppsRead])
         );
     }
 

@@ -10,6 +10,17 @@ pub mod schema;
 pub mod service;
 
 pub use error::AuthError;
-pub use model::{AuthenticatedPrincipal, PrincipalClaims};
-pub use schema::{MAX_SUBJECT_LEN, PolicyId, PrincipalId, Scope, Subject};
+
+pub use model::{
+    AccessibleOrganization, AuthenticatedPrincipal, Client, OrgAccess, PolicyDocument,
+    PrincipalClaims,
+};
+
+pub use schema::{
+    CLIENT_POLICY_NAME_PREFIX, ClientId, ClientName, MAX_CLIENT_NAME_LEN, MAX_SUBJECT_LEN,
+    ORG_ADMIN_POLICY_NAME, POLICY_DOCUMENT_FIELD_SCOPES, POLICY_DOCUMENT_FIELD_TYPE,
+    POLICY_DOCUMENT_FIELD_VERSION, POLICY_DOCUMENT_TYPE_ORG_ADMIN, POLICY_DOCUMENT_TYPE_SCOPES,
+    POLICY_DOCUMENT_VERSION, PolicyId, PrincipalId, Scope, Subject,
+};
+
 pub use service::AuthService;

@@ -16,7 +16,7 @@ import { createCherryClient } from 'cherry-sdk-react';
 const client = createCherryClient({
   organizationId: '<organization-id>',
   appId: '<app-id>',
-  // Defaults to `/api`; point it at your server for production.
+  // Defaults to the same origin; set the Cherry origin when the API is elsewhere.
   baseUrl: 'https://cherry.example',
   // A static bearer token, or an async function returning a fresh token.
   accessToken: () => getAccessToken(),

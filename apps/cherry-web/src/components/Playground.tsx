@@ -7,9 +7,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CherryClientConfig, RenderedSurface } from 'cherry-sdk-react';
 import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
 
+import { apiBase } from '../lib/api-base';
+import type { DemoInitializeInput } from '../lib/api-types';
+import { errorMessage } from '../lib/browser-api';
 import { getAccessToken, startLogin, subscribeSession } from '../lib/auth';
 import type { AuthSession } from '../lib/auth';
+import { useDemo } from '../lib/use-demo';
 import { Button, Card, Input, Label, createCherryCatalog } from '../ui';
+import DemoForm from './DemoForm';
 
 type Status = 'idle' | 'loading' | 'done' | 'error';
 type Tab = 'preview' | 'surface';
@@ -20,13 +25,6 @@ const SAMPLES = [
   'list my customers and their countries',
   'show orders with customer name and status',
 ] as const;
-
-const CONFIG = {
-  apiBase: import.meta.env.PUBLIC_CHERRY_API_BASE ?? '/api',
-  organizationId: import.meta.env.PUBLIC_CHERRY_ORGANIZATION_ID ?? '00000000-0000-7000-8000-000000000002',
-  appId: import.meta.env.PUBLIC_CHERRY_APP_ID ?? '00000000-0000-7000-8000-000000000004',
-  database: import.meta.env.PUBLIC_CHERRY_DATABASE ?? 'demo',
-};
 
 /** The saved view to open, read from the `?view=` query parameter. */
 function initialViewId(): string {
@@ -47,6 +45,7 @@ export default function Playground() {
   const [error, setError] = useState<string | null>(null);
   const [surface, setSurface] = useState<RenderedSurface | null>(null);
   const [tab, setTab] = useState<Tab>('preview');
+  const [showDemoForm, setShowDemoForm] = useState(false);
 
   useEffect(() => {
     return subscribeSession((nextSession) => {
@@ -54,19 +53,41 @@ export default function Playground() {
     });
   }, []);
 
-  const config: CherryClientConfig = useMemo(
-    () => ({
-      organizationId: CONFIG.organizationId,
-      appId: CONFIG.appId,
-      baseUrl: CONFIG.apiBase,
-      accessToken: getAccessToken,
-    }),
-    [],
+  const signedIn = session !== undefined && session !== null;
+  const demoState = useDemo(signedIn);
+  const demo = demoState.status?.status === 'ready' ? demoState.status.demo : null;
+
+  const config: CherryClientConfig | null = useMemo(
+    () =>
+      demo === null
+        ? null
+        : {
+            organizationId: demo.organization_id,
+            appId: demo.app_id,
+            baseUrl: apiBase(),
+            accessToken: getAccessToken,
+          },
+    [demo],
   );
 
-  const client = useMemo(() => createCherryClient(config), [config]);
+  const client = useMemo(() => (config === null ? null : createCherryClient(config)), [config]);
+
+  const initialize = useCallback(
+    async (input: DemoInitializeInput): Promise<void> => {
+      await demoState.initialize(input);
+      setShowDemoForm(false);
+      setSurface(null);
+      setStatus('idle');
+      setError(null);
+    },
+    [demoState.initialize],
+  );
 
   const generate = useCallback(async () => {
+    if (client === null || demo === null) {
+      return;
+    }
+
     const id = viewId.trim();
 
     setStatus('loading');
@@ -78,7 +99,7 @@ export default function Playground() {
         // Ad-hoc generation: keep the created view id so a filter can reload it.
         setSurface(
           await client.loadLayout(prompt, {
-            database: CONFIG.database,
+            database: demo.database,
             onViewCreated: setViewId,
           }),
         );
@@ -93,10 +114,10 @@ export default function Playground() {
 
       setStatus('done');
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
       setStatus('error');
     }
-  }, [client, prompt, viewId]);
+  }, [client, demo, prompt, viewId]);
 
   // A `?view=<id>` deep link opens that view as soon as the page loads.
   const autoOpened = useRef(false);
@@ -104,8 +125,8 @@ export default function Playground() {
   useEffect(() => {
     if (
       autoOpened.current ||
-      session === undefined ||
-      session === null ||
+      demo === null ||
+      demoState.status?.status !== 'ready' ||
       initialViewId() === ''
     ) {
       return;
@@ -113,18 +134,19 @@ export default function Playground() {
 
     autoOpened.current = true;
     void generate();
-  }, [generate, session]);
+  }, [demo, demoState.status, generate]);
 
   // The A2UI `filter` action asks the host to rebind the view's query params.
   const reload = useCallback(
     (next: Record<string, string>) => {
       const id = viewId.trim();
 
-      if (id === '') {
+      if (id === '' || client === null) {
         return;
       }
 
       const merged = { ...params, ...next };
+
       setParams(merged);
       setStatus('loading');
       setError(null);
@@ -136,7 +158,7 @@ export default function Playground() {
           setStatus('done');
         })
         .catch((err: unknown) => {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(errorMessage(err));
           setStatus('error');
         });
     },
@@ -144,16 +166,23 @@ export default function Playground() {
   );
 
   const raw = surface === null ? '' : JSON.stringify(surface, null, 2);
-  const signedIn = session !== undefined && session !== null;
+
   const canSubmit =
-    signedIn && status !== 'loading' && (prompt.trim() !== '' || viewId.trim() !== '');
+    demo !== null && status !== 'loading' && (prompt.trim() !== '' || viewId.trim() !== '');
 
   const login = useCallback(() => {
     setError(null);
     startLogin().catch((reason: unknown) => {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(errorMessage(reason));
     });
   }, []);
+
+  const demoMessage =
+    demoState.status === undefined && demoState.loading
+      ? 'Checking your playground demo…'
+      : demoState.status?.status === 'mismatch'
+        ? 'Your demo configuration is missing or out of date. Reinitialize it to continue.'
+        : 'Initialize a playground demo to start generating views.';
 
   return (
     <div className="not-content mx-auto grid w-full max-w-7xl gap-4 px-4 py-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -167,52 +196,83 @@ export default function Playground() {
             </p>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="prompt">Prompt</Label>
-            <textarea
-              id="prompt"
-              className="min-h-24 w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder={`e.g. ${SAMPLES[0]}`}
-            />
-          </div>
+          {demo === null ? (
+            <div className="flex flex-col gap-3">
+              {demoState.error !== null && (
+                <p className="text-sm text-destructive">{demoState.error}</p>
+              )}
+              <p className="text-sm text-muted-foreground">{demoMessage}</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="prompt">Prompt</Label>
+                <textarea
+                  id="prompt"
+                  className="min-h-24 w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  placeholder={`e.g. ${SAMPLES[0]}`}
+                />
+              </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {SAMPLES.map((sample) => (
-              <Button
-                key={sample}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-auto rounded-full px-3 py-1 text-xs font-normal"
-                onClick={() => setPrompt(sample)}
-              >
-                {sample}
-              </Button>
-            ))}
-          </div>
+              <div className="flex flex-wrap gap-1.5">
+                {SAMPLES.map((sample) => (
+                  <Button
+                    key={sample}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-auto rounded-full px-3 py-1 text-xs font-normal"
+                    onClick={() => setPrompt(sample)}
+                  >
+                    {sample}
+                  </Button>
+                ))}
+              </div>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="view">Saved view id (optional)</Label>
-            <Input
-              id="view"
-              value={viewId}
-              onChange={(event) => setViewId(event.target.value)}
-              placeholder="open a saved view by id"
-            />
-          </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="view">Saved view id (optional)</Label>
+                <Input
+                  id="view"
+                  value={viewId}
+                  onChange={(event) => setViewId(event.target.value)}
+                  placeholder="open a saved view by id"
+                />
+              </div>
 
-          <div className="flex items-center gap-2">
-            <Button type="button" onClick={generate} disabled={!canSubmit}>
-              {viewId.trim() === '' ? 'Generate' : 'Open view'}
-            </Button>
-          </div>
+              <div className="flex items-center gap-2">
+                <Button type="button" onClick={generate} disabled={!canSubmit}>
+                  {viewId.trim() === '' ? 'Generate' : 'Open view'}
+                </Button>
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                status: <span className="font-mono">{status}</span>
+              </p>
+              {error !== null && <p className="text-sm text-destructive">{error}</p>}
+              {!showDemoForm && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  disabled={status === 'loading'}
+                  onClick={() => setShowDemoForm(true)}
+                >
+                  Reset playground
+                </Button>
+              )}
+            </>
+          )}
 
           <p className="text-xs text-muted-foreground">
-            status: <span className="font-mono">{status}</span>
+            Need API credentials or another organization?{' '}
+            <a className="underline" href="/account/">
+              Open your account
+            </a>
+            .
           </p>
-          {signedIn && error !== null && <p className="text-sm text-destructive">{error}</p>}
         </Card>
       </aside>
 
@@ -226,6 +286,42 @@ export default function Playground() {
               Log in / Create account
             </Button>
             {error !== null && <p className="text-sm text-destructive">{error}</p>}
+          </Card>
+        ) : demo !== null && showDemoForm ? (
+          <Card className="flex min-h-[32rem] flex-col gap-4 p-6">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              onClick={() => setShowDemoForm(false)}
+            >
+              Cancel
+            </Button>
+            <DemoForm
+              status={demoState.status}
+              defaultOrganizationId={demo.organization_id}
+              busy={demoState.loading}
+              forceReplace
+              onSubmit={initialize}
+            />
+          </Card>
+        ) : demo === null ? (
+          <Card className="flex min-h-[32rem] flex-col justify-center gap-4 p-6">
+            {demoState.status === undefined && demoState.loading ? (
+              <p className="text-sm text-muted-foreground">{demoMessage}</p>
+            ) : (
+              <>
+                {demoState.error !== null && (
+                  <p className="text-sm text-destructive">{demoState.error}</p>
+                )}
+                <DemoForm
+                  status={demoState.status}
+                  busy={demoState.loading}
+                  onSubmit={initialize}
+                />
+              </>
+            )}
           </Card>
         ) : (
           <>

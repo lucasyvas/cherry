@@ -6,6 +6,8 @@
 use std::sync::Arc;
 
 use crate::OrgId;
+use crate::auth::AuthService;
+use crate::auth::v1::schema::PrincipalId;
 use crate::db::{Actor, AdminTx, OrgTx, Tx};
 use crate::organizations::Name;
 use crate::organizations::v1::error::OrganizationsError;
@@ -16,19 +18,22 @@ use crate::pagination::{Page, Pagination};
 /// The organizations domain service.
 pub struct OrganizationsService {
     repository: OrganizationsRepository,
+    auth: Arc<AuthService>,
 }
 
 impl OrganizationsService {
     /// Build the service over its repository.
-    pub(crate) fn new(repository: OrganizationsRepository) -> Arc<Self> {
-        Arc::new(Self { repository })
+    pub(crate) fn new(repository: OrganizationsRepository, auth: Arc<AuthService>) -> Arc<Self> {
+        Arc::new(Self { repository, auth })
     }
 
-    /// Create an organization with a freshly minted id.
+    /// Create an organization with a freshly minted id, its system `org_admin`
+    /// policy, and that policy's assignment to `creator`, all atomically.
     pub async fn create(
         &self,
         tx: Option<&mut AdminTx<'_, '_>>,
         actor: Actor,
+        creator: PrincipalId,
         name: Name,
     ) -> Result<Organization, OrganizationsError> {
         let mut tx = Tx::admin(self.repository.pool(), actor, tx).await?;
@@ -38,6 +43,10 @@ impl OrganizationsService {
         let organization = self
             .repository
             .insert(tx.inner().await?, &organization)
+            .await?;
+
+        self.auth
+            .create_org_admin_policy(Some(tx.as_admin()), actor, organization.id, creator)
             .await?;
 
         tx.commit().await?;

@@ -12,11 +12,12 @@ use axum::routing::{get, post};
 use cherry_core::OrgId;
 use cherry_core::Pagination;
 use cherry_core::V1Services;
+use cherry_core::db::Actor;
 use cherry_core::organizations::{Name, Organization, OrganizationsError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::api::v1::auth::AdminContext;
+use crate::api::v1::auth::{AdminContext, PrincipalContext};
 use crate::api::v1::extractors::{ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
@@ -59,21 +60,40 @@ pub fn router() -> Router<V1Services> {
         tag = "Organizations",
         operation_id = "createOrganization",
         summary = "Create an organization",
-        description = "Creates an organization and returns its generated id.",
+        description = "Creates an organization and makes the caller its organization admin.",
         request_body = OrganizationPayload,
         responses(
             (status = 201, description = "The created organization", body = DataResponse<Organization>),
             (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
+            (status = 403, description = "Organization creation is not allowed", body = ErrorResponse),
             (status = 409, description = "The organization already exists", body = ErrorResponse)
         )
     )
 )]
 pub(crate) async fn create_organization(
-    auth: AdminContext,
-    State(V1Services { organizations, .. }): State<V1Services>,
+    auth: PrincipalContext,
+    State(V1Services {
+        auth: service,
+        organizations,
+        ..
+    }): State<V1Services>,
     ValidJson(body): ValidJson<OrganizationPayload>,
 ) -> HandlerResult<Organization> {
-    match organizations.create(None, auth.actor(), body.name).await {
+    if !service
+        .can_create_organization(auth.actor(), auth.principal())
+        .await?
+    {
+        return Ok(Response::error(
+            StatusCode::FORBIDDEN,
+            "organization creation is not allowed",
+            None,
+        ));
+    }
+
+    match organizations
+        .create(None, auth.actor(), auth.id(), body.name)
+        .await
+    {
         Ok(organization) => Ok(Response::Success(StatusCode::CREATED, organization)),
 
         Err(OrganizationsError::AlreadyExists) => Ok(Response::error(
@@ -158,16 +178,32 @@ pub(crate) async fn get_organization(
         responses(
             (status = 200, description = "The renamed organization", body = DataResponse<Organization>),
             (status = 400, description = "Invalid, missing, or malformed input", body = ErrorResponse),
+            (status = 403, description = "Not an organization administrator", body = ErrorResponse),
             (status = 404, description = "Organization not found", body = ErrorResponse)
         )
     )
 )]
 pub(crate) async fn update_organization(
-    auth: AdminContext,
-    State(V1Services { organizations, .. }): State<V1Services>,
+    auth: PrincipalContext,
+    State(V1Services {
+        organizations,
+        auth: auth_service,
+        ..
+    }): State<V1Services>,
     ValidPath(organization_id): ValidPath<OrgId>,
     ValidJson(body): ValidJson<OrganizationPayload>,
 ) -> HandlerResult<Organization> {
+    if !auth_service
+        .can_administer_org(Actor::System, auth.principal(), organization_id)
+        .await?
+    {
+        return Ok(Response::error(
+            StatusCode::FORBIDDEN,
+            "organization administrator access required",
+            Some(json!({ "organization_id": organization_id })),
+        ));
+    }
+
     match organizations
         .update(None, auth.actor(), organization_id, body.name)
         .await

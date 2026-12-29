@@ -2,9 +2,10 @@
 
 - Server-driven UI compiler: a model turns an intent into a validated A2UI v1.0 surface by
   querying an org's database through tools.
-- Self-hosted, multi-tenant B2B OSS. In this repo Cherry is **tenant zero**; `cherry-web`
-  is the web app (product documentation + playground) and dog-food consumer, talking to the
-  server over HTTP.
+- Self-hosted, multi-tenant B2B OSS. `cherry-web` is the web app (product documentation +
+  playground + account) and reference consumer, talking to the server over HTTP. It owns the
+  external auth-provider integration (Zitadel OIDC login, machine-user credentials) and demo
+  provisioning; `cherry-core`/`cherry-server` stay provider-generic.
 - The code is the source of truth; below are invariants and non-obvious conventions.
 
 ## Workspace
@@ -14,11 +15,11 @@
 | `cherry-a2ui` | lib | A2UI v1.0 contract: catalog validation, flat `SurfaceLayout`, `RenderedSurface` materialization, `createSurface`, output schema, `catalog validate` CLI |
 | `cherry-ai` | lib | OpenAI-compatible provider facade: tools, stop conditions, schema-emulated structured output |
 | `cherry-render` | lib | Intent → surface agent loop and `materialize` |
-| `cherry-core` | lib + CLI | Shared app layer: domains, services, RLS/scoped transactions, secrets, config, migrations, seed; stops at the service layer (no routers) |
+| `cherry-core` | lib + CLI | Shared app layer: domains, services, RLS/scoped transactions, secrets, config, migrations; stops at the service layer (no routers) |
 | `cherry-server` | bin | Axum v1 API, envelope, extractors, composition root, optional OpenAPI/Scalar docs |
 | `cherry-sdk-js` | pkg | Framework-agnostic TypeScript HTTP client returning materialized surfaces |
 | `cherry-sdk-react` | pkg | React host over `@a2ui/react`; builds a per-surface `MessageProcessor`, sends one `createSurface`, bridges `cherry.reloadView` |
-| `cherry-web` | app | Astro/Starlight web app: product documentation + playground, plus the reference shadcn catalog and design tokens under `src/ui`; dog-food consumer of tenant zero |
+| `cherry-web` | app | Astro/Starlight web app (Node standalone server): product documentation + playground + account/onboarding, shared demo recipe, credential provisioning, and the reference shadcn catalog under `src/ui` |
 
 ```
 cherry-server  → {cherry-render, cherry-core}
@@ -56,19 +57,46 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 
 - Scope is the organization only; app id is in the path. `OrgId` extractor reads
   `X-Cherry-Org-Id` (UUID v7, `400` on missing/malformed); no middleware/task-local.
-  The scoped auth context maps every organization the principal has grants in to its
-  effective scopes; the header selects the request's organization.
+  Org-scoped request auth loads access only for the header organization.
 - One non-superuser DB role (`cherry`), `FORCE ROW LEVEL SECURITY`; compose superuser is
   only for migrations. Server handles auth + DB claims/grants; RLS is containment.
 - Session vars `app.organization_id` / `app.principal_id` on every transaction; `''` is the
   admin sentinel (guarded with `NULLIF`). Two scopes: admin and org.
 - Bearer `<token>` is verified for issuer/JWKS/audience; only verified `sub` maps to a Cherry
   principal (other claims ignored). Global admin is `principal_claims.admin`, seeded from
-  `CHERRY_AUTH_ADMIN_SUBJECT`, and bypasses org scope.
-- Non-admin org scopes are additive: direct `principal_grants` ∪ scopes from assigned live
-  policies. Default policies attach explicitly via `GET /v1/auth/me` (idempotent, non-admin,
-  no org header), never via generic auth middleware. `401` = missing/invalid auth; `403` =
-  wrong branch/missing scope.
+  `CHERRY_AUTH_ADMIN_SUBJECT`; startup also assigns the configured admin the default org's
+  `org_admin` policy. Global admin bypasses org scope.
+- User principals are provisioned on first authentication or admin seeding; new user
+  principals get the `organization_create` principal capability by default (redundant for
+  seeded admins because of the bypass, but consistent for all users). Client principals are
+  created through a client binding and get only the scopes selected at creation, including
+  `organization_create` only when selected.
+- Non-admin org access is additive: direct `principal_grants` ∪ scopes from assigned live
+  policies. Request auth loads identity + admin claim only, then access for the single target
+  organization; an `org_admin` assignment short-circuits to wildcard org access without
+  reading grant scopes. Principal capabilities (`principal_scopes`) are loaded lazily only by
+  `POST /v1/organizations` and `/v1/auth/me` for non-admins; admins bypass without reading
+  them.
+- `GET /v1/auth/me` is read-only and returns no organizations for global admins, who use the
+  paginated `/v1/organizations` endpoint. Non-admin `org_admin` entries load org names
+  without direct grant scopes.
+- `Scope::ALL` is the single flat capability catalog; `is_org_scope()` identifies
+  org-storable scopes (`org_scopes()` filters `ALL`), and `client_assignable()` is `ALL`.
+  The org-admin wildcard covers org scopes only and never satisfies principal capabilities
+  such as `organization_create`; global organization operations check the principal
+  capability (or global admin), not org access. `401` = missing/invalid auth; `403` = wrong
+  branch/missing scope.
+- Policies store a strictly validated versioned JSONB `document`: `{version:1,type:"scopes",
+  scopes:[...]}` or `{version:1,type:"org_admin"}`. Each organization starts with one live
+  system-managed `org_admin` policy assigned to its creator; it grants wildcard access only in
+  its owning org. Organizations list/get/delete remain global-admin-only; create requires
+  global admin or `organization_create` (default for users, opt-in for clients); rename
+  requires global admin or target-org `org_admin`. Organization deletion keeps the
+  children-first guard (system policy must be removed too). `clients` is the org-scoped
+  binding with a Cherry uuid v7 id and a dedicated principal whose subject is the external
+  machine-user id. `POST /v1/auth/clients` atomically creates the client principal + selected
+  scopes (org scopes as an optional managed policy, principal capabilities directly);
+  `GET /v1/auth/scopes` is the Rust-owned client scope catalogue.
 - `ScopedTx` roots a transaction with org and can derive `as_org()`/`as_admin()` views of the
   same tx (admin is a transient dip); `OrgTx`/`AdminTx` are leaves with no conversion. Only
   repositories see the raw tx. Services take optional tx first (`None` = begin + commit,
@@ -133,8 +161,9 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 
 ## Database
 
-- One instance, schema `cherry`: organizations, secrets, components/catalogue versions,
-  models, apps, databases, views, view_layouts. Everything is scoped by org with FKs
+- One instance, schema `cherry`: organizations, principals/claims/grants/principal_scopes,
+  policies/principal_policies, clients, secrets, components/catalogue versions, models, apps,
+  databases, views, view_layouts. Everything is scoped by org with FKs
   `ON DELETE RESTRICT`; ids are UUID v7; strings are bounded `varchar(n)` via newtypes;
   partial indexes cover FK/scope columns over non-deleted rows.
 - Every table has audit cols, `vw_<table>` (`security_invoker`, live rows only), and the app
@@ -146,9 +175,19 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   up|down|info` with `--target-version`/`--dry-run`; initial migration is reversible, creates
   schema/extension/role/tables/RLS/views and adds system user/cherry org. CLI runs as admin
   role then syncs app role password from config.
-- Seeding is `cherry_core::seed` through the same CLI: project supplies authored catalog and
-  stable ids into tenant zero; core carries no project values. `cherry-web` owns its seed
-  invocation, datasource/policy fixtures, and demo data (`fixtures/*.sql`).
+- Initial migration seeds platform bootstrap rows only: the system principal, the default
+  `Cherry` organization, and its system `org_admin` policy. Startup `seed_admin` grants the
+  configured admin claim and assigns that policy to the configured admin; the migration seeds
+  no admin claim or policy assignment. Demo app data and fixtures belong strictly to
+  `cherry-web`: `apps/cherry-web/fixtures/demo/` holds `catalogue.json`, `data.sql`,
+  `config.json`, and `seed.sql`, and `src/ui/catalogue.json` is symlinked to the canonical
+  catalogue there. `cherry-web:seed` runs `seed.sql` with psql against Cherry's database to
+  place the default org's catalogue, `demo` database binding, `cherry-demo` app, and model
+  using fixed ids; `cherry-web:load-data` loads `data.sql` into `cherry-web-pg`;
+  `cherry-web:db-seed` runs both, and `db:seed` invokes that one moon task.
+  `cherry-web` owns the shared demo recipe (cleanup, initialization, per-user form flow);
+  the deployed `/api/demo` route uses that recipe. The local SQL seed needs no running API
+  or dev auth identity; real users still seed their own orgs through the web form.
 
 ## Configuration
 
@@ -165,11 +204,12 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 
 ## Frontend & client SDK
 
-- A2UI owns rendering. `apps/cherry-web/src/ui` is the self-contained reference catalog: 22
-  component implementations, the A2UI registry, `catalogue.json` (`screen` is root-only via
-  `allowedParents`), shadcn primitives, and design tokens/styles. Dynamic props receive A2UI
-  setters; children go through A2UI resolved child lists. Docs link this single folder as the
-  copyable example.
+- A2UI owns rendering. `apps/cherry-web/src/ui` is the reference catalog: 22 component
+  implementations, the A2UI registry, shadcn primitives, and design tokens/styles. Dynamic
+  props receive A2UI setters; children go through A2UI resolved child lists. The canonical
+  `catalogue.json` (`screen` is root-only via `allowedParents`) lives in
+  `apps/cherry-web/fixtures/demo/` and is symlinked into `src/ui/catalogue.json`; the web
+  seed task and UI share it. Docs link the UI folder as the copyable example.
 - `cherry-sdk-js`: thin create → render → poll HTTP client returning `RenderedSurface`; no UI
   or parser dependencies. The client binds org + app; `createView`/`loadLayout` take the
   per-view `database` binding, while saved-view reads need none.
@@ -182,14 +222,21 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 - Catalog JSON is hand-authored A2UI v1.0; `cherry-a2ui` validates it and the
   `cherry-web:catalogue-check` moon task gates drift; `cherry-web` typechecks matching
   implementations. Clients build renderers from the surface's `catalogId`.
-- `cherry-web`: Astro/Starlight + React 19 + Tailwind v4; playground is a client-only React
-  island over HTTP, defaults to tenant zero, overridable at build time via `PUBLIC_CHERRY_*`.
-  Web owns `register-datasource`, `register-policy`, `load-data`
-  (customers/products/orders/order_items/expenses), and `register-oidc-app` (writes
-  `PUBLIC_CHERRY_AUTH_*` to `apps/cherry-web/.env`). Playground uses OIDC Authorization Code
-  + PKCE, calls `/v1/auth/me` on callback to bootstrap the principal/defaults, and keeps tokens
-  and per-state pending PKCE records in `localStorage` (shared across tabs, synced via `storage`
-  events, refreshes serialized with Web Locks).
+- `cherry-web`: Astro/Starlight + React 19 + Tailwind v4 with `@astrojs/node` standalone:
+  Starlight docs stay prerendered; `/api/demo`, `/api/credentials`, `/health`, the `/v1/*`
+  and `/api/docs` reverse proxies, and the client-only playground/account islands run
+  on-demand. Browser API base is same-origin (empty `PUBLIC_CHERRY_API_BASE`; legacy `/api`
+  is normalized away) so local `/api/*` routes do not collide with proxied `/v1`. Web owns
+  the shared demo recipe and `register-oidc-app` (writes browser `PUBLIC_CHERRY_AUTH_*` plus server-only
+  `CHERRY_WEB_*` provisioning config to `apps/cherry-web/.env`). Login uses OIDC Authorization
+  Code + PKCE; `/v1/auth/me` is read-only; tokens and pending PKCE state live in
+  `localStorage` (shared across tabs, synced via `storage`, refreshes serialized with Web
+  Locks). Playground discovers `cherry-demo` through `/api/demo` using no hardcoded org/app
+  IDs; the default org is seeded for the configured admin, while other users create
+  organizations and initialize/reinitialize their own demo on the account page and create
+  OIDC client credentials through `/api/credentials` (Zitadel machine user without secret →
+  Cherry `POST /v1/auth/clients` → issue Zitadel secret once; no compensation/orphan cleanup).
+  Never expose the demo DB URL, provisioning token, or client secrets to the browser or logs.
 - **Docs content rule:** `apps/cherry-web/src/content/docs/**` is strictly product
   documentation. Do not add repo paths, dev/mise/compose setup, local stack instructions, or
   auth-provider/implementation nuances to page content; keep those in `README.md`/`AGENTS.md`.
@@ -219,7 +266,11 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   `cherry` has no direct auth dependency. `*:up` starts the closure; `*:down`/`*:reset`
   are owned-only (`auth:*` leaves `mailpit`; `cherry:down/reset` and
   `cherry-web:down/reset` delegate to `cherry-db:*` and `cherry-web-db:*`);
-  `db:seed` is cross-vertical over both DB slices. `auth:up` runs `auth bootstrap` + `mail
+  `db:seed` is cross-vertical over both DB slices: it runs the web-owned
+  `cherry-web:db-seed` wrapper (`cherry-web:seed` + `cherry-web:load-data`), which seeds
+  the default org from `fixtures/demo/seed.sql` and loads `fixtures/demo/data.sql` into
+  `cherry-web-pg`. `auth:up` runs `auth bootstrap` (which
+  resolves the seeded `admin@cherry.local` human admin as `CHERRY_AUTH_ADMIN_SUBJECT`) + `mail
   bootstrap`; `cherry-web:up` depends on `auth:up`, starts the full closure, and runs
   `register-oidc-app`. Compose images float at major/minor (`postgres:19-alpine`,
   `mailpit:v1.35`, `traefik:v3.7`); Zitadel publishes no minor tag, so both Zitadel images share

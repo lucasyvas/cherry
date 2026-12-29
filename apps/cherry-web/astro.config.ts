@@ -4,11 +4,16 @@
  */
 
 import { defineConfig } from 'astro/config';
+import node from '@astrojs/node';
 import react from '@astrojs/react';
 import starlight from '@astrojs/starlight';
 import tailwindcss from '@tailwindcss/vite';
 
+const upstream = process.env.CHERRY_WEB_API_URL ?? 'http://127.0.0.1:3000';
+
 export default defineConfig({
+  output: 'static',
+  adapter: node({ mode: 'standalone' }),
   server: { host: true, port: 5173 },
   vite: {
     plugins: [tailwindcss()],
@@ -26,17 +31,12 @@ export default defineConfig({
       },
       proxy: {
         '/v1': {
-          target: 'http://127.0.0.1:3000',
+          target: upstream,
           changeOrigin: true,
         },
         '/api/docs': {
-          target: 'http://127.0.0.1:3000',
+          target: upstream,
           changeOrigin: true,
-        },
-        '/api': {
-          target: 'http://127.0.0.1:3000',
-          changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/api/, ''),
         },
       },
     },
@@ -69,6 +69,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Getting started', link: '/getting-started/' },
         { label: 'Playground', link: '/playground/' },
+        { label: 'Account', link: '/account/' },
         {
           label: 'Concepts',
           items: [

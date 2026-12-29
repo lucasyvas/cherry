@@ -25,10 +25,14 @@ routes.
 ## Authentication and authorization
 
 Every `/v1` route requires `Authorization: Bearer <access-token>`. The token is verified
-against the configured issuer, JWKS, and audience; the resulting `sub` is resolved to a
-Cherry principal, and writes are attributed to that principal in the audit columns.
+against the configured issuer, JWKS, and audience, and writes are attributed to the
+authenticated user or client.
 
-Organization management routes (`/v1/organizations`) require the database-backed `admin`
-claim. Other org-scoped routes require either the global admin claim or an explicit
-organization grant for the required scope (for example `views_read` or `apps_write`).
-Grants are stored per principal and organization and are additive.
+Global admins can manage all organizations and their resources. Users and clients with the
+`organization_create` scope can create organizations—new users receive it by default, while
+clients receive it only when selected. Creating an organization makes the caller its
+organization admin; organization admins can rename the organization and manage its
+resources. Organization deletion is restricted to global admins.
+
+Access to an organization's resources requires the relevant scopes (for example `views_read`
+or `apps_write`). Clients receive only the scopes selected when they are created.

@@ -15,7 +15,7 @@ import { createCherryClient } from 'cherry-sdk-js';
 const client = createCherryClient({
   organizationId: '<organization-id>',
   appId: '<app-id>',
-  baseUrl: '/api', // optional; defaults to `/api`
+  baseUrl: '', // optional; defaults to the same origin
   accessToken: '<access-token>', // or an async function returning the current token
 });
 ```

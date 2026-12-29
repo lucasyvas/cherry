@@ -8,9 +8,6 @@
 /** The `PUBLIC_` variables the web app reads (inlined at build time). */
 interface ImportMetaEnv {
   readonly PUBLIC_CHERRY_API_BASE?: string;
-  readonly PUBLIC_CHERRY_ORGANIZATION_ID?: string;
-  readonly PUBLIC_CHERRY_APP_ID?: string;
-  readonly PUBLIC_CHERRY_DATABASE?: string;
   readonly PUBLIC_CHERRY_AUTH_ISSUER?: string;
   readonly PUBLIC_CHERRY_AUTH_CLIENT_ID?: string;
   readonly PUBLIC_CHERRY_AUTH_REDIRECT_URI?: string;

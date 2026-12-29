@@ -10,7 +10,7 @@
 use anyhow::Context;
 use cherry_core::OrgId;
 use cherry_core::apps::v1::schema::Apps;
-use cherry_core::auth::v1::schema::Policies;
+use cherry_core::auth::v1::schema::{Clients, Policies};
 use cherry_core::components::v1::schema::ComponentsIden;
 use cherry_core::databases::v1::schema::Databases;
 use cherry_core::db::{Actor, Tx};
@@ -73,6 +73,7 @@ pub(crate) async fn purge(pool: &PgPool, orgs: &[OrgId]) -> anyhow::Result<()> {
         delete(raw_tx, ComponentsIden::Table, ComponentsIden::OrgId, &ids).await?;
         delete(raw_tx, Databases::Table, Databases::OrgId, &ids).await?;
         delete(raw_tx, Models::Table, Models::OrgId, &ids).await?;
+        delete(raw_tx, Clients::Table, Clients::OrgId, &ids).await?;
         delete(raw_tx, Policies::Table, Policies::OrgId, &ids).await?;
 
         if !secrets.is_empty() {

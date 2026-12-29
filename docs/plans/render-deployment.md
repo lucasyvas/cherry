@@ -36,11 +36,14 @@ hosted CI runner unchanged.
     run as the image's non-root user; map Render's expected port to `CHERRY_PORT`; expose
     `/health`.
   - `cherry-web` (Node): use a distroless **Node.js** image (e.g.
-    `gcr.io/distroless/nodejs*-debian*` matching our Node major) for the runtime that
-    serves the prebuilt Astro/Starlight output. Also evaluate the distroless static image
-    if no Node runtime is needed at serving time. Serve on Render's port. Decide how
-    build-time `PUBLIC_CHERRY_*` values (API base, auth client, defaults) are supplied per
-    environment — bake per-image release values or inject runtime configuration.
+    `gcr.io/distroless/nodejs*-debian*` matching our Node major) running the Astro Node
+    standalone server (`dist/server/entry.mjs`). Starlight docs pages are prerendered, while
+    `/api/demo`, `/api/credentials`, `/v1/*`, `/api/docs`, and `/health` run on-demand. Serve
+    on Render's port; `/health` is the web HTTP check. Browser-safe values (same-origin API
+    base, OIDC issuer/client/redirect URIs) are baked at build time per environment; remove
+    local defaults from production builds. Server-only runtime env is read from the process
+    environment: upstream Cherry API URL, server-only `CHERRY_WEB_DATABASE_URL`, and the
+    Zitadel Management API provisioning URL/token.
 - Distroless has no shell, package manager, or `curl`; health checks must use Render's HTTP
   check (`/health`), and runtime config must come from env/files, not entrypoint scripts
   that shell out. Verify the `cc` image includes/copies the native-tls/OpenSSL libraries and
@@ -86,8 +89,14 @@ hosted CI runner unchanged.
   role. Do not seed demo tenant-zero fixtures in production.
 - Auth: point production `CHERRY_AUTH_*` at the hosted Zitadel instance and update its
   redirect/redirect-post-logout URLs for the web origin.
-- Web env/config: production API path, OIDC client id/issuer/redirect URIs, and remove local
-  defaults (`127.0.0.1`) from production builds.
+- Web env/config: production same-origin API base, OIDC client id/issuer/redirect URIs,
+  and remove local defaults (`127.0.0.1`) from production builds. Server-only runtime env:
+  `CHERRY_WEB_API_URL`, `CHERRY_WEB_DATABASE_URL` (server-only operator demo DB),
+  `CHERRY_WEB_ZITADEL_API_URL`, and `CHERRY_WEB_ZITADEL_PROVISIONING_TOKEN` (dedicated
+  least-privilege service account, never a root PAT or `PUBLIC_*`). Hosted OIDC redirect and
+  post-logout URIs point at the web origin; production uses Zitadel Cloud provisioning owned
+  by `cherry-web` and never runs demo seeding. Demo data/role bootstrap is out-of-band; no
+  client secret, demo DB URL, or provisioning identity is ever sent to the browser.
 
 ### Non-goals
 

@@ -10,6 +10,9 @@
  * hosted login page owns account creation, email verification, and sign-in.
  */
 
+import type { AuthMe } from './api-types';
+import { apiUrl } from './api-base';
+
 const SESSION_KEY = 'cherry-web:auth:session';
 const PENDING_PREFIX = 'cherry-web:auth:pending:';
 const PENDING_MAX_AGE_MS = 60 * 60 * 1000;
@@ -613,15 +616,11 @@ export async function getAccessToken(): Promise<string | null> {
 
 /** Ask the generic server to resolve this token's principal.
  *
- * This first authenticated request also provisions the Cherry principal and
- * assigns the seeded default policies before the callback redirects onward.
+ * `/v1/auth/me` is read-only: it returns capabilities and accessible
+ * organizations without provisioning policies or other side effects.
  */
-export async function verifyPrincipal(
-  accessToken: string,
-): Promise<{ principal_id: string; admin: boolean }> {
-  const base = (import.meta.env.PUBLIC_CHERRY_API_BASE ?? '/api').replace(/\/+$/, '');
-
-  const response = await fetch(`${base}/v1/auth/me`, {
+export async function verifyPrincipal(accessToken: string): Promise<AuthMe> {
+  const response = await fetch(apiUrl('/v1/auth/me'), {
     headers: {
       authorization: `Bearer ${accessToken}`,
       accept: 'application/json',
@@ -636,7 +635,7 @@ export async function verifyPrincipal(
     );
   }
 
-  const body = (await response.json()) as { data?: { principal_id: string; admin: boolean } };
+  const body = (await response.json()) as { data?: AuthMe };
 
   if (body.data === undefined) {
     throw new Error('The server returned an unexpected principal response.');

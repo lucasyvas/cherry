@@ -26,6 +26,7 @@ tasks:
       - src/**
       - astro.config.ts
       - tsconfig.json
+      - fixtures/**/*
       - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-react:check
@@ -40,6 +41,7 @@ tasks:
       - src/**
       - astro.config.ts
       - tsconfig.json
+      - fixtures/**/*
       - '@group(pnpm-manifest)'
     deps:
       - cherry-sdk-react:check
@@ -77,7 +79,7 @@ tasks:
   catalogue-check:
     deps:
       - cherry-a2ui:check
-    command: cargo run --quiet -p cherry-a2ui --features cli --bin cherry-a2ui -- catalog validate apps/cherry-web/src/ui/catalogue.json
+    command: cargo run --quiet -p cherry-a2ui --features cli --bin cherry-a2ui -- catalog validate apps/cherry-web/fixtures/demo/catalogue.json
     options:
       cache: false
       runFromWorkspaceRoot: true
@@ -85,50 +87,42 @@ tasks:
   seed:
     deps:
       - cherry-core:migrate
-    command: cargo run --quiet -p cherry-core --features cli -- seed --catalogue apps/cherry-web/src/ui/catalogue.json --components-id 00000000-0000-7000-8000-000000000003 --components-name cherry-ui --app-id 00000000-0000-7000-8000-000000000004 --app-name cherry --secret-id 00000000-0000-7000-8000-000000000005 --model-id 00000000-0000-7000-8000-000000000006
-    options:
-      cache: false
-      envFile: true
-      runFromWorkspaceRoot: true
-
-  register-datasource:
-    deps:
-      - cherry-core:migrate
     script: >-
       docker compose --profile cherry-db exec -T cherry-pg
-      psql -U postgres -d cherry
+      psql -U postgres -d "${CHERRY_PG_DATABASE:-cherry}" -v ON_ERROR_STOP=1
       -v url="$CHERRY_WEB_DATABASE_URL"
       -v key="$CHERRY_ENCRYPTION_KEY"
-      < apps/cherry-web/fixtures/datasource.sql
+      -v base_url="$CHERRY_AI_BASE_URL"
+      -v model="$CHERRY_AI_MODEL"
+      -v api_key="$CHERRY_AI_API_KEY"
+      -v catalogue="$(cat apps/cherry-web/fixtures/demo/catalogue.json)"
+      < apps/cherry-web/fixtures/demo/seed.sql
     options:
       cache: false
       envFile: true
-      runFromWorkspaceRoot: true
-
-  register-oidc-app:
-    script: node scripts/register-oidc-app.ts
-    options:
-      cache: false
-
-  register-policy:
-    deps:
-      - cherry-core:migrate
-    script: >-
-      docker compose --profile cherry-db exec -T cherry-pg
-      psql -U postgres -d cherry
-      < apps/cherry-web/fixtures/policy.sql
-    options:
-      cache: false
       runFromWorkspaceRoot: true
 
   load-data:
     script: >-
       docker compose --profile cherry-web-db exec -T cherry-web-pg
       psql -U postgres -d cherry_web
-      < apps/cherry-web/fixtures/data.sql
+      < apps/cherry-web/fixtures/demo/data.sql
     options:
       cache: false
       runFromWorkspaceRoot: true
+
+  db-seed:
+    script: |
+      moon run cherry-web:seed
+      moon run cherry-web:load-data
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+
+  register-oidc-app:
+    script: node scripts/register-oidc-app.ts
+    options:
+      cache: false
 
   clean:
     script: rm -rf dist .astro *.tsbuildinfo

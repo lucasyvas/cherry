@@ -35,8 +35,8 @@ pub struct AuthSettings {
     pub jwks_url: Url,
     /// Expected token audience (`CHERRY_AUTH_AUDIENCE`).
     pub audience: String,
-    /// External subject granted the persistent `admin` claim on startup
-    /// (`CHERRY_AUTH_ADMIN_SUBJECT`).
+    /// External subject granted the persistent `admin` claim and default-org
+    /// `org_admin` policy on startup (`CHERRY_AUTH_ADMIN_SUBJECT`).
     pub admin_subject: Subject,
 }
 

@@ -446,6 +446,14 @@ impl<'a, 'c, 'b> Tx<'a, AdminTx<'c, 'b>> {
         }
     }
 
+    /// The admin transaction, for handing to an admin-only sub-service.
+    pub(crate) fn as_admin(&mut self) -> &mut AdminTx<'c, 'b> {
+        match self {
+            Tx::Provided(tx) => tx,
+            Tx::Created(tx) => tx,
+        }
+    }
+
     /// Commit the transaction — only when this call created it.
     pub async fn commit(self) -> Result<()> {
         match self {

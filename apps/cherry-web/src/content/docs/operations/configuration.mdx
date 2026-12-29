@@ -18,7 +18,7 @@ The variables required to **launch** the server:
 | `CHERRY_AUTH_ISSUER` | Expected token `iss`. One Cherry instance trusts one issuer. |
 | `CHERRY_AUTH_JWKS_URL` | JWKS endpoint used to verify bearer-token signatures. |
 | `CHERRY_AUTH_AUDIENCE` | Expected token audience in `aud`. |
-| `CHERRY_AUTH_ADMIN_SUBJECT` | Required token `sub` granted the persistent global `admin` claim on startup. |
+| `CHERRY_AUTH_ADMIN_SUBJECT` | Required token `sub` granted global admin access and default-organization admin access on startup. |
 
 To **migrate** the database, Cherry additionally reads the administrative credentials
 `CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
@@ -26,12 +26,15 @@ To **migrate** the database, Cherry additionally reads the administrative creden
 ## Authentication
 
 Every `/v1` request carries `Authorization: Bearer <access-token>`. Cherry verifies the
-token against the configured issuer, JWKS, and audience, then resolves the verified `sub` to
-a Cherry principal. Authorization is database-backed: the principal's admin claim and
-organization grants determine access, and other token claims are ignored.
+token against the configured issuer, JWKS, and audience and attributes writes to the
+authenticated user or client.
 
-Admins bypass organization scope checks. Non-admin principals need explicit grants for the
-organization named in `X-Cherry-Org-Id`.
+The configured administrator becomes the default organization's admin and can manage every
+organization. Users and clients with the
+`organization_create` scope can create organizations—new users receive it by default, while
+clients receive it only when selected. Organization creators become the organization's
+admin. Other access to an organization's resources is granted through scopes, and clients
+receive only the scopes selected when they are created.
 
 :::caution
 Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the

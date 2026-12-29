@@ -15,8 +15,8 @@ mod utils;
 
 use axum::http::StatusCode;
 use axum::http::header::WWW_AUTHENTICATE;
-use cherry_core::auth::Subject;
-use cherry_core::auth::v1::schema::{Policies, PolicyScopes};
+use cherry_core::auth::v1::schema::{Policies, PolicyId, PrincipalPolicies};
+use cherry_core::auth::{PolicyDocument, PrincipalId, Subject};
 use cherry_core::components::v1::schema::ComponentsIden;
 use cherry_core::db::{Actor, Tx};
 use cherry_core::{OrgId, Scope};
@@ -28,6 +28,21 @@ use utils::Harness;
 
 fn parsed_subject(subject: &str) -> Subject {
     Subject::try_from(subject).expect("valid test subject")
+}
+
+async fn effective_scopes(
+    harness: &Harness,
+    principal: PrincipalId,
+    org: OrgId,
+) -> std::collections::HashSet<Scope> {
+    harness
+        .services
+        .auth
+        .org_access(Actor::System, principal, org)
+        .await
+        .expect("org access")
+        .map(|access| access.scopes)
+        .unwrap_or_default()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -59,7 +74,7 @@ async fn health_and_docs_are_public_but_v1_requires_a_bearer_token() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn non_admin_without_grants_is_forbidden_and_cannot_manage_orgs() {
+async fn non_admin_without_grants_can_create_an_org_but_cannot_manage_other_orgs() {
     let harness = Harness::new().await;
     let non_admin = harness.non_admin_client();
     let org = harness.admin_create_org().await;
@@ -75,7 +90,7 @@ async fn non_admin_without_grants_is_forbidden_and_cannot_manage_orgs() {
 
     assert_eq!(
         body["error"]["context"]["required_scopes"],
-        json!(["components_read"])
+        json!([Scope::ComponentsRead])
     );
 
     assert_eq!(body["error"]["context"]["current_scopes"], json!([]));
@@ -95,14 +110,76 @@ async fn non_admin_without_grants_is_forbidden_and_cannot_manage_orgs() {
         json!(other_org_id)
     );
 
+    // Authenticated principals receive organization_create by default, so
+    // they can create an org and become its org_admin through the system policy.
     let create_org = non_admin
         .organizations
-        .create(&json!({ "name": "not-allowed" }))
+        .create(&json!({ "name": format!("self-serve-{}", uuid::Uuid::new_v4().simple()) }))
         .send()
         .await;
 
-    assert_eq!(create_org.status, StatusCode::FORBIDDEN);
+    assert_eq!(create_org.status, StatusCode::CREATED);
 
+    let created_org = create_org.id::<OrgId>("id");
+    let me: serde_json::Value = non_admin.get("/v1/auth/me").send().await.json();
+
+    let organizations = me["data"]["organizations"]
+        .as_array()
+        .expect("organizations is an array");
+
+    let created = organizations
+        .iter()
+        .find(|organization| organization["organization_id"] == json!(created_org))
+        .expect("created organization is accessible");
+
+    assert_eq!(created["org_admin"], json!(true));
+
+    assert_eq!(
+        created["scopes"],
+        json!(Scope::org_scopes().collect::<Vec<_>>())
+    );
+
+    // `/v1/auth/me` reports explicit access, not a synthesized all-org list
+    // for global admins. The global admin flag remains a separate bypass.
+    let admin_me: serde_json::Value = harness
+        .admin_client()
+        .get("/v1/auth/me")
+        .send()
+        .await
+        .json();
+
+    let admin_organizations = admin_me["data"]["organizations"]
+        .as_array()
+        .expect("admin organizations is an array");
+
+    assert!(
+        !admin_organizations
+            .iter()
+            .any(|organization| organization["organization_id"] == json!(created_org))
+    );
+
+    // The creator's org_admin policy permits renaming their organization, but
+    // not another tenant's.
+    let rename_own = non_admin
+        .organizations
+        .update(
+            created_org,
+            &json!({ "name": format!("renamed-{}", uuid::Uuid::new_v4().simple()) }),
+        )
+        .send()
+        .await;
+
+    assert_eq!(rename_own.status, StatusCode::OK);
+
+    let rename_other = non_admin
+        .organizations
+        .update(other_org_id, &json!({ "name": "not-allowed" }))
+        .send()
+        .await;
+
+    assert_eq!(rename_other.status, StatusCode::FORBIDDEN);
+
+    // Organization list/get/delete remain global-admin-only.
     let delete_org = non_admin.organizations.delete(other_org_id).send().await;
     assert_eq!(delete_org.status, StatusCode::FORBIDDEN);
 }
@@ -157,12 +234,12 @@ async fn scoped_grants_are_org_and_scope_specific() {
 
     assert_eq!(
         body["error"]["context"]["required_scopes"],
-        json!(["components_write"])
+        json!([Scope::ComponentsWrite])
     );
 
     assert_eq!(
         body["error"]["context"]["current_scopes"],
-        json!(["components_read"])
+        json!([Scope::ComponentsRead])
     );
 
     harness
@@ -222,12 +299,8 @@ async fn admin_can_access_any_org_without_grants() {
     assert!(admin.is_admin());
 
     assert!(
-        harness
-            .services
-            .auth
-            .org_scopes(Actor::System, admin.id(), harness.org)
+        effective_scopes(&harness, admin.id(), harness.org)
             .await
-            .expect("scopes")
             .is_empty()
     );
 
@@ -329,12 +402,7 @@ async fn grant_scopes_is_additive_and_idempotent() {
         )
         .await;
 
-    let scopes = harness
-        .services
-        .auth
-        .org_scopes(Actor::System, resolved.id(), harness.org)
-        .await
-        .expect("scopes");
+    let scopes = effective_scopes(&harness, resolved.id(), harness.org).await;
 
     assert_eq!(
         scopes,
@@ -406,7 +474,45 @@ async fn writes_are_attributed_to_the_authenticated_principal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn auth_me_returns_the_principal_and_attaches_default_policies() {
+async fn client_without_organization_create_cannot_create_an_org() {
+    let harness = Harness::new().await;
+    let machine = harness.new_principal().await;
+
+    let created = harness
+        .admin_client()
+        .post("/v1/auth/clients")
+        .json(&json!({
+            "name": format!("no-create-{}", uuid::Uuid::new_v4().simple()),
+            "subject": &machine.subject,
+            "scopes": [Scope::ViewsRead]
+        }))
+        .send()
+        .await;
+
+    assert_eq!(
+        created.status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&created.bytes)
+    );
+
+    let denied = machine
+        .client
+        .organizations
+        .create(&json!({
+            "name": format!("denied-{}", uuid::Uuid::new_v4().simple())
+        }))
+        .send()
+        .await;
+
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+
+    let me: serde_json::Value = machine.client.get("/v1/auth/me").send().await.json();
+    assert_eq!(me["data"]["can_create_organization"], json!(false));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auth_me_returns_capabilities_and_accessible_organizations_without_side_effects() {
     let harness = Harness::new().await;
     let org = harness.admin_create_org().await;
     let identity = harness.new_principal().await;
@@ -421,10 +527,6 @@ async fn auth_me_returns_the_principal_and_attaches_default_policies() {
         StatusCode::UNAUTHORIZED
     );
 
-    // Default policies are attached explicitly by `/v1/auth/me`, not by the
-    // generic auth middleware.
-    create_policy(&harness, org, "me-default", true, &[Scope::ViewsRead]).await;
-
     let response = identity.client.get("/v1/auth/me").send().await;
 
     assert_eq!(response.status, StatusCode::OK);
@@ -432,6 +534,7 @@ async fn auth_me_returns_the_principal_and_attaches_default_policies() {
     let body: serde_json::Value = response.json();
 
     assert_eq!(body["data"]["admin"], json!(false));
+    assert_eq!(body["data"]["can_create_organization"], json!(true));
 
     let resolved = harness
         .services
@@ -445,28 +548,34 @@ async fn auth_me_returns_the_principal_and_attaches_default_policies() {
         json!(resolved.id().to_string())
     );
 
+    // `/v1/auth/me` is side-effect free: an unassigned policy is not attached
+    // and an unrelated organization is not reported as accessible.
+    create_policy(&harness, org, "me-unassigned", &[Scope::ViewsRead]).await;
+
+    let response = identity.client.get("/v1/auth/me").send().await;
+    assert_eq!(response.status, StatusCode::OK);
+
+    let body: serde_json::Value = response.json();
+    assert_eq!(body["data"]["organizations"], json!([]));
+
     assert_eq!(
-        harness
-            .services
-            .auth
-            .org_scopes(Actor::System, resolved.id(), org)
-            .await
-            .expect("effective scopes"),
-        std::collections::HashSet::from([Scope::ViewsRead])
+        effective_scopes(&harness, resolved.id(), org).await,
+        std::collections::HashSet::new()
     );
 
     let admin = harness.admin_client().get("/v1/auth/me").send().await;
-
     assert_eq!(admin.status, StatusCode::OK);
 
-    assert_eq!(
-        admin.json::<serde_json::Value>()["data"]["admin"],
-        json!(true)
-    );
+    let admin_body = admin.json::<serde_json::Value>();
+    assert_eq!(admin_body["data"]["admin"], json!(true));
+    assert_eq!(admin_body["data"]["can_create_organization"], json!(true));
+
+    // Global admin is a bypass flag, not an enumerated organization list.
+    assert_eq!(admin_body["data"]["organizations"], json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn default_policies_apply_to_existing_principals_and_follow_policy_edits() {
+async fn assigned_scope_policies_follow_document_edits_and_deletion() {
     let harness = Harness::new().await;
     let org = harness.admin_create_org().await;
     let identity = harness.new_principal().await;
@@ -481,64 +590,54 @@ async fn default_policies_apply_to_existing_principals_and_follow_policy_edits()
 
     assert!(!resolved.is_admin());
 
-    let policy = create_policy(&harness, org, "test-default", true, &[Scope::ViewsRead]).await;
+    let policy = create_policy(&harness, org, "test-scoped", &[Scope::ViewsRead]).await;
 
-    // Non-default policies are never assigned automatically.
-    create_policy(&harness, org, "test-opt-in", false, &[Scope::AppsRead]).await;
+    // Policies only apply once explicitly assigned.
+    let before_assign = identity.client.get("/v1/apps").org(org).send().await;
 
-    // The generic auth middleware resolves the principal but does not attach
-    // defaults; a normal authenticated route still sees no scopes yet.
-    let before_me = identity.client.get("/v1/apps").org(org).send().await;
+    assert_eq!(before_assign.status, StatusCode::FORBIDDEN);
 
-    assert_eq!(before_me.status, StatusCode::FORBIDDEN);
-
-    let before_me_body: serde_json::Value = before_me.json();
-
-    assert_eq!(before_me_body["error"]["context"]["org_id"], json!(org));
+    assign_policy(&harness, resolved.id(), policy).await;
 
     assert_eq!(
-        before_me_body["error"]["context"]["current_scopes"],
-        json!([])
-    );
-
-    // `/v1/auth/me` explicitly attaches the live default policy to the
-    // existing principal, not only to first-time sign-ins.
-    let me = identity.client.get("/v1/auth/me").send().await;
-
-    assert_eq!(me.status, StatusCode::OK);
-
-    assert_eq!(
-        harness
-            .services
-            .auth
-            .org_scopes(Actor::System, resolved.id(), org)
-            .await
-            .expect("effective scopes"),
+        effective_scopes(&harness, resolved.id(), org).await,
         std::collections::HashSet::from([Scope::ViewsRead])
     );
 
-    // Editing a policy's scopes changes effective access for assignees
+    // Editing a policy document changes effective access for assignees
     // immediately; direct grants are unioned alongside policy scopes.
-    replace_policy_scopes(
-        &harness,
-        org,
-        policy,
-        &[Scope::ViewsRead, Scope::ComponentsRead],
-    )
-    .await;
+    update_policy_document(&harness, policy, &[Scope::ViewsRead, Scope::ComponentsRead]).await;
 
     harness
         .grant(&identity.subject, org, &[Scope::DatabasesRead])
         .await;
 
+    let effective = effective_scopes(&harness, resolved.id(), org).await;
     assert_eq!(
-        harness
-            .services
-            .auth
-            .org_scopes(Actor::System, resolved.id(), org)
-            .await
-            .expect("effective scopes after edit"),
+        effective,
         std::collections::HashSet::from([
+            Scope::DatabasesRead,
+            Scope::ComponentsRead,
+            Scope::ViewsRead,
+        ])
+    );
+
+    let me: serde_json::Value = identity.client.get("/v1/auth/me").send().await.json();
+
+    let organizations = me["data"]["organizations"]
+        .as_array()
+        .expect("organizations is an array");
+
+    let accessible = organizations
+        .iter()
+        .find(|organization| organization["organization_id"] == json!(org))
+        .expect("granted organization is accessible");
+
+    assert_eq!(accessible["org_admin"], json!(false));
+
+    assert_eq!(
+        accessible["scopes"],
+        json!([
             Scope::DatabasesRead,
             Scope::ComponentsRead,
             Scope::ViewsRead,
@@ -559,12 +658,7 @@ async fn default_policies_apply_to_existing_principals_and_follow_policy_edits()
     delete_policy(&harness, policy).await;
 
     assert_eq!(
-        harness
-            .services
-            .auth
-            .org_scopes(Actor::System, resolved.id(), org)
-            .await
-            .expect("effective scopes after policy deletion"),
+        effective_scopes(&harness, resolved.id(), org).await,
         std::collections::HashSet::from([Scope::DatabasesRead])
     );
 
@@ -573,15 +667,11 @@ async fn default_policies_apply_to_existing_principals_and_follow_policy_edits()
     assert_eq!(views.status, StatusCode::FORBIDDEN);
 }
 
-/// Insert a test policy and its scopes through the app role's admin scope.
-async fn create_policy(
-    harness: &Harness,
-    org: OrgId,
-    name: &str,
-    is_default: bool,
-    scopes: &[Scope],
-) -> uuid::Uuid {
-    let policy_id = uuid::Uuid::now_v7();
+/// Insert a test policy document through the app role's admin scope.
+async fn create_policy(harness: &Harness, org: OrgId, name: &str, scopes: &[Scope]) -> PolicyId {
+    let policy_id = PolicyId::new();
+    let document = PolicyDocument::scopes(scopes.to_vec()).expect("valid test policy scopes");
+
     let mut tx = Tx::admin(&harness.pool, Actor::System, None)
         .await
         .expect("admin tx");
@@ -595,13 +685,13 @@ async fn create_policy(
                 Policies::OrgId,
                 Policies::Id,
                 Policies::Name,
-                Policies::IsDefault,
+                Policies::Document,
             ])
             .values_panic([
                 org.as_uuid().into(),
-                policy_id.into(),
+                policy_id.as_uuid().into(),
                 name.into(),
-                is_default.into(),
+                document.to_json().into(),
             ])
             .build_sqlx(PostgresQueryBuilder);
 
@@ -609,8 +699,6 @@ async fn create_policy(
             .execute(&mut **raw)
             .await
             .expect("insert policy");
-
-        insert_policy_scopes(raw, org, policy_id, scopes).await;
     }
 
     tx.commit().await.expect("commit policy");
@@ -618,13 +706,10 @@ async fn create_policy(
     policy_id
 }
 
-/// Replace a test policy's scope set.
-async fn replace_policy_scopes(
-    harness: &Harness,
-    org: OrgId,
-    policy_id: uuid::Uuid,
-    scopes: &[Scope],
-) {
+/// Replace a test policy's document through the app role's admin scope.
+async fn update_policy_document(harness: &Harness, policy_id: PolicyId, scopes: &[Scope]) {
+    let document = PolicyDocument::scopes(scopes.to_vec()).expect("valid test policy scopes");
+
     let mut tx = Tx::admin(&harness.pool, Actor::System, None)
         .await
         .expect("admin tx");
@@ -632,65 +717,56 @@ async fn replace_policy_scopes(
     {
         let raw = tx.inner().await.expect("admin scope");
 
-        let (sql, values) = Query::delete()
-            .from_table(PolicyScopes::Table)
+        let (sql, values) = Query::update()
+            .table(Policies::Table)
+            .value(Policies::Document, document.to_json())
             .and_where(
-                Expr::col(PolicyScopes::OrgId).binary(BinOper::Equal, Expr::val(org.as_uuid())),
-            )
-            .and_where(
-                Expr::col(PolicyScopes::PolicyId).binary(BinOper::Equal, Expr::val(policy_id)),
+                Expr::col(Policies::Id).binary(BinOper::Equal, Expr::val(policy_id.as_uuid())),
             )
             .build_sqlx(PostgresQueryBuilder);
 
         sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
             .execute(&mut **raw)
             .await
-            .expect("delete policy scopes");
-
-        insert_policy_scopes(raw, org, policy_id, scopes).await;
+            .expect("update policy document");
     }
 
-    tx.commit().await.expect("commit policy scopes");
+    tx.commit().await.expect("commit policy document");
 }
 
-/// Insert a policy's scope rows through the app role's admin scope.
-async fn insert_policy_scopes(
-    raw: &mut sqlx::postgres::PgTransaction<'_>,
-    org: OrgId,
-    policy_id: uuid::Uuid,
-    scopes: &[Scope],
-) {
-    for scope in scopes {
+/// Assign a test policy to a principal through the admin scope.
+async fn assign_policy(harness: &Harness, principal_id: PrincipalId, policy_id: PolicyId) {
+    let mut tx = Tx::admin(&harness.pool, Actor::System, None)
+        .await
+        .expect("admin tx");
+
+    {
+        let raw = tx.inner().await.expect("admin scope");
+
         let (sql, values) = Query::insert()
-            .into_table(PolicyScopes::Table)
-            .columns([
-                PolicyScopes::OrgId,
-                PolicyScopes::PolicyId,
-                PolicyScopes::Scope,
-            ])
-            .values_panic([
-                org.as_uuid().into(),
-                policy_id.into(),
-                scope.to_string().into(),
-            ])
+            .into_table(PrincipalPolicies::Table)
+            .columns([PrincipalPolicies::PrincipalId, PrincipalPolicies::PolicyId])
+            .values_panic([principal_id.as_uuid().into(), policy_id.as_uuid().into()])
             .build_sqlx(PostgresQueryBuilder);
 
         sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
             .execute(&mut **raw)
             .await
-            .expect("insert policy scope");
+            .expect("assign policy");
     }
+
+    tx.commit().await.expect("commit policy assignment");
 }
 
 /// Soft-delete a test policy through the public view's delete trigger.
-async fn delete_policy(harness: &Harness, policy_id: uuid::Uuid) {
+async fn delete_policy(harness: &Harness, policy_id: PolicyId) {
     let mut tx = Tx::admin(&harness.pool, Actor::System, None)
         .await
         .expect("admin tx");
 
     let (sql, values) = Query::delete()
         .from_table(Policies::Table)
-        .and_where(Expr::col(Policies::Id).binary(BinOper::Equal, Expr::val(policy_id)))
+        .and_where(Expr::col(Policies::Id).binary(BinOper::Equal, Expr::val(policy_id.as_uuid())))
         .build_sqlx(PostgresQueryBuilder);
 
     sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
@@ -699,6 +775,203 @@ async fn delete_policy(harness: &Harness, policy_id: uuid::Uuid) {
         .expect("delete policy");
 
     tx.commit().await.expect("commit policy delete");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auth_scopes_and_client_bindings_are_guarded_and_atomic() {
+    let harness = Harness::new().await;
+    let org = harness.admin_create_org().await;
+    let admin = harness.admin_client().with_org(org);
+    let non_admin = harness.non_admin_client();
+    let subject = format!("client-{}", uuid::Uuid::new_v4().simple());
+    let client_name = format!("client-{}", uuid::Uuid::new_v4().simple());
+
+    let anonymous = harness
+        .anonymous_client()
+        .get("/v1/auth/scopes")
+        .send()
+        .await;
+
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+
+    let scopes = non_admin.get("/v1/auth/scopes").send().await;
+    assert_eq!(scopes.status, StatusCode::OK);
+
+    let scopes: serde_json::Value = scopes.json();
+    let scopes = scopes["data"].as_array().expect("scopes is an array");
+
+    let names: Vec<&str> = scopes
+        .iter()
+        .map(|scope| scope["name"].as_str().expect("scope name"))
+        .collect();
+
+    assert_eq!(names, Scope::ALL.map(|scope| scope.to_string()));
+
+    assert!(scopes.iter().all(|scope| {
+        scope["description"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    }));
+
+    // A non-admin with no org_admin assignment cannot create a client binding.
+    let forbidden = non_admin
+        .post("/v1/auth/clients")
+        .json(&json!({
+            "name": "forbidden-client",
+            "subject": format!("forbidden-{}", uuid::Uuid::new_v4().simple()),
+            "scopes": [Scope::AppsRead]
+        }))
+        .send()
+        .await;
+
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+
+    let created = admin
+        .post("/v1/auth/clients")
+        .json(&json!({
+            "name": client_name,
+            "subject": subject,
+            "scopes": [Scope::ViewsRead, Scope::AppsRead, Scope::OrganizationCreate]
+        }))
+        .send()
+        .await;
+
+    assert_eq!(
+        created.status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&created.bytes)
+    );
+
+    let created: serde_json::Value = created.json();
+    let client = &created["data"];
+
+    assert_eq!(client["org_id"], json!(org));
+    assert_eq!(client["name"], json!(client_name));
+    assert_eq!(client["subject"], json!(subject));
+
+    assert_eq!(
+        client["scopes"],
+        json!([Scope::AppsRead, Scope::ViewsRead, Scope::OrganizationCreate])
+    );
+
+    assert!(client["principal_id"].as_str().is_some());
+
+    // The dedicated client principal resolves with exactly its selected
+    // capabilities and org scopes.
+    let resolved = harness
+        .services
+        .auth
+        .resolve(Actor::System, &parsed_subject(&subject))
+        .await
+        .expect("client principal resolves");
+
+    assert!(!resolved.is_admin());
+
+    assert!(
+        harness
+            .services
+            .auth
+            .can_create_organization(Actor::System, &resolved)
+            .await
+            .expect("client capability check")
+    );
+
+    assert_eq!(client["principal_id"], json!(resolved.id().to_string()));
+
+    let access = harness
+        .services
+        .auth
+        .org_access(Actor::System, resolved.id(), org)
+        .await
+        .expect("client org access")
+        .expect("client has an organization access entry");
+
+    assert!(!access.org_admin);
+
+    assert_eq!(
+        access.scopes,
+        std::collections::HashSet::from([Scope::AppsRead, Scope::ViewsRead])
+    );
+
+    // organization_create is opt-in for clients, just like any other scope.
+    let without_create = admin
+        .post("/v1/auth/clients")
+        .json(&json!({
+            "name": format!("plain-{}", uuid::Uuid::new_v4().simple()),
+            "subject": format!("plain-{}@example.com", uuid::Uuid::new_v4().simple()),
+            "scopes": [Scope::ViewsRead]
+        }))
+        .send()
+        .await;
+
+    assert_eq!(without_create.status, StatusCode::CREATED);
+
+    let without_create: serde_json::Value = without_create.json();
+
+    let plain_subject = without_create["data"]["subject"]
+        .as_str()
+        .expect("plain client subject");
+
+    let plain = harness
+        .services
+        .auth
+        .resolve(Actor::System, &parsed_subject(plain_subject))
+        .await
+        .expect("plain client principal resolves");
+
+    assert!(
+        !harness
+            .services
+            .auth
+            .can_create_organization(Actor::System, &plain)
+            .await
+            .expect("plain client capability check")
+    );
+
+    // Duplicate subjects and duplicate client names are conflicts.
+    let duplicate_subject = admin
+        .post("/v1/auth/clients")
+        .json(&json!({
+            "name": format!("other-{}", uuid::Uuid::new_v4().simple()),
+            "subject": subject,
+            "scopes": [Scope::AppsRead]
+        }))
+        .send()
+        .await;
+
+    assert_eq!(duplicate_subject.status, StatusCode::CONFLICT);
+
+    let duplicate_name = admin
+        .post("/v1/auth/clients")
+        .json(&json!({
+            "name": client_name,
+            "subject": format!("other-{}", uuid::Uuid::new_v4().simple()),
+            "scopes": [Scope::AppsRead]
+        }))
+        .send()
+        .await;
+
+    assert_eq!(duplicate_name.status, StatusCode::CONFLICT);
+
+    // Empty, duplicate, and unknown scope sets are rejected without side effects.
+    for scopes in [
+        json!([]),
+        json!([Scope::AppsRead, Scope::AppsRead]),
+        json!(["not_a_scope"]),
+    ] {
+        let invalid = admin
+            .post("/v1/auth/clients")
+            .json(&json!({
+                "name": format!("invalid-{}", uuid::Uuid::new_v4().simple()),
+                "subject": format!("invalid-{}", uuid::Uuid::new_v4().simple()),
+                "scopes": scopes
+            }))
+            .send()
+            .await;
+
+        assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -759,12 +1032,7 @@ async fn revoke_scopes_removes_only_requested_scopes() {
         .await
         .expect("revoke one scope");
 
-    let remaining = harness
-        .services
-        .auth
-        .org_scopes(Actor::System, resolved.id(), harness.org)
-        .await
-        .expect("scopes");
+    let remaining = effective_scopes(&harness, resolved.id(), harness.org).await;
 
     assert_eq!(
         remaining,
@@ -796,12 +1064,8 @@ async fn revoke_scopes_removes_only_requested_scopes() {
         .expect("revoke remaining scope");
 
     assert!(
-        harness
-            .services
-            .auth
-            .org_scopes(Actor::System, resolved.id(), harness.org)
+        effective_scopes(&harness, resolved.id(), harness.org)
             .await
-            .expect("scopes")
             .is_empty()
     );
 }

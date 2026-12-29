@@ -1,0 +1,8 @@
+{
+  "app_name": "cherry-demo",
+  "catalogue_name": "cherry-ui",
+  "database_name": "demo",
+  "database_schema": "public",
+  "database_dialect": "POSTGRES",
+  "organization_name": "My Organization"
+}

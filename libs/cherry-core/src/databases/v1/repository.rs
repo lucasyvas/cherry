@@ -6,7 +6,7 @@
 //! begin their scoped transactions through the
 //! [`DatabasesRepository::pool`] getter.
 
-use sea_query::{BinOper, Expr, ExprTrait, OnConflict, Order, PostgresQueryBuilder, Query};
+use sea_query::{BinOper, Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::AssertSqlSafe;
 use sqlx::PgPool;
@@ -49,6 +49,14 @@ impl DatabasesRepository {
         tx: &mut PgTransaction<'_>,
         database: &Database,
     ) -> Result<Database> {
+        if self
+            .find_by_id(tx, database.org_id, database.id)
+            .await?
+            .is_some()
+        {
+            return self.update(tx, database.org_id, database).await;
+        }
+
         let dialect = database.dialect.to_string();
 
         let (sql, values) = Query::insert()
@@ -69,16 +77,14 @@ impl DatabasesRepository {
                 dialect.into(),
                 database.secret_id.as_uuid().into(),
             ])
-            .on_conflict(
-                OnConflict::columns([Databases::OrgId, Databases::Name])
-                    .update_columns([Databases::Schema, Databases::Dialect, Databases::SecretId])
-                    .to_owned(),
-            )
             .build_sqlx(PostgresQueryBuilder);
 
-        sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
+        if let Err(err) = sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
             .execute(&mut **tx)
-            .await?;
+            .await
+        {
+            return Err(DatabasesError::from_write(err));
+        }
 
         self.find_by_id(tx, database.org_id, database.id)
             .await?

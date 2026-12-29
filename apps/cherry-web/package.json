@@ -7,6 +7,7 @@
   "dependencies": {
     "@a2ui/react": "catalog:",
     "@a2ui/web_core": "catalog:",
+    "@astrojs/node": "catalog:",
     "@astrojs/react": "catalog:",
     "@astrojs/starlight": "catalog:",
     "@astrojs/starlight-tailwind": "catalog:",

@@ -19,7 +19,7 @@ Cherry is configured through the environment. To launch the server you need:
 - `CHERRY_HOST`, `CHERRY_PORT` — the HTTP bind address.
 - `CHERRY_AUTH_ISSUER`, `CHERRY_AUTH_JWKS_URL`, `CHERRY_AUTH_AUDIENCE` — bearer-token
   verification settings (one issuer per instance). `CHERRY_AUTH_ADMIN_SUBJECT` is
-  required and grants the persistent admin claim on startup.
+  required and grants global admin access and default-organization admin access on startup.
 
 Migrating the database additionally needs the administrative credentials
 `CHERRY_PG_ADMIN_USERNAME` and `CHERRY_PG_ADMIN_PASSWORD`.
@@ -62,4 +62,5 @@ tenant-scoped request.
   <LinkCard title="Render your first view" href="/guides/render-your-first-view/" description="Drive the compile → render → read loop over HTTP." />
   <LinkCard title="Embed the SDK" href="/guides/embed-the-sdk/" description="Render Cherry A2UI surfaces in your own React app." />
   <LinkCard title="HTTP API" href="/http-api/" description="Envelope, pagination, and the shared conventions." />
+  <LinkCard title="Account" href="/account/" description="Create an organization, initialize the demo, and issue API client credentials." />
 </CardGrid>

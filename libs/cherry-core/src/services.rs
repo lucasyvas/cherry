@@ -85,7 +85,10 @@ pub struct V1Services {
 /// surfaces as the renderer domain's error.
 pub fn create_services(args: ServicesArgs, pool: PgPool) -> Result<Services, RendererError> {
     let auth = AuthService::new(AuthRepository::new(pool.clone()));
-    let organizations = OrganizationsService::new(OrganizationsRepository::new(pool.clone()));
+
+    let organizations =
+        OrganizationsService::new(OrganizationsRepository::new(pool.clone()), auth.clone());
+
     let secrets = SecretsService::new(SecretsRepository::new(pool.clone(), args.encryption_key));
     let components = ComponentsService::new(ComponentsRepository::new(pool.clone()));
     let databases = DatabasesService::new(DatabasesRepository::new(pool.clone()), secrets.clone());

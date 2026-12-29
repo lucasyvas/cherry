@@ -4,11 +4,12 @@
 //! Bootstrap for the local Zitadel development instance.
 //!
 //! The Zitadel `FirstInstance` setup step creates a `cherry-bootstrap` machine
-//! user and prints its IAM_OWNER PAT once to the container logs. This module
-//! finds that PAT, uses the Management API to provision a separate
-//! `cherry-dev` service account with JWT access tokens and a generated client
-//! secret, and writes the resulting `CHERRY_AUTH_*` settings (project audience
-//! + subject) to `.env`.
+//! user and an `admin@cherry.local` human admin, and prints the bootstrap PAT
+//! once to the container logs. This module finds that PAT, uses the Management
+//! API to provision a separate `cherry-dev` service account with JWT access
+//! tokens and a generated client secret, resolves the seeded human admin's
+//! subject, and writes the resulting `CHERRY_AUTH_*` settings (project audience
+//! + admin subject) to `.env`.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -44,6 +45,8 @@ const ENV_PATH: &str = ".env";
 const ENV_EXAMPLE_PATH: &str = ".env.example";
 /// Machine user name of the separate local client-credentials service account.
 const SERVICE_USERNAME: &str = "cherry-dev";
+/// Username of the Zitadel first-instance human admin granted Cherry admin.
+const ADMIN_USERNAME: &str = "admin@cherry.local";
 /// Display name of the local service account.
 const SERVICE_NAME: &str = "Cherry Dev";
 /// Description of the local service account.
@@ -73,6 +76,11 @@ pub enum BootstrapError {
     /// `docker compose logs` could not be run successfully.
     #[error("failed to read Zitadel logs with docker compose (status {0})")]
     DockerLogs(String),
+    /// The seeded Zitadel human admin user could not be found.
+    #[error(
+        "could not find the seeded Zitadel admin user `{0}`; run 'mise run auth:reset && mise run auth:up'"
+    )]
+    MissingAdminUser(String),
     /// A token request failed after the projection catch-up retries.
     #[error("could not obtain a client-credentials token for {user}: {detail}")]
     Token {
@@ -149,16 +157,23 @@ where
     wait_for_ready(client, api_base).await?;
 
     let pat = load_pat_at(client, api_base, pat_path, logs).await?;
-    let (client_id, audience, subject) = ensure_service_account(client, api_base, &pat).await?;
 
-    update_env_file_at(env_path, example_path, &audience, &subject)?;
+    let (client_id, audience, service_subject) =
+        ensure_service_account(client, api_base, &pat).await?;
+
+    let admin_subject = find_user(client, api_base, &pat, ADMIN_USERNAME)
+        .await?
+        .ok_or_else(|| BootstrapError::MissingAdminUser(ADMIN_USERNAME.to_owned()))?;
+
+    update_env_file_at(env_path, example_path, &audience, &admin_subject)?;
 
     tracing::info!(
         issuer = ISSUER,
         service_account = SERVICE_USERNAME,
+        service_subject = %service_subject,
+        admin_subject = %admin_subject,
         client_id = %client_id,
         audience = %audience,
-        subject = %subject,
         "local Zitadel bootstrap complete"
     );
 
@@ -1145,11 +1160,19 @@ mod tests {
 
         let access_token = token(r#"{"sub":"user-1","aud":"project"}"#);
 
-        let (base, handle) = serve(6, move |method, path| match (method, path) {
+        let user_searches = std::sync::atomic::AtomicUsize::new(0);
+
+        let (base, handle) = serve(7, move |method, path| match (method, path) {
             ("GET", "/.well-known/openid-configuration") => (200, "{}".to_owned()),
             ("POST", "/management/v1/projects/_search") => (204, String::new()),
             ("POST", "/management/v1/users/_search") => {
-                (200, r#"{"result":[{"id":"existing-id"}]}"#.to_owned())
+                let id = if user_searches.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    "existing-id"
+                } else {
+                    "admin-id"
+                };
+
+                (200, json!({"result": [{"id": id}]}).to_string())
             }
             ("PUT", "/management/v1/users/existing-id/machine") => (200, "{}".to_owned()),
             ("PUT", "/management/v1/users/existing-id/secret") => (
@@ -1181,7 +1204,7 @@ mod tests {
 
         assert!(updated.contains("KEEP=1"));
         assert!(updated.contains("CHERRY_AUTH_AUDIENCE=project"));
-        assert!(updated.contains("CHERRY_AUTH_ADMIN_SUBJECT=user-1"));
+        assert!(updated.contains("CHERRY_AUTH_ADMIN_SUBJECT=admin-id"));
 
         fs::remove_dir_all(directory).unwrap();
     }

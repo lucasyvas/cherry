@@ -5,12 +5,12 @@ intent into a validated UI layout by querying an organization's database through
 the surface is materialized on read from a read-only query, never stored. Cherry is B2B,
 multi-tenant, and self-hosted.
 
-The project is **tenant zero**: [`cherry-web`](apps/cherry-web) is the web app and dog-food
-reference consumer — it serves the product documentation and renders tenant zero's seeded
-`cherry` app over HTTP, with a playground built in.
+[`cherry-web`](apps/cherry-web) is the web app and reference consumer — it serves the
+product documentation, the playground, and an account page for onboarding, demo provisioning,
+and scoped API client credentials.
 
-- **Web app (docs + playground):** [`apps/cherry-web`](apps/cherry-web) (served at
-  `127.0.0.1:5173` in dev).
+- **Web app (docs + playground + account):** [`apps/cherry-web`](apps/cherry-web) (served at
+  `127.0.0.1:5173` in dev; Node standalone server in production).
 - **Architecture & invariants:** [`AGENTS.md`](AGENTS.md).
 
 ## Workspace
@@ -20,11 +20,11 @@ reference consumer — it serves the product documentation and renders tenant ze
 | [`cherry-a2ui`](libs/cherry-a2ui) | lib | A2UI v1.0 catalog and surface contracts: JSON Schema catalogs, validated flat component surfaces, `createSurface` messages, and a `catalog validate` CLI |
 | [`cherry-ai`](libs/cherry-ai) | lib | Provider-agnostic facade over any OpenAI-compatible endpoint: one `generate()` with tools, stop conditions, and schema-emulated structured output |
 | [`cherry-render`](libs/cherry-render) | lib | Intent → A2UI agent loop over `cherry-ai` (AI provider, DB tools, catalog validation) plus query materialization |
-| [`cherry-core`](libs/cherry-core) | lib | Shared app layer: domains, RLS + scoped transactions, secrets, config, programmatic migrations, and seed. Stops at the service layer |
+| [`cherry-core`](libs/cherry-core) | lib | Shared app layer: domains, RLS + scoped transactions, secrets, config, and programmatic migrations. Stops at the service layer |
 | [`cherry-server`](apps/cherry-server) | bin | Axum v1 HTTP API, envelope, extractors, composition root; also re-surfaces `migrate` |
 | [`cherry-sdk-js`](libs/cherry-sdk-js) | pkg | Framework-agnostic TypeScript HTTP client returning materialized A2UI surfaces |
 | [`cherry-sdk-react`](libs/cherry-sdk-react) | pkg | React host for the official `@a2ui/react` renderer, wiring `cherry.reloadView` filter actions |
-| [`cherry-web`](apps/cherry-web) | app | Astro/Starlight web app with product documentation, the embedded A2UI playground, and the reference shadcn catalog under `src/ui`; dog-food consumer of tenant zero |
+| [`cherry-web`](apps/cherry-web) | app | Astro/Starlight web app with product documentation, the embedded A2UI playground, the account page, and the reference shadcn catalog under `src/ui` |
 
 ## Getting started
 
@@ -44,7 +44,7 @@ overrides the datastore hosts.
 Then bring everything up:
 
 ```sh
-mise run stack:init   # one-time: install deps, migrate, seed, run every app
+mise run stack:init   # one-time: install deps, migrate, seed demo data, run every app
 mise run stack:up     # frequent: devcontainer + datastores + every app
 mise run stack:down   # stop everything (containers and volumes are kept)
 mise run stack:reset  # destructive: wipe the devcontainer, DB volumes, and network
@@ -54,9 +54,19 @@ The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the web app ser
 `127.0.0.1:5173`. The stack also starts local auth and mail capture: Zitadel's hosted
 login/register is at `127.0.0.1:8080`, and Mailpit's inbox is at `127.0.0.1:8025`.
 `cherry-web:up` starts the full web dependency closure, bootstraps auth/mail, registers the
-web OIDC client, and refreshes `apps/cherry-web/.env`; sign up from the web playground,
-follow the activation email in Mailpit, and the callback attaches the seeded default policy
-automatically.
+web OIDC client (and its server-only provisioning config), and refreshes
+`apps/cherry-web/.env`.
+
+`db:seed` runs the single `cherry-web:db-seed` moon wrapper. It migrates Cherry, runs
+`cherry-web:seed` with `fixtures/demo/seed.sql` to place the `cherry-demo` app, catalogue,
+database binding, and model in the default `Cherry` organization using fixed ids and the
+root `.env` provider settings, then runs `cherry-web:load-data` to load the shared demo
+dataset into `cherry-web-pg`. The local Zitadel human admin
+(`admin@cherry.local`) is `CHERRY_AUTH_ADMIN_SUBJECT`; signing in as that user opens the
+ready-to-go playground demo in the default organization. Other users sign up from the web
+app, follow the activation email in Mailpit, then create their own organization and
+initialize its playground demo from **Account** or **Playground** with their own provider key
+through the shared web recipe.
 
 Compose profiles mirror vertical dependency closures: `cherry-db` (`cherry-pg`), `cherry`
 (`cherry-pg` today), `cherry-web-db` (`cherry-web-pg`), `cherry-web` (the full web closure),

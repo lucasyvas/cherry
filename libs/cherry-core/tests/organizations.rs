@@ -14,8 +14,12 @@ mod utils;
 
 use cherry_core::db::Actor;
 use cherry_core::organizations::Name;
-use cherry_core::{OrgId, Pagination};
+use cherry_core::{OrgId, Pagination, PrincipalId};
 use utils::Harness;
+
+fn system_principal() -> PrincipalId {
+    PrincipalId::try_from("00000000-0000-7000-8000-000000000001").unwrap()
+}
 
 #[tokio::test]
 async fn gets_an_organization() {
@@ -72,6 +76,7 @@ async fn creates_an_organization_in_admin_scope() {
         .create(
             Some(&mut tx.as_admin()),
             Actor::System,
+            system_principal(),
             Name::try_from("created-org").unwrap(),
         )
         .await
@@ -94,6 +99,7 @@ async fn pages_organizations_by_id() {
             .create(
                 Some(&mut tx.as_admin()),
                 Actor::System,
+                system_principal(),
                 Name::try_from(format!("page-org-{suffix}")).unwrap(),
             )
             .await

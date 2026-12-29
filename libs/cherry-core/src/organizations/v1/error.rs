@@ -54,6 +54,12 @@ impl OrganizationsError {
     }
 }
 
+impl From<crate::auth::AuthError> for OrganizationsError {
+    fn from(err: crate::auth::AuthError) -> Self {
+        Self::Error(Box::new(err))
+    }
+}
+
 impl From<crate::db::Error> for OrganizationsError {
     fn from(err: crate::db::Error) -> Self {
         Self::Error(Box::new(err))
