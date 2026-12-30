@@ -253,6 +253,30 @@ run = "mise run dev:exec 'moon run :clean'"
 description = "Remove all gitignored build output"
 run = "git clean -Xdf -e '!.env'"
 
+[tasks."npm:build"]
+description = "Build the publishable JS SDK packages"
+run = "mise run dev:exec 'moon run cherry-sdk-js:build cherry-sdk-react:build'"
+
+[tasks."npm:pack"]
+description = "Pack the JS SDK packages into .tmp/js-pack"
+run = "mise run dev:exec 'moon run cherry-sdk-js:pack cherry-sdk-react:pack'"
+
+[tasks."npm:login"]
+description = "Log in to npm in the devcontainer"
+interactive = true
+run = "mise run dev:exec 'npm login --auth-type=web --browser=false'"
+
+[tasks."npm:publish:dry-run"]
+description = "Dry-run publishing the JS SDK packages"
+depends = ["npm:build"]
+run = "mise run dev:exec 'pnpm publish -r --filter @cherrytop.ai/sdk-js --filter @cherrytop.ai/sdk-react --access public --dry-run'"
+
+[tasks."npm:publish"]
+description = "Log in, build, and publish the JS SDK packages to npm"
+depends = ["npm:login"]
+interactive = true
+run = "mise run npm:build && mise run dev:exec 'pnpm publish -r --filter @cherrytop.ai/sdk-js --filter @cherrytop.ai/sdk-react --access public --publish-wait-timeout 600000'"
+
 [tasks."license:stamp"]
 description = "Write the SPDX header into the given files"
 usage = 'arg "[files]" var=#true'

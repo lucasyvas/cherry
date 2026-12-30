@@ -119,6 +119,9 @@ importers:
       '@base-ui/react':
         specifier: 'catalog:'
         version: 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@cherrytop.ai/sdk-react':
+        specifier: workspace:*
+        version: link:../../libs/cherry-sdk-react
       '@fontsource-variable/inter':
         specifier: 'catalog:'
         version: 5.3.2
@@ -131,9 +134,6 @@ importers:
       astro:
         specifier: 'catalog:'
         version: 7.5.5(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)
-      cherry-sdk-react:
-        specifier: workspace:*
-        version: link:../../libs/cherry-sdk-react
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -186,34 +186,34 @@ importers:
 
   libs/cherry-sdk-react:
     dependencies:
+      '@cherrytop.ai/sdk-js':
+        specifier: workspace:*
+        version: link:../cherry-sdk-js
+    devDependencies:
       '@a2ui/react':
         specifier: 'catalog:'
         version: 0.17.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@3.25.76)
       '@a2ui/web_core':
         specifier: 'catalog:'
         version: 0.19.1
-      cherry-sdk-js:
-        specifier: workspace:*
-        version: link:../cherry-sdk-js
-      react:
-        specifier: 'catalog:'
-        version: 19.3.1
-      react-dom:
-        specifier: 'catalog:'
-        version: 19.3.1(react@19.3.1)
-      zod:
-        specifier: 'catalog:'
-        version: 3.25.76
-    devDependencies:
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.4)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      zod:
+        specifier: 'catalog:'
+        version: 3.25.76
 
 packages:
 

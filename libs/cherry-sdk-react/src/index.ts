@@ -4,14 +4,15 @@
  */
 
 /**
- * cherry-sdk-react: the Cherry host over the official `@a2ui/react` renderer,
- * plus re-exports of the framework-agnostic HTTP client and surface types.
+ * @cherrytop.ai/sdk-react: the Cherry host over the official `@a2ui/react`
+ * renderer, plus re-exports of the framework-agnostic HTTP client and surface
+ * types.
  */
 
-export { CherrySurface } from './surface';
-export type { CherryCatalogFactory, CherrySurfaceProps } from './surface';
+export { CherrySurface } from './surface.js';
+export type { CherryCatalogFactory, CherrySurfaceProps } from './surface.js';
 
-export { createCherryClient } from 'cherry-sdk-js';
+export { createCherryClient } from '@cherrytop.ai/sdk-js';
 
 export type {
   A2uiComponent,
@@ -21,4 +22,4 @@ export type {
   ComponentsVersion,
   RenderedSurface,
   View,
-} from 'cherry-sdk-js';
+} from '@cherrytop.ai/sdk-js';

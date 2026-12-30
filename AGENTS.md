@@ -28,7 +28,7 @@ cherry-render  → {cherry-ai, cherry-a2ui}
 cherry-ai      → reqwest (OpenAI-compatible chat completions)
 cherry-web → cherry-sdk-react → cherry-sdk-js
 cherry-web (src/ui) → @a2ui/react + @a2ui/web_core
-cherry-sdk-react → @a2ui/react + @a2ui/web_core
+cherry-sdk-react → @a2ui/react + @a2ui/web_core (peers, with react/react-dom/zod)
 ```
 
 ## Rust layering (`cherry-core` / `cherry-server`)
@@ -303,13 +303,20 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   `moon run :check :clippy :test-doc :test-unit :test-integration :test-e2e :build` plus
   `license:check`.
 - Licenses: AGPL-3.0-or-later for server/engine, `cherry-web`, repo tooling;
-  MIT OR Apache-2.0 for `cherry-a2ui`, `cherry-sdk-js`, `cherry-sdk-react`. Every tracked
+  MIT OR Apache-2.0 for `cherry-a2ui`, `libs/cherry-sdk-js`, `libs/cherry-sdk-react`. Every tracked
   source file carries an SPDX header (`2026 Lucas Vasilakopoulos`); `.spdx/apply.sh` and
   `license:annotate`/`license:check` manage them.
 - Rust deps: versions in `[workspace.dependencies]`; native-tls everywhere (no rustls).
 - JS workspace: pnpm with one root lockfile, `workspace:*` and catalog versions; no
   `package.json` scripts — moon invokes binaries directly; `esbuild` is allowlisted for
   build scripts; `cherry-web` pins TypeScript 6.
+- JS SDK publishing: `@cherrytop.ai/sdk-js` and `@cherrytop.ai/sdk-react` build ESM + declarations
+  to `dist/` (exports point to `dist`, so dependents' Moon tasks depend on SDK builds). Lifecycle
+  tasks are `npm:build`, `npm:pack`, `npm:login`, `npm:publish:dry-run`, `npm:publish`; they call
+  Moon/pnpm directly (no wrapper scripts). Releases are lockstep minor bumps (`0.1.0`, `0.2.0`, …),
+  tagged `js-v<version>` after publishing. `npm:publish` runs `npm:login` before building and
+  publishing; pnpm's git checks require a clean `main`. Package license files are real copies (not
+  symlinks) so pnpm includes them in tarballs.
 - `clean:all` uses `git clean -Xdf -e '!.env'` (preserves root/web `.env`).
 
 ## Deferred / known gaps

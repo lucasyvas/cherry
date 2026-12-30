@@ -3,14 +3,16 @@ title: JavaScript SDK
 description: The framework-agnostic JavaScript client for Cherry.
 ---
 
-`cherry-sdk-js` is the framework-agnostic TypeScript HTTP client for Cherry. It creates and
-polls views and returns the materialized **A2UI surface**. Rendering is left to the official
-A2UI renderer, so the package has no React or UI dependencies.
+`@cherrytop.ai/sdk-js` is the framework-agnostic TypeScript HTTP client for Cherry. It creates
+and polls views and returns the materialized **A2UI surface**. Rendering is left to the
+official A2UI renderer, so the package has no React or UI dependencies.
+
+Install it with `npm install @cherrytop.ai/sdk-js` (or your package manager of choice).
 
 ## Create a client
 
 ```ts
-import { createCherryClient } from 'cherry-sdk-js';
+import { createCherryClient } from '@cherrytop.ai/sdk-js';
 
 const client = createCherryClient({
   organizationId: '<organization-id>',

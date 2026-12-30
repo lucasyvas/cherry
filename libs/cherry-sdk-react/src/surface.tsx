@@ -19,7 +19,7 @@ import {
   type Catalog,
 } from '@a2ui/web_core';
 
-import type { RenderedSurface } from 'cherry-sdk-js';
+import type { RenderedSurface } from '@cherrytop.ai/sdk-js';
 
 /** Builds the renderer catalog for a surface's pinned catalog id. */
 export type CherryCatalogFactory = (

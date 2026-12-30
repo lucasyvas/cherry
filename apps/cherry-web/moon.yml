@@ -36,7 +36,7 @@ tasks:
       - '@group(pnpm-manifest)'
     deps:
       - cherry-web:prepare
-      - cherry-sdk-react:check
+      - cherry-sdk-react:build
     options:
       envFile: true
 
@@ -50,7 +50,7 @@ tasks:
       - '@group(pnpm-manifest)'
     deps:
       - cherry-web:prepare
-      - cherry-sdk-react:check
+      - cherry-sdk-react:build
     options:
       envFile: true
 
@@ -63,7 +63,7 @@ tasks:
       envFile: true
     deps:
       - cherry-web:prepare
-      - cherry-sdk-react:check
+      - cherry-sdk-react:build
       - cherry-server:ready
 
   ready:

@@ -99,6 +99,23 @@ Test tasks set `cache: false` — a cached test is a silent skip — while `chec
 cacheable. Every Rust task pulls in the workspace `rust-manifest` file group so a dependency
 bump marks its crates affected; JS tasks do the same via `pnpm-manifest`.
 
+## Client SDK packages
+
+The JS SDKs publish to npm as `@cherrytop.ai/sdk-js` and `@cherrytop.ai/sdk-react`. Build, pack,
+and publish through mise:
+
+```sh
+mise run npm:login              # interactive npm login in the devcontainer
+mise run npm:build              # build both packages to dist/
+mise run npm:pack               # pack tarballs into .tmp/js-pack/
+mise run npm:publish:dry-run    # build and dry-run publish
+mise run npm:publish            # login + build + publish
+```
+
+`mise run npm:publish` runs the interactive login step first, then builds and publishes both
+packages; pnpm prompts for OTP. The login step prints a URL to open in your host browser.
+Releases bump both minor versions together and are tagged `js-v<version>` after publishing.
+
 ## License
 
 Cherry uses a **split license** so that the client integration surface can be embedded in

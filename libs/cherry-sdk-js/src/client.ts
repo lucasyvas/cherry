@@ -9,7 +9,7 @@
  * the org-scoped `/v1/components` routes.
  */
 
-import type { RenderedSurface } from './types';
+import type { RenderedSurface } from './types.js';
 
 /** Default `loadLayout` deadline. */
 const DEFAULT_TIMEOUT_MS = 90_000;

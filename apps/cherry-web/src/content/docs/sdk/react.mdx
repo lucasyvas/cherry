@@ -3,10 +3,18 @@ title: React SDK
 description: Render Cherry A2UI surfaces with the official A2UI React renderer.
 ---
 
-`cherry-sdk-react` is the Cherry host for the official `@a2ui/react` renderer. It wraps one
-materialized surface in a v1.0 `createSurface` message, owns the `MessageProcessor`, and
+`@cherrytop.ai/sdk-react` is the Cherry host for the official `@a2ui/react` renderer. It wraps
+one materialized surface in a v1.0 `createSurface` message, owns the `MessageProcessor`, and
 bridges the `cherry.reloadView` filter action to your reload callback. All rendering,
 property binding, template expansion, and surface state are handled by A2UI.
+
+Install it together with its required peers:
+
+```sh
+npm install @cherrytop.ai/sdk-react react react-dom @a2ui/react @a2ui/web_core zod
+```
+
+The package is tested with React 19, `@a2ui/react` 0.17, `@a2ui/web_core` 0.19, and Zod 3.
 
 ## Render a surface
 
@@ -17,7 +25,7 @@ import {
   CherrySurface,
   createCherryClient,
   type RenderedSurface,
-} from 'cherry-sdk-react';
+} from '@cherrytop.ai/sdk-react';
 
 const client = createCherryClient({ organizationId, appId });
 

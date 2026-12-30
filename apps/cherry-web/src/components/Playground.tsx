@@ -4,8 +4,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CherryClientConfig, RenderedSurface } from 'cherry-sdk-react';
-import { CherrySurface, createCherryClient } from 'cherry-sdk-react';
+import type { CherryClientConfig, RenderedSurface } from '@cherrytop.ai/sdk-react';
+import { CherrySurface, createCherryClient } from '@cherrytop.ai/sdk-react';
 
 import { apiBase } from '../lib/api-base';
 import type { DemoInitializeInput } from '../lib/api-types';

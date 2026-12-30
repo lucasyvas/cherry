@@ -19,7 +19,29 @@ tasks:
       - tsconfig.json
       - '@group(pnpm-manifest)'
 
+  build:
+    script: |
+      rm -rf dist
+      pnpm exec tsc -p tsconfig.build.json --pretty false
+    inputs:
+      - src/**
+      - tsconfig.json
+      - tsconfig.build.json
+      - '@group(pnpm-manifest)'
+    outputs:
+      - dist/**/*
+
+  pack:
+    script: |
+      rm -rf ../../.tmp/js-pack/cherry-sdk-js
+      mkdir -p ../../.tmp/js-pack/cherry-sdk-js
+      pnpm pack --pack-destination ../../.tmp/js-pack/cherry-sdk-js
+    deps:
+      - build
+    options:
+      cache: false
+
   clean:
-    script: rm -rf dist *.tsbuildinfo
+    script: rm -rf dist *.tsbuildinfo ../../.tmp/js-pack/cherry-sdk-js
     options:
       cache: false

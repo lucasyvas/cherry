@@ -1,17 +1,40 @@
 {
-  "name": "cherry-sdk-js",
-  "private": true,
+  "name": "@cherrytop.ai/sdk-js",
   "version": "0.1.0",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "description": "Framework-agnostic Cherry HTTP client for A2UI surfaces.",
+  "homepage": "https://github.com/lucasyvas/cherry/tree/main/libs/cherry-sdk-js#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lucasyvas/cherry.git",
+    "directory": "libs/cherry-sdk-js"
+  },
+  "bugs": {
+    "url": "https://github.com/lucasyvas/cherry/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "import": "./src/index.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
-  "dependencies": {},
+  "types": "./dist/index.d.ts",
+  "publishConfig": {
+    "access": "public"
+  },
   "devDependencies": {
     "typescript": "catalog:"
   }
