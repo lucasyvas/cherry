@@ -27,6 +27,7 @@ import {
   createCherryClient,
   type RenderedSurface,
 } from '@cherrytop.ai/sdk-react';
+
 import { createCherryCatalog } from './catalog';
 
 const client = createCherryClient({ organizationId, appId });
