@@ -218,6 +218,14 @@ pub struct Page<T> {
 }
 
 impl<T> Page<T> {
+    /// An empty page with no next cursor.
+    pub fn empty() -> Self {
+        Self {
+            items: Vec::new(),
+            next_cursor: None,
+        }
+    }
+
     /// Build a page from a `limit + 1` over-fetch.
     ///
     /// When more than `limit` rows are present, the extra row is dropped and
@@ -306,6 +314,14 @@ mod tests {
     }
 
     #[test]
+    fn empty_page_has_no_rows_or_cursor() {
+        let page = Page::<u8>::empty();
+
+        assert!(page.items().is_empty());
+        assert!(page.next_cursor().is_none());
+    }
+
+    #[test]
     fn rejects_a_limit_outside_the_range() {
         assert!(Pagination::<IdKeyset>::new(0, None).is_err());
         assert!(Pagination::<IdKeyset>::new(MAX_LIMIT + 1, None).is_err());
@@ -338,6 +354,7 @@ mod tests {
             cursor.decode::<OtherKeyset>(),
             Err(CursorError::KindMismatch)
         ));
+
         assert!(matches!(
             Cursor::decode_token::<IdKeyset>("not a cursor"),
             Err(CursorError::Malformed)
@@ -348,7 +365,9 @@ mod tests {
             k: IdKeyset::KIND.to_string(),
             p: serde_json::json!({ "id": 7 }),
         };
+
         let token = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&envelope).unwrap());
+
         assert!(matches!(
             Cursor::decode_token::<IdKeyset>(&token),
             Err(CursorError::UnsupportedVersion)

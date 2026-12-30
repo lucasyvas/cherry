@@ -45,10 +45,6 @@ impl PolicyDocument {
         let mut seen = HashSet::with_capacity(scopes.len());
 
         for scope in &scopes {
-            if !scope.is_org_scope() {
-                return Err(PolicyDocumentError::NonOrgScope(*scope));
-            }
-
             if !seen.insert(*scope) {
                 return Err(PolicyDocumentError::DuplicateScope(*scope));
             }
@@ -173,10 +169,6 @@ pub enum PolicyDocumentError {
     /// A `scopes` document contained the same scope more than once.
     #[error("scopes policy document contains duplicate scope `{0}`")]
     DuplicateScope(Scope),
-    /// A `scopes` document contained a principal capability that cannot
-    /// be granted to an organization or client.
-    #[error("scope `{0}` is not an organization scope")]
-    NonOrgScope(Scope),
 }
 
 /// The database-backed authorization claims assembled into the request auth
@@ -249,14 +241,13 @@ impl OrgAccess {
     pub fn admin() -> Self {
         Self {
             org_admin: true,
-            scopes: Scope::org_scopes().collect(),
+            scopes: Scope::ALL.into_iter().collect(),
         }
     }
 
-    /// Whether this access grants the org scope (org admins satisfy every org
-    /// scope; principal capabilities are never org access).
+    /// Whether this access grants `scope` (org admins satisfy every scope).
     pub fn has_scope(&self, scope: Scope) -> bool {
-        scope.is_org_scope() && (self.org_admin || self.scopes.contains(&scope))
+        self.org_admin || self.scopes.contains(&scope)
     }
 }
 
@@ -361,11 +352,6 @@ mod tests {
         assert!(PolicyDocument::scopes(vec![]).is_err());
         assert!(PolicyDocument::scopes(vec![Scope::AppsRead, Scope::AppsRead]).is_err());
 
-        assert_eq!(
-            PolicyDocument::scopes(vec![Scope::OrganizationCreate]),
-            Err(PolicyDocumentError::NonOrgScope(Scope::OrganizationCreate))
-        );
-
         assert!(
             PolicyDocument::from_json(&serde_json::json!({
                 "version": 2,
@@ -436,15 +422,6 @@ mod tests {
         assert_eq!(
             PolicyDocument::from_json(&serde_json::json!({
                 "version": 1,
-                "type": POLICY_DOCUMENT_TYPE_SCOPES,
-                "scopes": [Scope::OrganizationCreate]
-            })),
-            Err(PolicyDocumentError::NonOrgScope(Scope::OrganizationCreate))
-        );
-
-        assert_eq!(
-            PolicyDocument::from_json(&serde_json::json!({
-                "version": 1,
                 "type": "future_policy"
             })),
             Err(PolicyDocumentError::UnknownType("future_policy".to_owned()))
@@ -461,18 +438,14 @@ mod tests {
     }
 
     #[test]
-    fn org_admins_satisfy_every_org_scope_but_not_principal_capabilities() {
+    fn org_admins_satisfy_every_scope() {
         let admin = OrgAccess::admin();
+
         assert!(admin.org_admin);
+        assert_eq!(admin.scopes.len(), Scope::ALL.len());
 
-        let org_scopes: Vec<Scope> = Scope::org_scopes().collect();
-        assert_eq!(admin.scopes.len(), org_scopes.len());
-
-        for scope in org_scopes {
+        for scope in Scope::ALL {
             assert!(admin.has_scope(scope));
         }
-
-        assert!(!admin.scopes.contains(&Scope::OrganizationCreate));
-        assert!(!admin.has_scope(Scope::OrganizationCreate));
     }
 }

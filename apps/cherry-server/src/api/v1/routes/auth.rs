@@ -10,16 +10,17 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use cherry_core::auth::PrincipalId;
 use cherry_core::auth::{AccessibleOrganization, Client, ClientName, Scope, Subject};
-use cherry_core::db::Actor;
 use cherry_core::{AuthError, V1Services};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::api::v1::auth::{AuthContext, PrincipalContext};
+use crate::api::v1::auth::AuthContext;
 use crate::api::v1::extractors::OrgId as OrgHeader;
 use crate::api::v1::extractors::ValidJson;
+
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::DataResponse;
+
 use crate::api::v1::responses::{HandlerResult, Response};
 
 /// The signed-in user or client and its accessible organizations.
@@ -90,25 +91,25 @@ pub fn router() -> Router<V1Services> {
     )
 )]
 pub(crate) async fn me(
-    State(V1Services { auth, .. }): State<V1Services>,
-    principal: PrincipalContext,
+    State(services): State<V1Services>,
+    auth: AuthContext,
 ) -> HandlerResult<AuthMeResponse> {
-    let actor = Actor::System;
-
-    let organizations = auth
-        .accessible_organizations(actor, principal.principal())
+    let organizations = services
+        .auth
+        .accessible_organizations(auth.actor(), auth.principal())
         .await?;
 
-    let can_create_organization = auth
-        .can_create_organization(actor, principal.principal())
+    let can_create_organization = services
+        .auth
+        .can_create_organization(auth.actor(), auth.principal())
         .await?;
 
     Ok(Response::Success(
         StatusCode::OK,
         AuthMeResponse {
-            principal_id: principal.id(),
-            subject: principal.principal().subject().clone(),
-            admin: principal.is_admin(),
+            principal_id: auth.id(),
+            subject: auth.principal().subject().clone(),
+            admin: auth.is_admin(),
             can_create_organization,
             organizations,
         },
@@ -131,8 +132,8 @@ pub(crate) async fn me(
         )
     )
 )]
-pub(crate) async fn scopes(_principal: PrincipalContext) -> HandlerResult<Vec<ScopeInfo>> {
-    let scopes = Scope::client_assignable()
+pub(crate) async fn scopes(_auth: AuthContext) -> HandlerResult<Vec<ScopeInfo>> {
+    let scopes = Scope::ALL
         .iter()
         .map(|&scope| ScopeInfo {
             name: scope,
@@ -166,11 +167,15 @@ pub(crate) async fn scopes(_principal: PrincipalContext) -> HandlerResult<Vec<Sc
 )]
 pub(crate) async fn create_client(
     auth: AuthContext,
-    State(V1Services { auth: service, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgHeader(org_id): OrgHeader,
     ValidJson(body): ValidJson<CreateClientRequest>,
 ) -> HandlerResult<Client> {
-    if !auth.can_administer_org(org_id) {
+    if !services
+        .auth
+        .can_administer_org(auth.actor(), auth.principal(), org_id)
+        .await?
+    {
         return Ok(Response::error(
             StatusCode::FORBIDDEN,
             "organization administrator access required",
@@ -178,7 +183,8 @@ pub(crate) async fn create_client(
         ));
     }
 
-    match service
+    match services
+        .auth
         .create_client(auth.actor(), org_id, body.name, body.subject, body.scopes)
         .await
     {

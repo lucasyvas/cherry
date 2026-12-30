@@ -6,6 +6,7 @@
 use sea_query::{BinOper, Expr, ExprTrait, Order, PostgresQueryBuilder, Query};
 use sea_query_sqlx::SqlxBinder;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgTransaction};
+use uuid::Uuid;
 
 use crate::OrgId;
 use crate::organizations::v1::error::OrganizationsError;
@@ -86,10 +87,13 @@ impl OrganizationsRepository {
         )
     }
 
-    /// List the organizations, newest first, keyset-paginated.
+    /// List the organizations, newest first, keyset-paginated. A non-empty
+    /// `filter` restricts the listing to those organization ids; an empty
+    /// filter lists every organization.
     pub async fn list(
         &self,
         tx: &mut PgTransaction<'_>,
+        filter: &[OrgId],
         pagination: &Pagination<OrgId>,
     ) -> Result<Page<Organization>> {
         let mut query = Query::select();
@@ -97,6 +101,11 @@ impl OrganizationsRepository {
         query
             .columns(ORGANIZATIONS_COLUMNS)
             .from(Organizations::Table);
+
+        if !filter.is_empty() {
+            let ids: Vec<Uuid> = filter.iter().map(OrgId::as_uuid).collect();
+            query.and_where(Expr::col(Organizations::Id).is_in(ids));
+        }
 
         if let Some(after) = pagination.after() {
             query.and_where(

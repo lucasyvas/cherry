@@ -6,7 +6,9 @@
 use std::error::Error as StdError;
 use thiserror::Error;
 
+use crate::OrgId;
 use crate::auth::v1::model::PolicyDocumentError;
+use crate::auth::v1::schema::Scope;
 use crate::utils::string::NonEmptyStringError;
 
 /// Errors produced by the auth domain.
@@ -16,8 +18,7 @@ pub enum AuthError {
     #[error("a client with that name or subject already exists")]
     Conflict,
 
-    /// A request or stored row supplied a scope that is invalid for its
-    /// context: empty, duplicate, or not assignable there.
+    /// A client creation request supplied an empty or duplicate scope set.
     #[error("invalid scopes")]
     InvalidScopes,
 
@@ -28,6 +29,30 @@ pub enum AuthError {
     /// An unexpected database, transaction, or stored-scope failure.
     #[error("an unexpected authentication error occurred")]
     Unexpected(#[source] Box<dyn StdError + Send + Sync>),
+}
+
+/// A denied organization authorization check: the caller lacks one or more
+/// required scopes for the target organization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessDenied {
+    /// The organization the check targeted.
+    pub org_id: OrgId,
+    /// The sorted, deduplicated scopes that were required.
+    pub required_scopes: Vec<Scope>,
+    /// The sorted effective scopes the caller holds in the organization.
+    pub current_scopes: Vec<Scope>,
+}
+
+/// Errors produced by [`crate::auth::AuthService::authorize`].
+#[derive(Debug, Error)]
+pub enum AuthorizationError {
+    /// The caller does not hold all required scopes in the organization.
+    #[error("required scopes are missing for the organization")]
+    Denied(AccessDenied),
+
+    /// An unexpected database or access-evaluation failure.
+    #[error(transparent)]
+    Unexpected(#[from] AuthError),
 }
 
 impl From<PolicyDocumentError> for AuthError {

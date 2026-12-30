@@ -7,6 +7,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{self, IntoResponse};
+use cherry_core::auth::AuthorizationError as CoreAuthorizationError;
 use cherry_core::{Cursor, Page};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -199,39 +200,34 @@ pub fn error_response(status: StatusCode, error: ResponseError) -> response::Res
     (status, Json(json!({ "error": error }))).into_response()
 }
 
-/// A handler's error channel: any unexpected error (see [`crate::error`]),
-/// logged and rendered as a generic 500 envelope. Expected failures never
-/// reach here — each route maps them to its own status and envelope.
+/// A handler's error channel: unexpected errors (see [`crate::error`]) are
+/// logged and rendered as a generic 500 envelope. The one core authorization
+/// error carrying an expected denial is rendered as the `403` scope envelope.
 pub enum HandlerError {
-    /// An unexpected internal error, rendered as a generic 500.
+    /// An internal error, rendered as a generic 500 unless it wraps a core
+    /// authorization denial.
     Unexpected(Error),
-    /// A scope authorization denial, rendered as 403.
-    Denied(ScopeDenied),
 }
 
 impl IntoResponse for HandlerError {
     fn into_response(self) -> response::Response {
-        match self {
-            Self::Unexpected(error) => {
-                tracing::error!("{:#}", error);
+        let Self::Unexpected(error) = self;
 
-                error_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    ResponseError {
-                        message: "An unexpected error occurred.".to_string(),
-                        context: None,
-                    },
-                )
-            }
-
-            Self::Denied(denied) => denied.into_response(),
+        if let Some(CoreAuthorizationError::Denied(denied)) =
+            error.downcast_ref::<CoreAuthorizationError>()
+        {
+            return ScopeDenied::from(denied.clone()).into_response();
         }
-    }
-}
 
-impl From<ScopeDenied> for HandlerError {
-    fn from(err: ScopeDenied) -> Self {
-        Self::Denied(err)
+        tracing::error!("{:#}", error);
+
+        error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ResponseError {
+                message: "An unexpected error occurred.".to_string(),
+                context: None,
+            },
+        )
     }
 }
 
@@ -253,6 +249,8 @@ pub type HandlerListResult<T> = Result<ResponseList<T>, HandlerError>;
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
     use super::*;
 
     #[test]
@@ -262,6 +260,37 @@ mod tests {
         assert_eq!(
             error.into_response().status(),
             StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+
+    #[tokio::test]
+    async fn handler_error_renders_a_core_authorization_denial_as_403() {
+        use cherry_core::OrgId;
+        use cherry_core::auth::{AccessDenied, Scope};
+
+        let org_id = OrgId::new();
+        let denied = CoreAuthorizationError::Denied(AccessDenied {
+            org_id,
+            required_scopes: vec![Scope::AppsRead, Scope::ViewsRead],
+            current_scopes: vec![Scope::AppsRead],
+        });
+
+        let error: HandlerError = denied.into();
+        let response = error.into_response();
+
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        assert_eq!(body["error"]["context"]["org_id"], json!(org_id));
+
+        assert_eq!(
+            body["error"]["context"]["required_scopes"],
+            json!([Scope::AppsRead, Scope::ViewsRead])
         );
     }
 

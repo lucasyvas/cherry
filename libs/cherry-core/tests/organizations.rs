@@ -111,6 +111,7 @@ async fn pages_organizations_by_id() {
         .list(
             Some(&mut tx.as_admin()),
             Actor::System,
+            &[],
             Pagination::new(1, None).unwrap(),
         )
         .await
@@ -126,6 +127,7 @@ async fn pages_organizations_by_id() {
         .list(
             Some(&mut tx.as_admin()),
             Actor::System,
+            &[],
             Pagination::new(1, Some(older)).unwrap(),
         )
         .await
@@ -133,4 +135,60 @@ async fn pages_organizations_by_id() {
 
     assert_eq!(next.items().len(), 1);
     assert_ne!(next.items()[0].id, older);
+}
+
+#[tokio::test]
+async fn lists_only_filtered_organizations() {
+    let harness = Harness::new().await;
+    let mut session = harness.session().await;
+
+    let services = session.services;
+    let tx = &mut session.tx;
+    let mut created = Vec::new();
+
+    for suffix in ["filtered-a", "filtered-b", "filtered-c"] {
+        let organization = services
+            .organizations
+            .create(
+                Some(&mut tx.as_admin()),
+                Actor::System,
+                system_principal(),
+                Name::try_from(format!("filtered-org-{suffix}")).unwrap(),
+            )
+            .await
+            .unwrap();
+
+        created.push(organization.id);
+    }
+
+    let wanted = [created[0], created[2]];
+
+    let page = services
+        .organizations
+        .list(
+            Some(&mut tx.as_admin()),
+            Actor::System,
+            &wanted,
+            Pagination::new(1, None).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(page.items().len(), 1);
+    assert_eq!(page.items()[0].id, wanted[1]);
+
+    let next = services
+        .organizations
+        .list(
+            Some(&mut tx.as_admin()),
+            Actor::System,
+            &wanted,
+            Pagination::new(1, Some(page.items()[0].id)).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(next.items().len(), 1);
+    assert_eq!(next.items()[0].id, wanted[0]);
+    assert!(next.next_cursor().is_none());
 }

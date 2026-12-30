@@ -254,7 +254,7 @@ impl Harness {
     /// A non-admin client with all scopes granted for `org`. Use this for
     /// tenant-scoped resource operations instead of the super-admin bypass.
     pub async fn tenant_client(&self, org: OrgId) -> Client {
-        let scopes: Vec<cherry_core::Scope> = cherry_core::Scope::org_scopes().collect();
+        let scopes: Vec<cherry_core::Scope> = cherry_core::Scope::ALL.into_iter().collect();
         self.grant(self.non_admin_subject(), org, &scopes).await;
         self.non_admin_client().with_org(org)
     }

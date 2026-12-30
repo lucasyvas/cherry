@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Auth schema: typed identifiers, scopes, capabilities, and Idens for
-//! `principals`, `principal_claims`, `principal_grants`, `principal_scopes`,
-//! policies, and clients.
+//! `principals`, `principal_claims`, `principal_grants`, policies, and clients.
 
 use sea_query::Iden;
 use serde::{Deserialize, Serialize};
@@ -76,13 +75,11 @@ string::newtype! {
 
 /// A capability understood by Cherry.
 ///
-/// Organization scopes are stored in `principal_grants` and bundled in policy
-/// documents; effective access for an organization is the union of direct
-/// grants and assigned live policies. Principal-level capabilities, currently
-/// only `organization_create`, have no organization context and are stored in
-/// `principal_scopes`; they are never org grants or policy scopes, though they
-/// may be selected for a client. The global admin claim bypasses scope checks
-/// and therefore never needs per-tenant grants.
+/// Every current capability is organization-scoped: it is stored in
+/// `principal_grants` and bundled in policy documents, and effective access
+/// for an organization is the union of direct grants and assigned live
+/// policies. The global admin claim bypasses scope checks and therefore never
+/// needs per-tenant grants.
 #[derive(
     Debug,
     Clone,
@@ -121,13 +118,15 @@ pub enum Scope {
     ViewsRead,
     /// Create, update, render, or delete an organization's views.
     ViewsWrite,
-    /// Create organizations without holding the global admin claim.
-    OrganizationCreate,
+    /// Read an organization's own details.
+    OrganizationRead,
+    /// Update or delete an organization.
+    OrganizationWrite,
 }
 
 impl Scope {
     /// Every capability defined by this version of Cherry, in stable order.
-    pub const ALL: [Scope; 11] = [
+    pub const ALL: [Scope; 12] = [
         Scope::DatabasesRead,
         Scope::DatabasesWrite,
         Scope::ModelsRead,
@@ -138,32 +137,9 @@ impl Scope {
         Scope::AppsWrite,
         Scope::ViewsRead,
         Scope::ViewsWrite,
-        Scope::OrganizationCreate,
+        Scope::OrganizationRead,
+        Scope::OrganizationWrite,
     ];
-
-    /// Every organization-scoped capability, derived from [`Self::ALL`].
-    pub fn org_scopes() -> impl Iterator<Item = Scope> {
-        Self::ALL.into_iter().filter(|scope| scope.is_org_scope())
-    }
-
-    /// Whether this capability is scoped to an organization and may therefore
-    /// appear in org grants and policy documents.
-    pub fn is_org_scope(self) -> bool {
-        !matches!(self, Self::OrganizationCreate)
-    }
-
-    /// Whether this capability is tied to a principal rather than an
-    /// organization and may therefore appear in `principal_scopes`.
-    pub fn is_principal_scope(self) -> bool {
-        matches!(self, Self::OrganizationCreate)
-    }
-
-    /// The scopes a client credential may be granted: every capability defined
-    /// by this version of Cherry. Callers select the client's scopes; there are
-    /// no implicit client grants.
-    pub fn client_assignable() -> &'static [Scope] {
-        &Self::ALL
-    }
 
     /// The UI description of the scope.
     pub fn description(self) -> &'static str {
@@ -180,7 +156,8 @@ impl Scope {
             Scope::AppsWrite => "Create, update, or delete apps.",
             Scope::ViewsRead => "Read views and layouts.",
             Scope::ViewsWrite => "Create, update, render, or delete views.",
-            Scope::OrganizationCreate => "Create organizations.",
+            Scope::OrganizationRead => "Read organizations.",
+            Scope::OrganizationWrite => "Update or delete organizations.",
         }
     }
 }
@@ -213,16 +190,6 @@ pub enum PrincipalGrants {
     Table,
     PrincipalId,
     OrgId,
-    Scope,
-}
-
-/// The `vw_principal_scopes` columns used by auth.
-#[allow(missing_docs, reason = "Iden variants name the mapped columns")]
-#[derive(Iden)]
-pub enum PrincipalScopes {
-    #[iden = "vw_principal_scopes"]
-    Table,
-    PrincipalId,
     Scope,
 }
 
@@ -318,22 +285,14 @@ mod tests {
         }
 
         assert_eq!(Scope::ViewsRead.to_string(), "views_read");
-        assert_eq!(Scope::OrganizationCreate.to_string(), "organization_create");
+        assert_eq!(Scope::OrganizationRead.to_string(), "organization_read");
+        assert_eq!(Scope::OrganizationWrite.to_string(), "organization_write");
+        assert!("organization_create".parse::<Scope>().is_err());
         assert!("not_a_scope".parse::<Scope>().is_err());
-        assert_eq!(Scope::client_assignable(), &Scope::ALL);
 
         for scope in Scope::ALL {
             assert!(!scope.description().is_empty());
         }
-
-        for scope in Scope::org_scopes() {
-            assert!(scope.is_org_scope());
-            assert!(!scope.is_principal_scope());
-        }
-
-        assert_eq!(Scope::org_scopes().count() + 1, Scope::ALL.len());
-        assert!(!Scope::OrganizationCreate.is_org_scope());
-        assert!(Scope::OrganizationCreate.is_principal_scope());
     }
 
     #[test]

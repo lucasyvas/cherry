@@ -24,9 +24,9 @@ use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
-
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
+
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A new app: a display name and the components catalogue it is born bound to.
@@ -112,13 +112,17 @@ pub fn router() -> Router<V1Services> {
 )]
 pub(crate) async fn create_app(
     auth: AuthContext,
-    State(V1Services { apps, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<CreateApp>,
 ) -> HandlerResult<App> {
-    auth.authorize(org_id, [Scope::AppsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::AppsWrite])
+        .await?;
 
-    match apps
+    match services
+        .apps
         .create(
             None,
             auth.actor(),
@@ -160,12 +164,18 @@ pub(crate) async fn create_app(
 )]
 pub(crate) async fn list_apps(
     auth: AuthContext,
-    State(V1Services { apps, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination<AppId>>,
 ) -> HandlerListResult<App> {
-    auth.authorize(org_id, [Scope::AppsRead])?;
-    let apps = apps.list(None, auth.actor(), org_id, pagination).await?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::AppsRead])
+        .await?;
+    let apps = services
+        .apps
+        .list(None, auth.actor(), org_id, pagination)
+        .await?;
     Ok(ResponseList::page(apps))
 }
 
@@ -191,13 +201,20 @@ pub(crate) async fn list_apps(
 )]
 pub(crate) async fn get_app(
     auth: AuthContext,
-    State(V1Services { apps, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
 ) -> HandlerResult<App> {
-    auth.authorize(org_id, [Scope::AppsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::AppsRead])
+        .await?;
 
-    match apps.get(None, auth.actor(), org_id, app_id).await? {
+    match services
+        .apps
+        .get(None, auth.actor(), org_id, app_id)
+        .await?
+    {
         Some(app) => Ok(Response::Success(StatusCode::OK, app)),
         None => Ok(app_not_found(app_id)),
     }
@@ -228,14 +245,18 @@ pub(crate) async fn get_app(
 )]
 pub(crate) async fn update_app(
     auth: AuthContext,
-    State(V1Services { apps, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidJson(body): ValidJson<UpdateApp>,
 ) -> HandlerResult<App> {
-    auth.authorize(org_id, [Scope::AppsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::AppsWrite])
+        .await?;
 
-    match apps
+    match services
+        .apps
         .update(None, auth.actor(), org_id, app_id, body.name, body.model_id)
         .await
     {
@@ -277,13 +298,20 @@ pub(crate) async fn update_app(
 )]
 pub(crate) async fn delete_app(
     auth: AuthContext,
-    State(V1Services { apps, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::AppsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::AppsWrite])
+        .await?;
 
-    match apps.delete(None, auth.actor(), org_id, app_id).await {
+    match services
+        .apps
+        .delete(None, auth.actor(), org_id, app_id)
+        .await
+    {
         Ok(()) => Ok(Response::Success(
             StatusCode::OK,
             json!({ "status": "deleted" }),

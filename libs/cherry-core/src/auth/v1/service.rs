@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::OrgId;
-use crate::auth::v1::error::AuthError;
+use crate::auth::v1::error::{AccessDenied, AuthError, AuthorizationError};
 
 use crate::auth::v1::model::{
     AccessibleOrganization, AuthenticatedPrincipal, Client, OrgAccess, PolicyDocument,
@@ -61,11 +61,10 @@ impl AuthService {
         Ok(())
     }
 
-    /// Resolve the user principal for a verified subject, provisioning it with
-    /// the default `organization_create` capability on first authentication.
-    /// Only identity and the admin claim are loaded; principal capabilities are
-    /// fetched on demand. Client principals are provisioned separately with
-    /// exactly their selected scopes.
+    /// Resolve the user principal for a verified subject, provisioning it on
+    /// first authentication with no implicit organization access. Only
+    /// identity and the admin claim are loaded. Client principals are
+    /// provisioned separately with exactly their selected scopes.
     ///
     /// # Errors
     ///
@@ -92,8 +91,8 @@ impl AuthService {
     }
 
     /// Whether the principal can create organizations. Global admins bypass
-    /// the capability lookup; everyone else is checked against their stored
-    /// principal capabilities.
+    /// the check; everyone else must hold `organization_write` in at least
+    /// one organization. Org admins satisfy this through their wildcard.
     ///
     /// # Errors
     ///
@@ -107,17 +106,13 @@ impl AuthService {
             return Ok(true);
         }
 
-        let mut tx = Tx::admin(self.repository.pool(), actor, None).await?;
-        let raw = tx.inner().await?;
-
-        let scopes = self
-            .repository
-            .find_principal_scopes(raw, principal.id())
-            .await?;
-
-        tx.commit().await?;
-
-        Ok(scopes.contains(&Scope::OrganizationCreate))
+        Ok(self
+            .accessible_organizations(actor, principal)
+            .await?
+            .iter()
+            .any(|organization| {
+                organization.org_admin || organization.scopes.contains(&Scope::OrganizationWrite)
+            }))
     }
 
     /// Add `scopes` to a principal's grant for `org_id`. The operation is
@@ -133,10 +128,6 @@ impl AuthService {
         org_id: OrgId,
         scopes: &HashSet<Scope>,
     ) -> Result<(), AuthError> {
-        if scopes.iter().any(|scope| !scope.is_org_scope()) {
-            return Err(AuthError::InvalidScopes);
-        }
-
         let mut tx = Tx::admin(self.repository.pool(), actor, None).await?;
         let raw = tx.inner().await?;
 
@@ -162,10 +153,6 @@ impl AuthService {
         org_id: OrgId,
         scopes: &HashSet<Scope>,
     ) -> Result<(), AuthError> {
-        if scopes.iter().any(|scope| !scope.is_org_scope()) {
-            return Err(AuthError::InvalidScopes);
-        }
-
         let mut tx = Tx::admin(self.repository.pool(), actor, None).await?;
         let raw = tx.inner().await?;
 
@@ -208,7 +195,6 @@ impl AuthService {
             match PolicyDocument::from_json(&document) {
                 Ok(PolicyDocument::OrgAdmin) => {
                     tx.commit().await?;
-
                     return Ok(Some(OrgAccess::admin()));
                 }
 
@@ -243,6 +229,59 @@ impl AuthService {
         tx.commit().await?;
 
         Ok(access.remove(&org_id))
+    }
+
+    /// Require every scope in `scopes` for `org_id`, loading only that
+    /// organization's effective access. Global admins bypass the grant check;
+    /// org admins satisfy every org scope through their wildcard.
+    ///
+    /// The authorization lookup uses the system actor because it evaluates the
+    /// stored grants and policies, not the caller's resource transaction.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AuthorizationError::Denied`] when any required scope is
+    /// missing, or [`AuthorizationError::Unexpected`] on database failure.
+    pub async fn authorize(
+        &self,
+        principal: &AuthenticatedPrincipal,
+        org_id: OrgId,
+        scopes: &[Scope],
+    ) -> Result<(), AuthorizationError> {
+        if principal.is_admin() {
+            return Ok(());
+        }
+
+        let access = self
+            .org_access(Actor::System, principal.id(), org_id)
+            .await?;
+
+        let mut required: Vec<Scope> = scopes.to_vec();
+
+        required.sort();
+        required.dedup();
+
+        match access {
+            Some(access) if required.iter().all(|scope| access.has_scope(*scope)) => Ok(()),
+
+            Some(access) => {
+                let mut current_scopes: Vec<Scope> = access.scopes.into_iter().collect();
+
+                current_scopes.sort();
+
+                Err(AuthorizationError::Denied(AccessDenied {
+                    org_id,
+                    required_scopes: required,
+                    current_scopes,
+                }))
+            }
+
+            None => Err(AuthorizationError::Denied(AccessDenied {
+                org_id,
+                required_scopes: required,
+                current_scopes: Vec::new(),
+            })),
+        }
     }
 
     /// Whether an authenticated principal may administer an organization:
@@ -419,16 +458,14 @@ impl AuthService {
     }
 
     /// Create a client binding with exactly the caller-selected `scopes`:
-    /// insert its dedicated principal and selected principal capabilities,
-    /// create an org `scopes` policy only for selected org scopes, and insert
-    /// the client record in one transaction.
+    /// insert its dedicated principal, create an org `scopes` policy for the
+    /// selected scopes, and insert the client record in one transaction.
     ///
     /// # Errors
     ///
-    /// Returns [`AuthError::InvalidScopes`] for an empty, duplicate, or
-    /// non-assignable scope set; [`AuthError::Conflict`] when the external
-    /// subject or client name is already bound; [`AuthError::Unexpected`] on
-    /// database failure.
+    /// Returns [`AuthError::InvalidScopes`] for an empty or duplicate scope
+    /// set; [`AuthError::Conflict`] when the external subject or client name is
+    /// already bound; [`AuthError::Unexpected`] on database failure.
     pub async fn create_client(
         &self,
         actor: Actor,
@@ -437,27 +474,7 @@ impl AuthService {
         subject: Subject,
         scopes: Vec<Scope>,
     ) -> Result<Client, AuthError> {
-        let mut seen = HashSet::with_capacity(scopes.len());
-
-        for &scope in &scopes {
-            if !Scope::client_assignable().contains(&scope) || !seen.insert(scope) {
-                return Err(AuthError::InvalidScopes);
-            }
-        }
-
-        if scopes.is_empty() {
-            return Err(AuthError::InvalidScopes);
-        }
-
-        let (principal_scopes, org_scopes): (Vec<Scope>, Vec<Scope>) = scopes
-            .into_iter()
-            .partition(|scope| scope.is_principal_scope());
-
-        let document = if org_scopes.is_empty() {
-            None
-        } else {
-            Some(PolicyDocument::scopes(org_scopes).map_err(|_| AuthError::InvalidScopes)?)
-        };
+        let document = PolicyDocument::scopes(scopes).map_err(|_| AuthError::InvalidScopes)?;
 
         let mut tx = Tx::admin(self.repository.pool(), actor, None).await?;
         let raw = tx.inner().await?;
@@ -473,33 +490,20 @@ impl AuthService {
             return Err(AuthError::Conflict);
         }
 
-        for scope in principal_scopes {
-            self.repository
-                .insert_principal_scope(raw, principal_id, scope)
-                .await?;
-        }
-
         let client_id = ClientId::new();
-
-        let policy_id = if let Some(document) = document {
-            let policy_id = PolicyId::new();
-            let policy_name = format!("{CLIENT_POLICY_NAME_PREFIX}{client_id}");
-
-            self.repository
-                .insert_policy(raw, org_id, policy_id, &policy_name, &document)
-                .await?;
-
-            self.repository
-                .assign_policy(raw, principal_id, policy_id)
-                .await?;
-
-            Some(policy_id)
-        } else {
-            None
-        };
+        let policy_id = PolicyId::new();
+        let policy_name = format!("{CLIENT_POLICY_NAME_PREFIX}{client_id}");
 
         self.repository
-            .insert_client(raw, org_id, client_id, &name, principal_id, policy_id)
+            .insert_policy(raw, org_id, policy_id, &policy_name, &document)
+            .await?;
+
+        self.repository
+            .assign_policy(raw, principal_id, policy_id)
+            .await?;
+
+        self.repository
+            .insert_client(raw, org_id, client_id, &name, principal_id, Some(policy_id))
             .await?;
 
         let client = self
@@ -513,9 +517,9 @@ impl AuthService {
         Ok(client)
     }
 
-    /// Ensure a user principal exists for `subject`, granting the default
-    /// `organization_create` capability when this call created it. Client
-    /// creation inserts its principal directly with only selected scopes.
+    /// Ensure a user principal exists for `subject`, with no implicit
+    /// organization access. Client creation inserts its principal directly
+    /// with only selected scopes.
     async fn ensure_user_principal(
         &self,
         tx: &mut sqlx::postgres::PgTransaction<'_>,
@@ -526,13 +530,8 @@ impl AuthService {
         }
 
         let id = PrincipalId::new();
-        let inserted = self.repository.insert_principal(tx, id, subject).await?;
 
-        if inserted {
-            self.repository
-                .insert_principal_scope(tx, id, Scope::OrganizationCreate)
-                .await?;
-        }
+        self.repository.insert_principal(tx, id, subject).await?;
 
         self.repository
             .find_live_by_subject(tx, subject)
@@ -562,23 +561,8 @@ mod tests {
         let principal_id = PrincipalId::new();
         let org_id = OrgId::new();
         let scopes = HashSet::new();
-        let principal_only = HashSet::from([Scope::OrganizationCreate]);
 
         assert!(service.seed_admin(actor, &subject).await.is_err());
-
-        assert!(matches!(
-            service
-                .grant_scopes(actor, principal_id, org_id, &principal_only)
-                .await,
-            Err(AuthError::InvalidScopes)
-        ));
-
-        assert!(matches!(
-            service
-                .revoke_scopes(actor, principal_id, org_id, &principal_only)
-                .await,
-            Err(AuthError::InvalidScopes)
-        ));
 
         assert!(service.resolve(actor, &subject).await.is_err());
 
@@ -617,6 +601,25 @@ mod tests {
                 .can_administer_org(actor, &admin, org_id)
                 .await
                 .unwrap()
+        );
+
+        assert!(
+            service
+                .authorize(&admin, org_id, &[Scope::AppsRead])
+                .await
+                .is_ok()
+        );
+
+        let denied = service
+            .authorize(&principal, org_id, &[Scope::AppsRead])
+            .await
+            .unwrap_err();
+
+        assert!(matches!(denied, AuthorizationError::Unexpected(_)));
+
+        assert_eq!(
+            denied.to_string(),
+            "an unexpected authentication error occurred"
         );
 
         assert!(

@@ -74,7 +74,7 @@ async fn health_and_docs_are_public_but_v1_requires_a_bearer_token() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn non_admin_without_grants_can_create_an_org_but_cannot_manage_other_orgs() {
+async fn non_admin_requires_organization_write_to_create_and_manage_orgs() {
     let harness = Harness::new().await;
     let non_admin = harness.non_admin_client();
     let org = harness.admin_create_org().await;
@@ -110,8 +110,31 @@ async fn non_admin_without_grants_can_create_an_org_but_cannot_manage_other_orgs
         json!(other_org_id)
     );
 
-    // Authenticated principals receive organization_create by default, so
-    // they can create an org and become its org_admin through the system policy.
+    // New principals receive no implicit organization access, so creating an
+    // organization requires organization_write in at least one organization.
+    let denied_create = non_admin
+        .organizations
+        .create(&json!({ "name": format!("denied-{}", uuid::Uuid::new_v4().simple()) }))
+        .send()
+        .await;
+
+    assert_eq!(denied_create.status, StatusCode::FORBIDDEN);
+
+    let me_without_scope: serde_json::Value = non_admin.get("/v1/auth/me").send().await.json();
+
+    assert_eq!(
+        me_without_scope["data"]["can_create_organization"],
+        json!(false)
+    );
+
+    harness
+        .grant(
+            harness.non_admin_subject(),
+            org,
+            &[Scope::OrganizationWrite],
+        )
+        .await;
+
     let create_org = non_admin
         .organizations
         .create(&json!({ "name": format!("self-serve-{}", uuid::Uuid::new_v4().simple()) }))
@@ -123,6 +146,8 @@ async fn non_admin_without_grants_can_create_an_org_but_cannot_manage_other_orgs
     let created_org = create_org.id::<OrgId>("id");
     let me: serde_json::Value = non_admin.get("/v1/auth/me").send().await.json();
 
+    assert_eq!(me["data"]["can_create_organization"], json!(true));
+
     let organizations = me["data"]["organizations"]
         .as_array()
         .expect("organizations is an array");
@@ -133,11 +158,7 @@ async fn non_admin_without_grants_can_create_an_org_but_cannot_manage_other_orgs
         .expect("created organization is accessible");
 
     assert_eq!(created["org_admin"], json!(true));
-
-    assert_eq!(
-        created["scopes"],
-        json!(Scope::org_scopes().collect::<Vec<_>>())
-    );
+    assert_eq!(created["scopes"], json!(Scope::ALL));
 
     // `/v1/auth/me` reports explicit access, not a synthesized all-org list
     // for global admins. The global admin flag remains a separate bypass.
@@ -158,8 +179,14 @@ async fn non_admin_without_grants_can_create_an_org_but_cannot_manage_other_orgs
             .any(|organization| organization["organization_id"] == json!(created_org))
     );
 
-    // The creator's org_admin policy permits renaming their organization, but
-    // not another tenant's.
+    // The creator's org_admin policy permits reading and renaming their
+    // organization, but not another tenant's.
+    let get_own = non_admin.organizations.get(created_org).send().await;
+    assert_eq!(get_own.status, StatusCode::OK);
+
+    let get_other = non_admin.organizations.get(other_org_id).send().await;
+    assert_eq!(get_other.status, StatusCode::FORBIDDEN);
+
     let rename_own = non_admin
         .organizations
         .update(
@@ -179,7 +206,6 @@ async fn non_admin_without_grants_can_create_an_org_but_cannot_manage_other_orgs
 
     assert_eq!(rename_other.status, StatusCode::FORBIDDEN);
 
-    // Organization list/get/delete remain global-admin-only.
     let delete_org = non_admin.organizations.delete(other_org_id).send().await;
     assert_eq!(delete_org.status, StatusCode::FORBIDDEN);
 }
@@ -298,11 +324,14 @@ async fn admin_can_access_any_org_without_grants() {
 
     assert!(admin.is_admin());
 
-    assert!(
-        effective_scopes(&harness, admin.id(), harness.org)
-            .await
-            .is_empty()
-    );
+    // Global admins bypass organization grant lookup entirely, even for an
+    // organization with no policy or direct grant rows.
+    harness
+        .services
+        .auth
+        .authorize(&admin, OrgId::new(), &[Scope::ComponentsRead])
+        .await
+        .expect("admins bypass org grant checks");
 
     let response = harness
         .admin_client()
@@ -474,12 +503,13 @@ async fn writes_are_attributed_to_the_authenticated_principal() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn client_without_organization_create_cannot_create_an_org() {
+async fn client_without_organization_write_cannot_create_an_org() {
     let harness = Harness::new().await;
     let machine = harness.new_principal().await;
 
     let created = harness
         .admin_client()
+        .with_org(harness.org)
         .post("/v1/auth/clients")
         .json(&json!({
             "name": format!("no-create-{}", uuid::Uuid::new_v4().simple()),
@@ -512,6 +542,50 @@ async fn client_without_organization_create_cannot_create_an_org() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn client_with_organization_write_can_create_an_org() {
+    let harness = Harness::new().await;
+    let machine = harness.new_principal().await;
+
+    let created = harness
+        .admin_client()
+        .with_org(harness.org)
+        .post("/v1/auth/clients")
+        .json(&json!({
+            "name": format!("writer-{}", uuid::Uuid::new_v4().simple()),
+            "subject": &machine.subject,
+            "scopes": [Scope::OrganizationWrite]
+        }))
+        .send()
+        .await;
+
+    assert_eq!(
+        created.status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&created.bytes)
+    );
+
+    let response = machine
+        .client
+        .organizations
+        .create(&json!({
+            "name": format!("client-org-{}", uuid::Uuid::new_v4().simple())
+        }))
+        .send()
+        .await;
+
+    assert_eq!(
+        response.status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&response.bytes)
+    );
+
+    let me: serde_json::Value = machine.client.get("/v1/auth/me").send().await.json();
+    assert_eq!(me["data"]["can_create_organization"], json!(true));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn auth_me_returns_capabilities_and_accessible_organizations_without_side_effects() {
     let harness = Harness::new().await;
     let org = harness.admin_create_org().await;
@@ -534,7 +608,7 @@ async fn auth_me_returns_capabilities_and_accessible_organizations_without_side_
     let body: serde_json::Value = response.json();
 
     assert_eq!(body["data"]["admin"], json!(false));
-    assert_eq!(body["data"]["can_create_organization"], json!(true));
+    assert_eq!(body["data"]["can_create_organization"], json!(false));
 
     let resolved = harness
         .services
@@ -613,6 +687,7 @@ async fn assigned_scope_policies_follow_document_edits_and_deletion() {
         .await;
 
     let effective = effective_scopes(&harness, resolved.id(), org).await;
+
     assert_eq!(
         effective,
         std::collections::HashSet::from([
@@ -782,7 +857,7 @@ async fn auth_scopes_and_client_bindings_are_guarded_and_atomic() {
     let harness = Harness::new().await;
     let org = harness.admin_create_org().await;
     let admin = harness.admin_client().with_org(org);
-    let non_admin = harness.non_admin_client();
+    let non_admin = harness.non_admin_client().with_org(org);
     let subject = format!("client-{}", uuid::Uuid::new_v4().simple());
     let client_name = format!("client-{}", uuid::Uuid::new_v4().simple());
 
@@ -831,7 +906,7 @@ async fn auth_scopes_and_client_bindings_are_guarded_and_atomic() {
         .json(&json!({
             "name": client_name,
             "subject": subject,
-            "scopes": [Scope::ViewsRead, Scope::AppsRead, Scope::OrganizationCreate]
+            "scopes": [Scope::ViewsRead, Scope::AppsRead, Scope::OrganizationWrite]
         }))
         .send()
         .await;
@@ -852,13 +927,13 @@ async fn auth_scopes_and_client_bindings_are_guarded_and_atomic() {
 
     assert_eq!(
         client["scopes"],
-        json!([Scope::AppsRead, Scope::ViewsRead, Scope::OrganizationCreate])
+        json!([Scope::AppsRead, Scope::ViewsRead, Scope::OrganizationWrite])
     );
 
     assert!(client["principal_id"].as_str().is_some());
 
-    // The dedicated client principal resolves with exactly its selected
-    // capabilities and org scopes.
+    // The dedicated client principal resolves with exactly its selected org
+    // scopes.
     let resolved = harness
         .services
         .auth
@@ -891,11 +966,15 @@ async fn auth_scopes_and_client_bindings_are_guarded_and_atomic() {
 
     assert_eq!(
         access.scopes,
-        std::collections::HashSet::from([Scope::AppsRead, Scope::ViewsRead])
+        std::collections::HashSet::from([
+            Scope::AppsRead,
+            Scope::ViewsRead,
+            Scope::OrganizationWrite
+        ])
     );
 
-    // organization_create is opt-in for clients, just like any other scope.
-    let without_create = admin
+    // organization_write is opt-in for clients, just like any other scope.
+    let without_write = admin
         .post("/v1/auth/clients")
         .json(&json!({
             "name": format!("plain-{}", uuid::Uuid::new_v4().simple()),
@@ -905,11 +984,11 @@ async fn auth_scopes_and_client_bindings_are_guarded_and_atomic() {
         .send()
         .await;
 
-    assert_eq!(without_create.status, StatusCode::CREATED);
+    assert_eq!(without_write.status, StatusCode::CREATED);
 
-    let without_create: serde_json::Value = without_create.json();
+    let without_write: serde_json::Value = without_write.json();
 
-    let plain_subject = without_create["data"]["subject"]
+    let plain_subject = without_write["data"]["subject"]
         .as_str()
         .expect("plain client subject");
 

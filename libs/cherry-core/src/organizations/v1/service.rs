@@ -73,15 +73,22 @@ impl OrganizationsService {
         Ok(organization)
     }
 
-    /// Every organization, newest first.
+    /// Organizations newest first, optionally restricted to the organization
+    /// ids in `filter`. An empty filter lists every organization; callers are
+    /// responsible for only passing it when unrestricted access is intended.
     pub async fn list(
         &self,
         tx: Option<&mut AdminTx<'_, '_>>,
         actor: Actor,
+        filter: &[OrgId],
         pagination: Pagination<OrgId>,
     ) -> Result<Page<Organization>, OrganizationsError> {
         let mut tx = Tx::admin(self.repository.pool(), actor, tx).await?;
-        let organizations = self.repository.list(tx.inner().await?, &pagination).await?;
+
+        let organizations = self
+            .repository
+            .list(tx.inner().await?, filter, &pagination)
+            .await?;
 
         tx.commit().await?;
 

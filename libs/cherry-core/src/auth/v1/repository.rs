@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Auth repository: data access for `principals`, `principal_claims`,
-//! `principal_grants`, `principal_scopes`, policies, and clients.
+//! `principal_grants`, policies, and clients.
 
 use ::uuid::Uuid;
 use sea_query::{BinOper, Expr, ExprTrait, Func, OnConflict, PostgresQueryBuilder, Query};
@@ -18,7 +18,7 @@ use crate::auth::v1::model::{Client, OrgAccess, PolicyDocument, StoredPrincipal}
 
 use crate::auth::v1::schema::{
     ClientId, ClientName, ClientRow, Clients, Policies, PolicyId, PrincipalClaims, PrincipalGrants,
-    PrincipalId, PrincipalPolicies, PrincipalScopes, Principals, Scope, Subject,
+    PrincipalId, PrincipalPolicies, Principals, Scope, Subject,
 };
 
 use crate::db::is_unique_violation;
@@ -180,53 +180,6 @@ impl AuthRepository {
             .map_err(|error| AuthError::Unexpected(Box::new(error)))?
             .on_conflict(
                 OnConflict::columns([PrincipalPolicies::PrincipalId, PrincipalPolicies::PolicyId])
-                    .do_nothing()
-                    .to_owned(),
-            )
-            .build_sqlx(PostgresQueryBuilder);
-
-        sqlx::query_with(AssertSqlSafe(sql.as_str()), values)
-            .execute(&mut **tx)
-            .await?;
-
-        Ok(())
-    }
-
-    /// Load a principal's capability scopes.
-    pub(crate) async fn find_principal_scopes(
-        &self,
-        tx: &mut PgTransaction<'_>,
-        principal_id: PrincipalId,
-    ) -> Result<HashSet<Scope>> {
-        let (sql, values) = Query::select()
-            .column(PrincipalScopes::Scope)
-            .from(PrincipalScopes::Table)
-            .and_where(
-                Expr::col(PrincipalScopes::PrincipalId)
-                    .binary(BinOper::Equal, Expr::val(principal_id.as_uuid())),
-            )
-            .build_sqlx(PostgresQueryBuilder);
-
-        let stored: Vec<String> = sqlx::query_scalar_with(AssertSqlSafe(sql.as_str()), values)
-            .fetch_all(&mut **tx)
-            .await?;
-
-        parse_principal_scopes(stored)
-    }
-
-    /// Insert a principal capability idempotently.
-    pub(crate) async fn insert_principal_scope(
-        &self,
-        tx: &mut PgTransaction<'_>,
-        principal_id: PrincipalId,
-        scope: Scope,
-    ) -> Result<()> {
-        let (sql, values) = Query::insert()
-            .into_table(PrincipalScopes::Table)
-            .columns([PrincipalScopes::PrincipalId, PrincipalScopes::Scope])
-            .values_panic([principal_id.as_uuid().into(), scope.to_string().into()])
-            .on_conflict(
-                OnConflict::columns([PrincipalScopes::PrincipalId, PrincipalScopes::Scope])
                     .do_nothing()
                     .to_owned(),
             )
@@ -621,10 +574,6 @@ impl AuthRepository {
             None => Vec::new(),
         };
 
-        // Principal-level capabilities selected for the client live in
-        // `principal_scopes`, separate from its org-scoped managed policy.
-        let principal_scopes = self.find_principal_scopes(tx, row.principal_id).await?;
-        scopes.extend(principal_scopes);
         scopes.sort();
 
         Ok(Some(Client {
@@ -675,34 +624,12 @@ impl AuthRepository {
     }
 }
 
-/// Parse stored principal capability strings strictly, rejecting org scopes.
-fn parse_principal_scopes(stored: Vec<String>) -> Result<HashSet<Scope>> {
-    let mut scopes = HashSet::with_capacity(stored.len());
-
-    for value in stored {
-        let scope = Scope::from_str(&value)?;
-
-        if !scope.is_principal_scope() {
-            return Err(AuthError::InvalidScopes);
-        }
-
-        scopes.insert(scope);
-    }
-
-    Ok(scopes)
-}
-
-/// Parse stored org-scope strings strictly, rejecting principal capabilities.
+/// Parse stored scope strings strictly.
 fn parse_org_scope_values(stored: Vec<String>) -> Result<HashSet<Scope>> {
     let mut scopes = HashSet::with_capacity(stored.len());
 
     for value in stored {
         let scope = Scope::from_str(&value)?;
-
-        if !scope.is_org_scope() {
-            return Err(AuthError::InvalidScopes);
-        }
-
         scopes.insert(scope);
     }
 
@@ -718,11 +645,6 @@ fn parse_org_scopes(stored: Vec<(Uuid, String)>) -> Result<HashMap<OrgId, HashSe
             OrgId::try_from(org_id).map_err(|error| AuthError::Unexpected(Box::new(error)))?;
 
         let scope = Scope::from_str(&value)?;
-
-        if !scope.is_org_scope() {
-            return Err(AuthError::InvalidScopes);
-        }
-
         orgs.entry(org_id).or_default().insert(scope);
     }
 
@@ -756,7 +678,7 @@ pub(crate) fn merge_org_access(
             Ok(PolicyDocument::OrgAdmin) => {
                 let entry = access.entry(org_id).or_default();
                 entry.org_admin = true;
-                entry.scopes.extend(Scope::org_scopes());
+                entry.scopes.extend(Scope::ALL);
             }
 
             Err(error) => {
@@ -778,15 +700,6 @@ mod tests {
     #![expect(clippy::unwrap_used, reason = "test assertions")]
 
     use super::*;
-
-    #[test]
-    fn parse_principal_scopes_accepts_only_principal_capabilities() {
-        let parsed = parse_principal_scopes(vec!["organization_create".to_string()]).unwrap();
-
-        assert_eq!(parsed, HashSet::from([Scope::OrganizationCreate]));
-        assert!(parse_principal_scopes(vec!["views_read".to_string()]).is_err());
-        assert!(parse_principal_scopes(vec!["not_a_scope".to_string()]).is_err());
-    }
 
     #[test]
     fn parse_org_scopes_groups_rows_and_rejects_invalid_values() {

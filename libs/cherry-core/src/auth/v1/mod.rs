@@ -9,7 +9,7 @@ pub mod repository;
 pub mod schema;
 pub mod service;
 
-pub use error::AuthError;
+pub use error::{AccessDenied, AuthError, AuthorizationError};
 
 pub use model::{
     AccessibleOrganization, AuthenticatedPrincipal, Client, OrgAccess, PolicyDocument,

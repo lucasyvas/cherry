@@ -30,11 +30,12 @@ token against the configured issuer, JWKS, and audience and attributes writes to
 authenticated user or client.
 
 The configured administrator becomes the default organization's admin and can manage every
-organization. Users and clients with the
-`organization_create` scope can create organizations—new users receive it by default, while
-clients receive it only when selected. Organization creators become the organization's
-admin. Other access to an organization's resources is granted through scopes, and clients
-receive only the scopes selected when they are created.
+organization. Organization admins have wildcard access to all organization scopes within
+their organization. Other callers need explicit `organization_read` or `organization_write`
+scopes per organization; creating an organization requires global admin access or
+`organization_write` in at least one organization. Organization creators become the
+organization's admin. Other access to an organization's resources is granted through scopes,
+and clients receive only the scopes selected when they are created.
 
 :::caution
 Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the

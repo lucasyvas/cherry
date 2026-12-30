@@ -127,14 +127,18 @@ impl ViewResponse {
 )]
 pub(crate) async fn list_views(
     auth: AuthContext,
-    State(V1Services { views, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidQuery(pagination): ValidQuery<Pagination<ViewId>>,
 ) -> HandlerListResult<View> {
-    auth.authorize(org_id, [Scope::ViewsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsRead])
+        .await?;
 
-    match views
+    match services
+        .views
         .list(None, auth.actor(), org_id, app_id, pagination)
         .await
     {
@@ -176,14 +180,18 @@ pub(crate) async fn list_views(
 )]
 pub(crate) async fn create_view(
     auth: AuthContext,
-    State(V1Services { views, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(app_id): ValidPath<AppId>,
     ValidJson(body): ValidJson<CreateView>,
 ) -> HandlerResult<View> {
-    auth.authorize(org_id, [Scope::ViewsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsWrite])
+        .await?;
 
-    match views
+    match services
+        .views
         .create(
             None,
             auth.actor(),
@@ -239,16 +247,18 @@ pub(crate) async fn create_view(
 )]
 pub(crate) async fn get_view(
     auth: AuthContext,
-    State(V1Services {
-        views, renderer, ..
-    }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
     ValidQuery(params): ValidQuery<BTreeMap<String, String>>,
 ) -> HandlerResult<ViewResponse> {
-    auth.authorize(org_id, [Scope::ViewsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsRead])
+        .await?;
 
-    let view = match views
+    let view = match services
+        .views
         .get(None, auth.actor(), org_id, app_id, view_id)
         .await?
     {
@@ -256,7 +266,8 @@ pub(crate) async fn get_view(
         None => return Ok(view_not_found(view_id)),
     };
 
-    let materialized = match renderer
+    let materialized = match services
+        .renderer
         .materialize(None, auth.actor(), org_id, app_id, view_id, None, &params)
         .await
     {
@@ -297,16 +308,18 @@ pub(crate) async fn get_view(
 )]
 pub(crate) async fn get_view_version(
     auth: AuthContext,
-    State(V1Services {
-        views, renderer, ..
-    }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, Version)>,
     ValidQuery(params): ValidQuery<BTreeMap<String, String>>,
 ) -> HandlerResult<ViewResponse> {
-    auth.authorize(org_id, [Scope::ViewsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsRead])
+        .await?;
 
-    let view = match views
+    let view = match services
+        .views
         .get(None, auth.actor(), org_id, app_id, view_id)
         .await?
     {
@@ -314,7 +327,8 @@ pub(crate) async fn get_view_version(
         None => return Ok(view_not_found(view_id)),
     };
 
-    let materialized = match renderer
+    let materialized = match services
+        .renderer
         .materialize(
             None,
             auth.actor(),
@@ -371,14 +385,18 @@ pub(crate) async fn get_view_version(
 )]
 pub(crate) async fn update_view(
     auth: AuthContext,
-    State(V1Services { views, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
     ValidJson(body): ValidJson<UpdateView>,
 ) -> HandlerResult<View> {
-    auth.authorize(org_id, [Scope::ViewsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsWrite])
+        .await?;
 
-    match views
+    match services
+        .views
         .update(
             None,
             auth.actor(),
@@ -432,13 +450,17 @@ pub(crate) async fn update_view(
 )]
 pub(crate) async fn delete_view(
     auth: AuthContext,
-    State(V1Services { views, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::ViewsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsWrite])
+        .await?;
 
-    match views
+    match services
+        .views
         .delete(None, auth.actor(), org_id, app_id, view_id)
         .await
     {
@@ -484,16 +506,18 @@ pub(crate) async fn delete_view(
 )]
 pub(crate) async fn render_view(
     auth: AuthContext,
-    State(V1Services {
-        views, renderer, ..
-    }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id)): ValidPath<(AppId, ViewId)>,
     request_id: RequestId,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::ViewsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsWrite])
+        .await?;
 
-    let job = match renderer
+    let job = match services
+        .renderer
         .prepare_render(None, auth.actor(), org_id, app_id, view_id, None)
         .await
     {
@@ -503,8 +527,8 @@ pub(crate) async fn render_view(
 
     spawn_render(
         Some(request_id),
-        views,
-        renderer,
+        services.views,
+        services.renderer,
         auth.actor(),
         org_id,
         app_id,
@@ -544,16 +568,18 @@ pub(crate) async fn render_view(
 )]
 pub(crate) async fn render_view_version(
     auth: AuthContext,
-    State(V1Services {
-        views, renderer, ..
-    }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((app_id, view_id, version)): ValidPath<(AppId, ViewId, Version)>,
     request_id: RequestId,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::ViewsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ViewsWrite])
+        .await?;
 
-    let job = match renderer
+    let job = match services
+        .renderer
         .prepare_render(None, auth.actor(), org_id, app_id, view_id, Some(version))
         .await
     {
@@ -563,8 +589,8 @@ pub(crate) async fn render_view_version(
 
     spawn_render(
         Some(request_id),
-        views,
-        renderer,
+        services.views,
+        services.renderer,
         auth.actor(),
         org_id,
         app_id,

@@ -57,7 +57,13 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 
 - Scope is the organization only; app id is in the path. `OrgId` extractor reads
   `X-Cherry-Org-Id` (UUID v7, `400` on missing/malformed); no middleware/task-local.
-  Org-scoped request auth loads access only for the header organization.
+  Request identity (`AuthContext`) is synchronous principal/claims state only and never
+  carries an org id or reads headers/paths; org authorization is lazy on
+  `AuthService::authorize(principal, org_id, scopes)`, invoked with the explicit header or
+  path org id and loading only that organization. Core errors all flow through the standard
+  `HandlerError` anyhow channel; `HandlerError` downcasts the core authorization error to
+  render an expected denial as the `403` scope envelope, while everything else is a logged
+  `500`.
 - One non-superuser DB role (`cherry`), `FORCE ROW LEVEL SECURITY`; compose superuser is
   only for migrations. Server handles auth + DB claims/grants; RLS is containment.
 - Session vars `app.organization_id` / `app.principal_id` on every transaction; `''` is the
@@ -66,37 +72,36 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   principal (other claims ignored). Global admin is `principal_claims.admin`, seeded from
   `CHERRY_AUTH_ADMIN_SUBJECT`; startup also assigns the configured admin the default org's
   `org_admin` policy. Global admin bypasses org scope.
-- User principals are provisioned on first authentication or admin seeding; new user
-  principals get the `organization_create` principal capability by default (redundant for
-  seeded admins because of the bypass, but consistent for all users). Client principals are
-  created through a client binding and get only the scopes selected at creation, including
-  `organization_create` only when selected.
+- User principals are provisioned on first authentication or admin seeding with no implicit
+  organization access (seeded admins rely on their global claim and default-org
+  `org_admin` policy). Client principals are created through a client binding and get only
+  the scopes selected at creation.
 - Non-admin org access is additive: direct `principal_grants` ∪ scopes from assigned live
-  policies. Request auth loads identity + admin claim only, then access for the single target
-  organization; an `org_admin` assignment short-circuits to wildcard org access without
-  reading grant scopes. Principal capabilities (`principal_scopes`) are loaded lazily only by
-  `POST /v1/organizations` and `/v1/auth/me` for non-admins; admins bypass without reading
-  them.
+  policies. Request auth loads identity + admin claim only; each authorization check loads
+  access for the explicit target organization, and an `org_admin` assignment short-circuits
+  to wildcard org access without reading grant scopes. Organization-targeted operations
+  (`get`/`update`/`delete`) pass the path org id to the same lazy check; admins bypass without
+  reading grants.
 - `GET /v1/auth/me` is read-only and returns no organizations for global admins, who use the
   paginated `/v1/organizations` endpoint. Non-admin `org_admin` entries load org names
-  without direct grant scopes.
-- `Scope::ALL` is the single flat capability catalog; `is_org_scope()` identifies
-  org-storable scopes (`org_scopes()` filters `ALL`), and `client_assignable()` is `ALL`.
-  The org-admin wildcard covers org scopes only and never satisfies principal capabilities
-  such as `organization_create`; global organization operations check the principal
-  capability (or global admin), not org access. `401` = missing/invalid auth; `403` = wrong
-  branch/missing scope.
+  without direct grant scopes. `GET /v1/organizations` returns only organizations where a
+  non-admin has `organization_read` (org admins satisfy this through their wildcard), and
+  every organization for global admins.
+- `Scope::ALL` is the single flat capability catalog; every current scope is
+  organization-scoped. The org-admin wildcard covers every scope. There are no
+  principal-level capabilities or separate org-scope classification in this version.
+  `401` = missing/invalid auth; `403` = missing scope.
 - Policies store a strictly validated versioned JSONB `document`: `{version:1,type:"scopes",
   scopes:[...]}` or `{version:1,type:"org_admin"}`. Each organization starts with one live
   system-managed `org_admin` policy assigned to its creator; it grants wildcard access only in
-  its owning org. Organizations list/get/delete remain global-admin-only; create requires
-  global admin or `organization_create` (default for users, opt-in for clients); rename
-  requires global admin or target-org `org_admin`. Organization deletion keeps the
-  children-first guard (system policy must be removed too). `clients` is the org-scoped
-  binding with a Cherry uuid v7 id and a dedicated principal whose subject is the external
-  machine-user id. `POST /v1/auth/clients` atomically creates the client principal + selected
-  scopes (org scopes as an optional managed policy, principal capabilities directly);
-  `GET /v1/auth/scopes` is the Rust-owned client scope catalogue.
+  its owning org. Organization listing/get require `organization_read` in each organization
+  (or global admin); create requires global admin or `organization_write` in at least one
+  organization (org admins qualify); rename/delete require global admin or target-org
+  `organization_write` (org admins qualify). Organization deletion keeps the children-first
+  guard (system policy must be removed too). `clients` is the org-scoped binding with a
+  Cherry uuid v7 id and a dedicated principal whose subject is the external machine-user id.
+  `POST /v1/auth/clients` atomically creates the client principal + selected scopes as a
+  managed org policy; `GET /v1/auth/scopes` is the Rust-owned client scope catalogue.
 - `ScopedTx` roots a transaction with org and can derive `as_org()`/`as_admin()` views of the
   same tx (admin is a transient dip); `OrgTx`/`AdminTx` are leaves with no conversion. Only
   repositories see the raw tx. Services take optional tx first (`None` = begin + commit,
@@ -161,9 +166,10 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
 
 ## Database
 
-- One instance, schema `cherry`: organizations, principals/claims/grants/principal_scopes,
+- One instance, schema `cherry`: organizations, principals/claims/grants,
   policies/principal_policies, clients, secrets, components/catalogue versions, models, apps,
-  databases, views, view_layouts. Everything is scoped by org with FKs
+  databases, views, view_layouts (the initial migration still contains an unused legacy
+  `principal_scopes` table/view). Everything is scoped by org with FKs
   `ON DELETE RESTRICT`; ids are UUID v7; strings are bounded `varchar(n)` via newtypes;
   partial indexes cover FK/scope columns over non-deleted rows.
 - Every table has audit cols, `vw_<table>` (`security_invoker`, live rows only), and the app

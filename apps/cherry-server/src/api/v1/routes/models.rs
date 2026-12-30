@@ -21,9 +21,9 @@ use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
-
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
+
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A model binding to create or update.
@@ -114,13 +114,17 @@ pub fn router() -> Router<V1Services> {
 )]
 pub(crate) async fn create_model(
     auth: AuthContext,
-    State(V1Services { models, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<ModelPayload>,
 ) -> HandlerResult<Model> {
-    auth.authorize(org_id, [Scope::ModelsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ModelsWrite])
+        .await?;
 
-    let model = models
+    let model = services
+        .models
         .create(
             None,
             auth.actor(),
@@ -153,12 +157,20 @@ pub(crate) async fn create_model(
 )]
 pub(crate) async fn list_models(
     auth: AuthContext,
-    State(V1Services { models, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination<ModelId>>,
 ) -> HandlerListResult<Model> {
-    auth.authorize(org_id, [Scope::ModelsRead])?;
-    let models = models.list(None, auth.actor(), org_id, pagination).await?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ModelsRead])
+        .await?;
+
+    let models = services
+        .models
+        .list(None, auth.actor(), org_id, pagination)
+        .await?;
+
     Ok(ResponseList::page(models))
 }
 
@@ -184,13 +196,20 @@ pub(crate) async fn list_models(
 )]
 pub(crate) async fn get_model(
     auth: AuthContext,
-    State(V1Services { models, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(model_id): ValidPath<ModelId>,
 ) -> HandlerResult<Model> {
-    auth.authorize(org_id, [Scope::ModelsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ModelsRead])
+        .await?;
 
-    match models.get(None, auth.actor(), org_id, model_id).await? {
+    match services
+        .models
+        .get(None, auth.actor(), org_id, model_id)
+        .await?
+    {
         Some(model) => Ok(Response::Success(StatusCode::OK, model)),
         None => Ok(model_not_found(model_id)),
     }
@@ -221,14 +240,18 @@ pub(crate) async fn get_model(
 )]
 pub(crate) async fn update_model(
     auth: AuthContext,
-    State(V1Services { models, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(model_id): ValidPath<ModelId>,
     ValidJson(body): ValidJson<UpdateModel>,
 ) -> HandlerResult<Model> {
-    auth.authorize(org_id, [Scope::ModelsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ModelsWrite])
+        .await?;
 
-    match models
+    match services
+        .models
         .update(
             None,
             auth.actor(),
@@ -270,13 +293,20 @@ pub(crate) async fn update_model(
 )]
 pub(crate) async fn delete_model(
     auth: AuthContext,
-    State(V1Services { models, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(model_id): ValidPath<ModelId>,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::ModelsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ModelsWrite])
+        .await?;
 
-    match models.delete(None, auth.actor(), org_id, model_id).await {
+    match services
+        .models
+        .delete(None, auth.actor(), org_id, model_id)
+        .await
+    {
         Ok(()) => Ok(Response::Success(
             StatusCode::OK,
             json!({ "status": "deleted" }),

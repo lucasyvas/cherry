@@ -26,9 +26,9 @@ use crate::api::v1::extractors::{OrgId, ValidJson, ValidPath, ValidQuery};
 
 #[cfg(feature = "openapi")]
 use crate::api::v1::extractors::{OrgHeaderParam, PaginationParams};
-
 #[cfg(feature = "openapi")]
 use crate::api::v1::responses::{DataResponse, ErrorResponse, ListResponse, StatusResponse};
+
 use crate::api::v1::responses::{HandlerListResult, HandlerResult, Response, ResponseList};
 
 /// A new components catalogue: a per-org unique name and its first version's
@@ -126,13 +126,17 @@ pub fn router() -> Router<V1Services> {
 )]
 pub(crate) async fn create_components(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<CreateComponents>,
 ) -> HandlerResult<ComponentsVersion> {
-    auth.authorize(org_id, [Scope::ComponentsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsWrite])
+        .await?;
 
-    match components
+    match services
+        .components
         .create_catalogue(
             None,
             auth.actor(),
@@ -180,13 +184,17 @@ pub(crate) async fn create_components(
 )]
 pub(crate) async fn list_components(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination<ComponentsId>>,
 ) -> HandlerListResult<Components> {
-    auth.authorize(org_id, [Scope::ComponentsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsRead])
+        .await?;
 
-    let catalogues = components
+    let catalogues = services
+        .components
         .list_catalogues(None, auth.actor(), org_id, pagination)
         .await?;
 
@@ -215,13 +223,17 @@ pub(crate) async fn list_components(
 )]
 pub(crate) async fn get_components(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
 ) -> HandlerResult<Components> {
-    auth.authorize(org_id, [Scope::ComponentsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsRead])
+        .await?;
 
-    let components = match components
+    let components = match services
+        .components
         .get_catalogue(None, auth.actor(), org_id, components_id)
         .await
     {
@@ -265,13 +277,17 @@ pub(crate) async fn get_components(
 )]
 pub(crate) async fn delete_components(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::ComponentsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsWrite])
+        .await?;
 
-    match components
+    match services
+        .components
         .delete_catalogue(None, auth.actor(), org_id, components_id)
         .await
     {
@@ -321,14 +337,18 @@ pub(crate) async fn delete_components(
 )]
 pub(crate) async fn update_components(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
     ValidJson(body): ValidJson<UpdateComponents>,
 ) -> HandlerResult<Components> {
-    auth.authorize(org_id, [Scope::ComponentsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsWrite])
+        .await?;
 
-    match components
+    match services
+        .components
         .update_catalogue(None, auth.actor(), org_id, components_id, body.name)
         .await
     {
@@ -374,14 +394,18 @@ pub(crate) async fn update_components(
 )]
 pub(crate) async fn create_version(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
     ValidJson(body): ValidJson<CreateComponentsVersion>,
 ) -> HandlerResult<ComponentsVersion> {
-    auth.authorize(org_id, [Scope::ComponentsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsWrite])
+        .await?;
 
-    match components
+    match services
+        .components
         .append_version(None, auth.actor(), org_id, components_id, body.catalogue)
         .await
     {
@@ -426,14 +450,18 @@ pub(crate) async fn create_version(
 )]
 pub(crate) async fn list_versions(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(components_id): ValidPath<ComponentsId>,
     ValidQuery(pagination): ValidQuery<Pagination<ComponentsVersionId>>,
 ) -> HandlerListResult<ComponentsVersion> {
-    auth.authorize(org_id, [Scope::ComponentsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsRead])
+        .await?;
 
-    let versions = components
+    let versions = services
+        .components
         .list_versions(None, auth.actor(), org_id, components_id, pagination)
         .await?;
 
@@ -463,13 +491,17 @@ pub(crate) async fn list_versions(
 )]
 pub(crate) async fn get_version(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((components_id, version)): ValidPath<(ComponentsId, Version)>,
 ) -> HandlerResult<ComponentsVersion> {
-    auth.authorize(org_id, [Scope::ComponentsRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsRead])
+        .await?;
 
-    match components
+    match services
+        .components
         .get_version(None, auth.actor(), org_id, components_id, version)
         .await
     {
@@ -510,13 +542,17 @@ pub(crate) async fn get_version(
 )]
 pub(crate) async fn delete_version(
     auth: AuthContext,
-    State(V1Services { components, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath((components_id, version)): ValidPath<(ComponentsId, Version)>,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::ComponentsWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::ComponentsWrite])
+        .await?;
 
-    match components
+    match services
+        .components
         .delete_version(None, auth.actor(), org_id, components_id, version)
         .await
     {

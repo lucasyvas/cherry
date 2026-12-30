@@ -37,11 +37,11 @@ pub mod views;
 pub use apps::{App, AppId, AppsError};
 
 pub use auth::{
-    AccessibleOrganization, AuthError, AuthService, AuthenticatedPrincipal, Client, ClientId,
-    ClientName, ORG_ADMIN_POLICY_NAME, OrgAccess, POLICY_DOCUMENT_FIELD_SCOPES,
-    POLICY_DOCUMENT_FIELD_TYPE, POLICY_DOCUMENT_FIELD_VERSION, POLICY_DOCUMENT_TYPE_ORG_ADMIN,
-    POLICY_DOCUMENT_TYPE_SCOPES, POLICY_DOCUMENT_VERSION, PolicyDocument, PolicyId,
-    PrincipalClaims, PrincipalId, Scope, Subject,
+    AccessDenied, AccessibleOrganization, AuthError, AuthService, AuthenticatedPrincipal,
+    AuthorizationError, Client, ClientId, ClientName, ORG_ADMIN_POLICY_NAME, OrgAccess,
+    POLICY_DOCUMENT_FIELD_SCOPES, POLICY_DOCUMENT_FIELD_TYPE, POLICY_DOCUMENT_FIELD_VERSION,
+    POLICY_DOCUMENT_TYPE_ORG_ADMIN, POLICY_DOCUMENT_TYPE_SCOPES, POLICY_DOCUMENT_VERSION,
+    PolicyDocument, PolicyId, PrincipalClaims, PrincipalId, Scope, Subject,
 };
 
 pub use cherry_render::{RenderedSurface, SurfaceLayout};

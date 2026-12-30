@@ -107,13 +107,17 @@ pub fn router() -> Router<V1Services> {
 )]
 pub(crate) async fn register_database(
     auth: AuthContext,
-    State(V1Services { databases, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidJson(body): ValidJson<RegisterDatabase>,
 ) -> HandlerResult<Database> {
-    auth.authorize(org_id, [Scope::DatabasesWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::DatabasesWrite])
+        .await?;
 
-    match databases
+    match services
+        .databases
         .register(
             None,
             auth.actor(),
@@ -154,13 +158,17 @@ pub(crate) async fn register_database(
 )]
 pub(crate) async fn list_databases(
     auth: AuthContext,
-    State(V1Services { databases, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidQuery(pagination): ValidQuery<Pagination<DatabaseId>>,
 ) -> HandlerListResult<Database> {
-    auth.authorize(org_id, [Scope::DatabasesRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::DatabasesRead])
+        .await?;
 
-    let databases = databases
+    let databases = services
+        .databases
         .list(None, auth.actor(), org_id, pagination)
         .await?;
 
@@ -189,13 +197,17 @@ pub(crate) async fn list_databases(
 )]
 pub(crate) async fn get_database(
     auth: AuthContext,
-    State(V1Services { databases, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
 ) -> HandlerResult<Database> {
-    auth.authorize(org_id, [Scope::DatabasesRead])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::DatabasesRead])
+        .await?;
 
-    match databases
+    match services
+        .databases
         .get(None, auth.actor(), org_id, database_id)
         .await?
     {
@@ -231,14 +243,18 @@ pub(crate) async fn get_database(
 )]
 pub(crate) async fn update_database(
     auth: AuthContext,
-    State(V1Services { databases, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
     ValidJson(body): ValidJson<UpdateDatabase>,
 ) -> HandlerResult<Database> {
-    auth.authorize(org_id, [Scope::DatabasesWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::DatabasesWrite])
+        .await?;
 
-    match databases
+    match services
+        .databases
         .update(
             None,
             auth.actor(),
@@ -293,13 +309,17 @@ pub(crate) async fn update_database(
 )]
 pub(crate) async fn delete_database(
     auth: AuthContext,
-    State(V1Services { databases, .. }): State<V1Services>,
+    State(services): State<V1Services>,
     OrgId(org_id): OrgId,
     ValidPath(database_id): ValidPath<DatabaseId>,
 ) -> HandlerResult<Value> {
-    auth.authorize(org_id, [Scope::DatabasesWrite])?;
+    services
+        .auth
+        .authorize(auth.principal(), org_id, &[Scope::DatabasesWrite])
+        .await?;
 
-    match databases
+    match services
+        .databases
         .delete(None, auth.actor(), org_id, database_id)
         .await
     {

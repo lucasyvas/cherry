@@ -3,7 +3,8 @@
 
 //! Bearer authentication: generic OIDC/JWT verification against a configured
 //! issuer, JWKS, and audience, followed by DB-backed principal resolution and
-//! authorization context extraction (admin claim or org-scoped grants).
+//! synchronous request identity extraction. Organization authorization is
+//! lazy and lives on the auth service.
 
 mod middleware;
 
@@ -16,10 +17,7 @@ use crate::error::Context;
 use crate::result::Result;
 use crate::settings::AuthSettings;
 
-pub use middleware::{
-    AdminContext, AuthContext, PrincipalContext, ScopeDenied, ScopedContext, require_auth,
-};
-
+pub use middleware::{AuthContext, ScopeDenied, require_auth};
 pub use verifier::{TokenVerifier, VerifyError};
 
 /// Shared authentication state: the token verifier and auth service.

@@ -28,11 +28,16 @@ Every `/v1` route requires `Authorization: Bearer <access-token>`. The token is 
 against the configured issuer, JWKS, and audience, and writes are attributed to the
 authenticated user or client.
 
-Global admins can manage all organizations and their resources. Users and clients with the
-`organization_create` scope can create organizations—new users receive it by default, while
-clients receive it only when selected. Creating an organization makes the caller its
-organization admin; organization admins can rename the organization and manage its
-resources. Organization deletion is restricted to global admins.
+Global admins can manage all organizations and their resources. Organization admins have
+wildcard access to every organization scope within their organization, including
+`organization_read` and `organization_write`.
+
+Other callers need explicit per-organization scopes. `organization_read` allows listing and
+reading an organization; `organization_write` allows renaming and deleting it. Creating an
+organization requires global admin access or `organization_write` in at least one
+organization (organization admins qualify). Creating an organization makes the caller its
+organization admin. Deletion still requires all live dependents to be removed first.
 
 Access to an organization's resources requires the relevant scopes (for example `views_read`
-or `apps_write`). Clients receive only the scopes selected when they are created.
+or `apps_write`). Users have no implicit organization grants, and clients receive only the
+scopes selected when they are created.
