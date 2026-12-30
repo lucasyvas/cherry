@@ -73,6 +73,27 @@ tasks:
       cache: false
       envFile: true
 
+  auth-bootstrap:
+    script: bash libs/cherry-core/scripts/auth-bootstrap.sh
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+
+  mail-bootstrap:
+    script: bash libs/cherry-core/scripts/mail-bootstrap.sh
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+
+  bootstrap:
+    script: |
+      set -euo pipefail
+      bash libs/cherry-core/scripts/auth-bootstrap.sh
+      bash libs/cherry-core/scripts/mail-bootstrap.sh
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+
   clean:
     script: cargo clean -p cherry-core
     options:

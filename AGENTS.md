@@ -275,10 +275,11 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core
   `db:seed` is cross-vertical over both DB slices: it runs the web-owned
   `cherry-web:db-seed` wrapper (`cherry-web:seed` + `cherry-web:load-data`), which seeds
   the default org from `fixtures/demo/seed.sql` and loads `fixtures/demo/data.sql` into
-  `cherry-web-pg`. `auth:up` runs `auth bootstrap` (which
-  resolves the seeded `admin@cherry.local` human admin as `CHERRY_AUTH_ADMIN_SUBJECT`) + `mail
-  bootstrap`; `cherry-web:up` depends on `auth:up`, starts the full closure, and runs
-  `register-oidc-app`. Compose images float at major/minor (`postgres:19-alpine`,
+  `cherry-web-pg`. `auth:up` runs the `cherry-core:bootstrap` Moon task, which chains the
+  development-only shell scripts under `libs/cherry-core/scripts/` (auth bootstrap resolves
+  the seeded `admin@cherry.local` human admin as `CHERRY_AUTH_ADMIN_SUBJECT`, then mail
+  bootstrap configures SMTP); `cherry-web:up` depends on `auth:up`, starts the full closure,
+  and runs `register-oidc-app`. Compose images float at major/minor (`postgres:19-alpine`,
   `mailpit:v1.35`, `traefik:v3.7`); Zitadel publishes no minor tag, so both Zitadel images share
   an explicit release tag. Never use `latest` or pin the rest of the stack to patches. Volumes
   mount at `/var/lib/postgresql`.

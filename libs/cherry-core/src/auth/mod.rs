@@ -5,8 +5,6 @@
 //! principal, loads the principal's global claims, and stores org-scoped
 //! authorization grants and policies.
 
-#[cfg(feature = "cli")]
-pub mod bootstrap;
 pub mod v1;
 
 pub use v1::{

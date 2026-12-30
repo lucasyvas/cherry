@@ -53,8 +53,8 @@ mise run stack:reset  # destructive: wipe the devcontainer, DB volumes, and netw
 The API serves `127.0.0.1:3000` (Scalar docs at `/api/docs`) and the web app serves
 `127.0.0.1:5173`. The stack also starts local auth and mail capture: Zitadel's hosted
 login/register is at `127.0.0.1:8080`, and Mailpit's inbox is at `127.0.0.1:8025`.
-`cherry-web:up` starts the full web dependency closure, bootstraps auth/mail, registers the
-web OIDC client (and its server-only provisioning config), and refreshes
+`cherry-web:up` starts the full web dependency closure, runs `cherry-core:bootstrap`, registers
+the web OIDC client (and its server-only provisioning config), and refreshes
 `apps/cherry-web/.env`.
 
 `db:seed` runs the single `cherry-web:db-seed` moon wrapper. It migrates Cherry, runs

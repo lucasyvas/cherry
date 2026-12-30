@@ -18,10 +18,16 @@ tasks:
     options:
       cache: false
 
-  check:
+  prepare:
     script: |
+      rm -rf .astro
       mkdir -p .astro
-      pnpm exec astro check
+    options:
+      cache: false
+      internal: true
+
+  check:
+    script: pnpm exec astro check
     inputs:
       - src/**
       - astro.config.ts
@@ -29,14 +35,13 @@ tasks:
       - fixtures/**/*
       - '@group(pnpm-manifest)'
     deps:
+      - cherry-web:prepare
       - cherry-sdk-react:check
     options:
       envFile: true
 
   build:
-    script: |
-      mkdir -p .astro
-      pnpm exec astro build
+    script: pnpm exec astro build
     inputs:
       - src/**
       - astro.config.ts
@@ -44,20 +49,20 @@ tasks:
       - fixtures/**/*
       - '@group(pnpm-manifest)'
     deps:
+      - cherry-web:prepare
       - cherry-sdk-react:check
     options:
       envFile: true
 
   dev:
-    script: |
-      mkdir -p .astro
-      pnpm exec astro dev
+    script: pnpm exec astro dev
     options:
       cache: false
       persistent: true
       runInCI: false
       envFile: true
     deps:
+      - cherry-web:prepare
       - cherry-sdk-react:check
       - cherry-server:ready
 

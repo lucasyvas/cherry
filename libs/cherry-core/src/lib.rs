@@ -23,7 +23,6 @@ pub mod config;
 pub mod databases;
 pub mod db;
 pub mod error;
-pub mod mail;
 pub mod migrate;
 pub mod models;
 pub mod organizations;

@@ -353,7 +353,7 @@ set -euo pipefail
 
 mise run docker:network
 docker compose --profile auth up -d --wait
-exec mise run dev:exec 'cargo run --quiet -p cherry-core --features cli -- auth bootstrap && cargo run --quiet -p cherry-core --features cli -- mail bootstrap'
+exec mise run dev:exec 'moon run cherry-core:bootstrap'
 '''
 
 [tasks."auth:down"]

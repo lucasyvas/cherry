@@ -418,7 +418,6 @@ dependencies = [
  "cherry-render",
  "clap",
  "config",
- "reqwest",
  "sea-query",
  "sea-query-sqlx",
  "secrecy",
