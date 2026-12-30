@@ -36,7 +36,7 @@
 //!     provider_name: "cherry".into(),
 //! };
 //!
-//! let cherry = Cherry::builder().ai(ai).max_attempts(3).build()?;
+//! let cherry = Cherry::builder().ai(ai).max_attempts(3).build();
 //!
 //! let components = Catalog::parse(&serde_json::json!({
 //!     "protocolVersion": "1.0",
@@ -55,7 +55,7 @@
 //!     database_url: "postgres://user:pass@localhost/db".into(),
 //!     schema: "public".into(),
 //!     components,
-//!     ai: None, // the boot-env AiConfig is the default
+//!     ai: None, // falls back to the optional boot-env AiConfig
 //! };
 //!
 //! # let runtime = tokio::runtime::Runtime::new().unwrap();

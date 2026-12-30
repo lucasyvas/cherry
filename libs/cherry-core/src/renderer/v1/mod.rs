@@ -20,14 +20,19 @@ pub use service::{Materialized, RenderJob, RendererService};
 
 use cherry_render::{AiConfig, Cherry};
 
-/// Build the stateless render engine over the boot-env config (sync). Fails
-/// with [`RendererError::Render`] when the engine cannot be built.
-pub fn build_cherry(ai: AiConfig, max_attempts: Option<u8>) -> Result<Cherry, RendererError> {
-    let mut builder = Cherry::builder().ai(ai);
+/// Build the stateless render engine over the optional boot-env provider
+/// default and retry budget (sync). No provider or database connection is made
+/// here; a render without a tenant model or boot default fails at render time.
+pub fn build_cherry(ai: Option<AiConfig>, max_attempts: Option<u8>) -> Cherry {
+    let mut builder = Cherry::builder();
+
+    if let Some(ai) = ai {
+        builder = builder.ai(ai);
+    }
 
     if let Some(max_attempts) = max_attempts {
         builder = builder.max_attempts(max_attempts);
     }
 
-    builder.build().map_err(RendererError::Render)
+    builder.build()
 }

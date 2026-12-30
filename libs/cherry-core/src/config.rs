@@ -5,6 +5,7 @@
 //! and the workspace tooling. Values come from the process environment — moon
 //! populates it from the workspace `.env`. There are no in-code defaults.
 
+use cherry_render::AiConfig;
 use config::Environment;
 use secrecy::ExposeSecret;
 use serde::Deserialize;
@@ -25,8 +26,16 @@ where
     String::deserialize(deserializer).map(Into::into)
 }
 
+/// Deserialize an optional raw env string into a wrapped secret.
+fn optional_secret<'de, D>(deserializer: D) -> Result<Option<SecretValue>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(|value| value.map(Into::into))
+}
+
 /// The configuration every app and tool shares: the secrets-store key, the app
-/// database role, and the default AI provider.
+/// database role, and the optional default AI provider.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Settings {
     /// Encryption key for the secrets store.
@@ -43,14 +52,18 @@ pub struct Settings {
     /// App database role password (`CHERRY_PG_PASSWORD`), wrapped at parse.
     #[serde(deserialize_with = "secret")]
     pub pg_password: SecretValue,
-    /// OpenAI-compatible inference endpoint.
-    pub ai_base_url: String,
-    /// API key for the inference endpoint, wrapped at parse.
-    #[serde(deserialize_with = "secret")]
-    pub ai_api_key: SecretValue,
-    /// Model id served by the inference endpoint.
-    pub ai_model: String,
+    /// Optional OpenAI-compatible inference endpoint (`CHERRY_AI_BASE_URL`).
+    #[serde(default)]
+    pub ai_base_url: Option<String>,
+    /// Optional API key for the inference endpoint (`CHERRY_AI_API_KEY`),
+    /// wrapped at parse.
+    #[serde(default, deserialize_with = "optional_secret")]
+    pub ai_api_key: Option<SecretValue>,
+    /// Optional model id served by the inference endpoint (`CHERRY_AI_MODEL`).
+    #[serde(default)]
+    pub ai_model: Option<String>,
     /// Structured-output retry budget (`None` = a single attempt).
+    #[serde(default)]
     pub ai_max_attempts: Option<u8>,
 }
 
@@ -66,6 +79,49 @@ impl Settings {
             self.pg_database
         )
         .into()
+    }
+
+    /// Build the optional boot-env AI provider default.
+    ///
+    /// All three provider settings (`CHERRY_AI_BASE_URL`, `CHERRY_AI_API_KEY`,
+    /// `CHERRY_AI_MODEL`) must be present and non-empty together, or all must
+    /// be unset. Tenant-bound models override this default per render; when no
+    /// default exists, renders without a bound model fail at render time.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::IncompleteAi`] when only some of the three settings are
+    /// configured.
+    pub fn ai_config(&self, provider_name: impl Into<String>) -> Result<Option<AiConfig>, Error> {
+        let base_url = self
+            .ai_base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+
+        let api_key = self
+            .ai_api_key
+            .as_ref()
+            .filter(|value| !value.expose_secret().trim().is_empty());
+
+        let model = self
+            .ai_model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+
+        match (base_url, api_key, model) {
+            (None, None, None) => Ok(None),
+
+            (Some(base_url), Some(api_key), Some(model)) => Ok(Some(AiConfig {
+                base_url: base_url.to_owned(),
+                api_key: api_key.clone(),
+                model: model.to_owned(),
+                provider_name: provider_name.into(),
+            })),
+
+            _ => Err(Error::IncompleteAi),
+        }
     }
 }
 
@@ -146,11 +202,69 @@ pub enum Error {
     /// The environment could not be read, or a value was missing/malformed.
     #[error("invalid configuration")]
     Invalid(#[source] Box<dyn StdError + Send + Sync>),
+    /// Only some of the optional `CHERRY_AI_*` provider settings are set.
+    #[error(
+        "incomplete AI configuration: set CHERRY_AI_BASE_URL, CHERRY_AI_API_KEY, and CHERRY_AI_MODEL together, or leave them all unset"
+    )]
+    IncompleteAi,
 }
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::unwrap_used, reason = "test assertions")]
+
     use super::*;
+
+    fn settings_json() -> serde_json::Value {
+        serde_json::json!({
+            "encryption_key": "key",
+            "pg_host": "db",
+            "pg_port": 5432,
+            "pg_database": "cherry",
+            "pg_username": "cherry",
+            "pg_password": "secret",
+        })
+    }
+
+    #[test]
+    fn settings_allows_a_missing_ai_config() {
+        let settings: Settings = serde_json::from_value(settings_json()).unwrap();
+        assert!(settings.ai_config("test").unwrap().is_none());
+    }
+
+    #[test]
+    fn settings_builds_an_ai_config_when_all_provider_vars_are_set() {
+        let mut value = settings_json();
+
+        value["ai_base_url"] = "https://api.example.com".into();
+        value["ai_api_key"] = "secret".into();
+        value["ai_model"] = "model".into();
+        value["ai_max_attempts"] = 3.into();
+
+        let settings: Settings = serde_json::from_value(value).unwrap();
+        let ai = settings.ai_config("cherry-test").unwrap().unwrap();
+
+        assert_eq!(ai.base_url, "https://api.example.com");
+        assert_eq!(ai.api_key.expose_secret(), "secret");
+        assert_eq!(ai.model, "model");
+        assert_eq!(ai.provider_name, "cherry-test");
+        assert_eq!(settings.ai_max_attempts, Some(3));
+    }
+
+    #[test]
+    fn settings_rejects_a_partial_ai_config() {
+        let mut value = settings_json();
+
+        value["ai_base_url"] = "https://api.example.com".into();
+        value["ai_model"] = "model".into();
+
+        let settings: Settings = serde_json::from_value(value).unwrap();
+
+        assert!(matches!(
+            settings.ai_config("test"),
+            Err(Error::IncompleteAi)
+        ));
+    }
 
     #[test]
     fn admin_database_url_uses_the_admin_credentials() {

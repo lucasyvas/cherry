@@ -76,7 +76,6 @@ mod tests {
     use super::*;
     use cherry_core::auth::Subject;
     use cherry_core::{ServicesArgs, create_services};
-    use cherry_render::AiConfig;
     use jsonwebtoken::jwk::JwkSet;
     use secrecy::SecretString;
     use std::time::Duration;
@@ -91,17 +90,11 @@ mod tests {
         create_services(
             ServicesArgs {
                 encryption_key: SecretString::from("test-encryption-key"),
-                ai: AiConfig {
-                    base_url: "http://127.0.0.1:1".to_owned(),
-                    api_key: SecretString::from("test-api-key"),
-                    model: "test-model".to_owned(),
-                    provider_name: "test".to_owned(),
-                },
+                ai: None,
                 max_attempts: None,
             },
             pool,
         )
-        .unwrap()
         .v1
         .auth
     }

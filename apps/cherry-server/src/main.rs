@@ -12,7 +12,6 @@ use axum::ServiceExt;
 use axum::extract::Request;
 use cherry_core::db::Actor;
 use cherry_core::{ServicesArgs, create_services};
-use cherry_render::AiConfig;
 use cherry_server::api::v1::auth::AuthState;
 use cherry_server::error::Context;
 use cherry_server::result::Result;
@@ -68,19 +67,16 @@ async fn run() -> Result<()> {
         .await
         .context("database connect failed")?;
 
+    let ai = config.core.ai_config("cherry-server")?;
+
     let services = create_services(
         ServicesArgs {
             encryption_key: config.core.encryption_key,
-            ai: AiConfig {
-                base_url: config.core.ai_base_url,
-                api_key: config.core.ai_api_key,
-                model: config.core.ai_model,
-                provider_name: "cherry-server".into(),
-            },
+            ai,
             max_attempts: config.core.ai_max_attempts,
         },
         pool,
-    )?;
+    );
 
     services
         .v1

@@ -63,14 +63,6 @@ services:
         sync: false
       - key: CHERRY_AUTH_ADMIN_SUBJECT
         sync: false
-      - key: CHERRY_AI_BASE_URL
-        sync: false
-      - key: CHERRY_AI_API_KEY
-        sync: false
-      - key: CHERRY_AI_MODEL
-        sync: false
-      - key: CHERRY_AI_MAX_ATTEMPTS
-        value: "5"
       - key: RUST_LOG
         value: "info"
 

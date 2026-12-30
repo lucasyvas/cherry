@@ -200,8 +200,11 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core (peers, with react/react-dom/z
 - 100% env-driven `CHERRY_*`; no in-code defaults, missing required var fails boot. Shared
   parsing in `cherry_core::config`; server composes host/port.
 - Launch vars: `CHERRY_HOST/PORT`, `CHERRY_PG_HOST/PORT/DATABASE/USERNAME/PASSWORD`,
-  `CHERRY_ENCRYPTION_KEY`, `CHERRY_AI_BASE_URL/API_KEY/MODEL/MAX_ATTEMPTS`,
-  `CHERRY_AUTH_ISSUER/JWKS_URL/AUDIENCE/ADMIN_SUBJECT`.
+  `CHERRY_ENCRYPTION_KEY`, `CHERRY_AUTH_ISSUER/API_URL/JWKS_URL/AUDIENCE/ADMIN_SUBJECT`.
+  `CHERRY_AI_BASE_URL/API_KEY/MODEL/MAX_ATTEMPTS` are an optional boot default
+  (the three provider vars must be set together or all omitted); tenant-bound models
+  override it per render, and renders without a bound model fail only if no boot default
+  is configured.
 - Migrations additionally read `CHERRY_PG_ADMIN_USERNAME/PASSWORD`. `.env` is never
   committed; `.env.example` documents app vars; `.env` files are not mutated by tests.
 - DB password/URL and secrets are wrapped during deserialization and exposed only at connect.

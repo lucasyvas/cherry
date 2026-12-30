@@ -22,7 +22,6 @@ use crate::models::v1::repository::ModelsRepository;
 use crate::models::v1::service::ModelsService;
 use crate::organizations::v1::repository::OrganizationsRepository;
 use crate::organizations::v1::service::OrganizationsService;
-use crate::renderer::RendererError;
 use crate::renderer::build_cherry;
 use crate::renderer::v1::repository::RendererRepository;
 use crate::renderer::v1::service::RendererService;
@@ -40,9 +39,9 @@ pub struct ServicesArgs {
     /// Encryption key for the secrets store (wrapped at config parse; the
     /// secrets repository owns it).
     pub encryption_key: SecretValue,
-    /// The default AI provider configuration (overridden per render by an
-    /// app's bound model).
-    pub ai: AiConfig,
+    /// Optional default AI provider configuration (overridden per render by
+    /// an app's bound model).
+    pub ai: Option<AiConfig>,
     /// Validation retries: max attempts (`None` = single attempt).
     pub max_attempts: Option<u8>,
 }
@@ -80,10 +79,10 @@ pub struct V1Services {
 }
 
 /// Build the services over the app database pool. Each repository owns a
-/// clone of the pool; services are wired over the repositories. The only
-/// fallible step is the render-engine construction — a boot-env failure
-/// surfaces as the renderer domain's error.
-pub fn create_services(args: ServicesArgs, pool: PgPool) -> Result<Services, RendererError> {
+/// clone of the pool; services are wired over the repositories. Construction is
+/// infallible: the render engine connects lazily per render and accepts an
+/// absent boot-env AI default.
+pub fn create_services(args: ServicesArgs, pool: PgPool) -> Services {
     let auth = AuthService::new(AuthRepository::new(pool.clone()));
 
     let organizations =
@@ -101,7 +100,7 @@ pub fn create_services(args: ServicesArgs, pool: PgPool) -> Result<Services, Ren
         apps.clone(),
     );
 
-    let cherry = build_cherry(args.ai, args.max_attempts)?;
+    let cherry = build_cherry(args.ai, args.max_attempts);
 
     let renderer = RendererService::new(
         views.clone(),
@@ -113,7 +112,7 @@ pub fn create_services(args: ServicesArgs, pool: PgPool) -> Result<Services, Ren
         cherry,
     );
 
-    Ok(Services {
+    Services {
         v1: V1Services {
             auth,
             apps,
@@ -125,5 +124,5 @@ pub fn create_services(args: ServicesArgs, pool: PgPool) -> Result<Services, Ren
             views,
             renderer,
         },
-    })
+    }
 }

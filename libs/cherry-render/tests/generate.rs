@@ -206,7 +206,7 @@ async fn generates_a_surface_through_the_real_tool_loop() {
         completion(Some(&surface()), Value::Null),
     ]);
 
-    let cherry = Cherry::builder().ai(ai_config(base_url)).build().unwrap();
+    let cherry = Cherry::builder().ai(ai_config(base_url)).build();
 
     let view = cherry
         .generate_text(
@@ -244,8 +244,7 @@ async fn retries_an_invalid_answer_with_the_corrective_message() {
     let cherry = Cherry::builder()
         .ai(ai_config("http://127.0.0.1:1".into()))
         .max_attempts(2)
-        .build()
-        .unwrap();
+        .build();
 
     let view = cherry
         .generate_text(
@@ -284,7 +283,7 @@ async fn rejects_a_filter_that_the_winning_query_does_not_bind() {
         completion(Some(&filtered), Value::Null),
     ]);
 
-    let cherry = Cherry::builder().ai(ai_config(base_url)).build().unwrap();
+    let cherry = Cherry::builder().ai(ai_config(base_url)).build();
 
     let error = cherry
         .generate_text(
@@ -327,7 +326,7 @@ async fn rejects_a_surface_binding_missing_from_the_query_result() {
         completion(Some(&invalid_binding), Value::Null),
     ]);
 
-    let cherry = Cherry::builder().ai(ai_config(base_url)).build().unwrap();
+    let cherry = Cherry::builder().ai(ai_config(base_url)).build();
 
     let error = cherry
         .generate_text(
@@ -361,7 +360,7 @@ async fn rejects_a_winning_query_that_fails_to_execute() {
         completion(Some(&surface()), Value::Null),
     ]);
 
-    let cherry = Cherry::builder().ai(ai_config(base_url)).build().unwrap();
+    let cherry = Cherry::builder().ai(ai_config(base_url)).build();
 
     let error = cherry
         .generate_text(

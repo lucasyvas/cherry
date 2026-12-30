@@ -6,7 +6,6 @@
 
 use cherry_core::db::{OrgId, default_org_id};
 use cherry_core::{ServicesArgs, V1Services, create_services};
-use cherry_render::AiConfig;
 use secrecy::ExposeSecret;
 use sqlx::PgPool;
 
@@ -31,20 +30,16 @@ impl Harness {
             .await
             .expect("database connect");
 
+        let ai = settings.ai_config("cherry-test").expect("ai config");
+
         let services = create_services(
             ServicesArgs {
                 encryption_key: settings.encryption_key.clone(),
-                ai: AiConfig {
-                    base_url: settings.ai_base_url.clone(),
-                    api_key: settings.ai_api_key.clone(),
-                    model: settings.ai_model.clone(),
-                    provider_name: "cherry-test".into(),
-                },
+                ai,
                 max_attempts: settings.ai_max_attempts,
             },
             pool.clone(),
         )
-        .expect("services")
         .v1;
 
         let org = default_org_id(&pool).await.expect("seeded org");

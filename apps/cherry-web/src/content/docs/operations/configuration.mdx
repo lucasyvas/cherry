@@ -14,7 +14,7 @@ The variables required to **launch** the server:
 | `CHERRY_PG_HOST`, `CHERRY_PG_PORT` | Postgres host and port. |
 | `CHERRY_PG_DATABASE`, `CHERRY_PG_USERNAME`, `CHERRY_PG_PASSWORD` | Application database and role. |
 | `CHERRY_ENCRYPTION_KEY` | Encrypts secrets at rest. Keep it stable. |
-| `CHERRY_AI_BASE_URL`, `CHERRY_AI_MODEL`, `CHERRY_AI_API_KEY` | The provider used to compile views. |
+| `CHERRY_AI_BASE_URL`, `CHERRY_AI_MODEL`, `CHERRY_AI_API_KEY` | Optional boot-default provider used to compile views when an app has no bound model. |
 | `CHERRY_AUTH_ISSUER` | Expected token `iss`. One Cherry instance trusts one issuer. |
 | `CHERRY_AUTH_JWKS_URL` | JWKS endpoint used to verify bearer-token signatures. |
 | `CHERRY_AUTH_AUDIENCE` | Expected token audience in `aud`. |

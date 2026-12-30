@@ -205,8 +205,9 @@ SHA pinning, not Dashboard "Deploy latest".
 
 - `CHERRY_HOST=0.0.0.0`, `CHERRY_PORT=10000`.
 - Internal Render Postgres connection for the runtime `cherry` role.
-- `CHERRY_ENCRYPTION_KEY`, AI provider settings.
-- Zitadel issuer, JWKS URL, audience/project ID, admin subject.
+- `CHERRY_ENCRYPTION_KEY`.
+- Zitadel issuer, API URL, JWKS URL, audience/project ID, admin subject.
+- Optional server AI env vars are not required: rendering resolves the app's bound model.
 - Migration admin credentials are supplied only to the local migration container.
 
 ### Web runtime configuration

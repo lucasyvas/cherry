@@ -28,7 +28,7 @@ use crate::toolset::{ToolName, Toolset, to_tools};
 /// `cherry.generate_text(prompt, args).await?`.
 #[derive(Clone)]
 pub struct Cherry {
-    ai: AiConfig,
+    ai: Option<AiConfig>,
     max_attempts: Option<u8>,
 }
 
@@ -79,7 +79,8 @@ impl Cherry {
     ///
     /// # Errors
     ///
-    /// Returns an error if the provider fails, a tool fails, or the model
+    /// Returns an error if no AI provider is available (neither a tenant model
+    /// nor a boot-env default), the provider fails, a tool fails, or the model
     /// cannot produce a surface the catalog accepts (within the attempt
     /// budget, if retries are configured).
     pub async fn generate_text(
@@ -88,7 +89,13 @@ impl Cherry {
         args: GenerateArgs,
     ) -> Result<View> {
         let prompt = prompt.into();
-        let ai = args.ai.clone().unwrap_or_else(|| self.ai.clone());
+
+        let ai = args
+            .ai
+            .clone()
+            .or_else(|| self.ai.clone())
+            .ok_or_else(|| Error::Tool("an AI config is required".into()))?;
+
         let catalog = args.components.clone();
 
         let Session {
@@ -158,19 +165,13 @@ impl CherryBuilder {
     }
 
     /// Build the `Cherry`. Synchronous — nothing is connected at build time;
-    /// the database and catalog are resolved per invocation.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the AI config is missing.
-    pub fn build(self) -> Result<Cherry> {
-        Ok(Cherry {
-            ai: self
-                .ai
-                .ok_or_else(|| Error::Tool("an AI config is required".into()))?,
-
+    /// the database, catalog, and optional boot-env AI default are resolved per
+    /// invocation.
+    pub fn build(self) -> Cherry {
+        Cherry {
+            ai: self.ai,
             max_attempts: self.max_attempts,
-        })
+        }
     }
 }
 
@@ -423,8 +424,7 @@ mod tests {
                 provider_name: "t".into(),
             })
             .max_attempts(3)
-            .build()
-            .unwrap();
+            .build();
 
         assert_eq!(cherry.max_attempts, Some(3));
     }
@@ -626,8 +626,29 @@ mod tests {
     }
 
     #[test]
-    fn builder_requires_an_ai_config() {
-        let error = Cherry::builder().build().err().unwrap();
+    fn builder_builds_without_an_ai_config() {
+        let cherry = Cherry::builder().build();
+        assert!(cherry.ai.is_none());
+    }
+
+    #[tokio::test]
+    async fn generate_text_requires_an_ai_config() {
+        let cherry = Cherry::builder().build();
+
+        let error = cherry
+            .generate_text(
+                "show customers",
+                GenerateArgs {
+                    dialect: Dialect::Postgres,
+                    database_url: SecretString::from("not a database url".to_owned()),
+                    schema: "public".into(),
+                    components: screen_catalog(),
+                    ai: None,
+                },
+            )
+            .await
+            .unwrap_err();
+
         assert!(matches!(error, Error::Tool(message) if message.contains("AI config")));
     }
 
@@ -754,11 +775,7 @@ mod tests {
 
     #[tokio::test]
     async fn generate_text_reports_a_database_connection_failure() {
-        let cherry = Cherry::builder()
-            .ai(ai_config())
-            .max_attempts(2)
-            .build()
-            .unwrap();
+        let cherry = Cherry::builder().ai(ai_config()).max_attempts(2).build();
 
         let error = cherry
             .generate_text(
