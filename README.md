@@ -37,9 +37,11 @@ cp .env.example .env
 cp apps/cherry-web/.env.example apps/cherry-web/.env
 ```
 
-The root `.env` configures the server — Postgres, the encryption key, and the AI provider.
-Set `CHERRY_AI_API_KEY` to render layouts; the rest works as-is in the devcontainer, which
-overrides the datastore hosts.
+The root `.env` configures local development — Postgres, the encryption key, and the AI
+provider. Set `CHERRY_AI_API_KEY` to render layouts; the rest works as-is in the devcontainer,
+which overrides the datastore hosts. `.env.example` groups the common variable names, the
+local-only values, and the deploy-only values for `.env.production` and Render in separate
+blocks.
 
 Then bring everything up:
 
@@ -57,11 +59,13 @@ login/register is at `127.0.0.1:8080`, and Mailpit's inbox is at `127.0.0.1:8025
 the web OIDC client (and its server-only provisioning config), and refreshes
 `apps/cherry-web/.env`.
 
-`db:seed` runs the single `cherry-web:db-seed` moon wrapper. It migrates Cherry, runs
+`db:seed` runs the single `cherry-web:db-seed` moon workflow. It migrates Cherry, runs
 `cherry-web:seed` with `fixtures/demo/seed.sql` to place the `cherry-demo` app, catalogue,
 database binding, and model in the default `Cherry` organization using fixed ids and the
-root `.env` provider settings, then runs `cherry-web:load-data` to load the shared demo
-dataset into `cherry-web-pg`. The local Zitadel human admin
+root `.env` provider settings, then runs `cherry-web:provision-db` to ensure the
+`cherry_web` role/database/grants and `cherry-web:load-data` to load the shared demo
+dataset into `cherry_web`. Moon talks to Postgres directly through the configured env;
+mise owns the compose database and devcontainer orchestration. The local Zitadel human admin
 (`admin@cherry.local`) is `CHERRY_AUTH_ADMIN_SUBJECT`; signing in as that user opens the
 ready-to-go playground demo in the default organization. Other users sign up from the web
 app, follow the activation email in Mailpit, then create their own organization and
@@ -69,10 +73,10 @@ initialize its playground demo from **Account** or **Playground** with their own
 through the shared web recipe.
 
 Compose profiles mirror vertical dependency closures: `cherry-db` (`cherry-pg`), `cherry`
-(`cherry-pg` today), `cherry-web-db` (`cherry-web-pg`), `cherry-web` (the full web closure),
-`auth` (`zitadel-pg`, `zitadel`, `zitadel-login`, `traefik`, plus `mailpit`), and `mail`
-(`mailpit`). `*:up` starts a closure; `*:down`/`*:reset` only tear down the vertical's owned
-services; `stack:*` composes them all.
+(`cherry-pg` today, hosting both the `cherry` and `cherry_web` databases), `cherry-web`
+(the full web closure), `auth` (`zitadel-pg`, `zitadel`, `zitadel-login`, `traefik`, plus
+`mailpit`), and `mail` (`mailpit`). `*:up` starts a closure; `*:down`/`*:reset` only tear
+down the vertical's owned services; `stack:*` composes them all.
 
 Commits run `.githooks/pre-commit` inside the devcontainer; `stack:init` (or a container
 start) sets `core.hooksPath`. Host commits need Docker and the `devcontainer` CLI

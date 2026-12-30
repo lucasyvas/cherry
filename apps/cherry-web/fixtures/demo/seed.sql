@@ -2,8 +2,8 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
 -- Seed the playground demo into cherry-core's default organization with
--- fixed ids. Applied to the `cherry` database as the compose superuser by
--- cherry-web's `seed` moon task, which passes the catalogue and provider
+-- fixed ids. Applied to the `cherry` database by cherry-web's `seed` moon task
+-- using the configured Postgres admin, passing the catalogue and provider
 -- settings as psql variables. Idempotent: re-running refreshes the catalogue,
 -- database binding, and model.
 

@@ -101,31 +101,60 @@ tasks:
       cache: false
       runFromWorkspaceRoot: true
 
+  provision-db:
+    env:
+      CHERRY_PG_ADMIN_USERNAME: postgres
+      CHERRY_PG_ADMIN_PASSWORD: postgres
+    script: |
+      PGHOST="$CHERRY_PG_HOST" \
+      PGPORT="$CHERRY_PG_PORT" \
+      PGDATABASE="$CHERRY_PG_DATABASE" \
+      PGUSER="$CHERRY_PG_ADMIN_USERNAME" \
+      PGPASSWORD="$CHERRY_PG_ADMIN_PASSWORD" \
+      sh apps/cherry-web/scripts/provision-db.sh
+    options:
+      cache: false
+      envFile: true
+      runFromWorkspaceRoot: true
+
   seed:
     deps:
       - cherry-core:migrate
-    script: >-
-      docker compose --profile cherry-db exec -T cherry-pg
-      psql -U postgres -d "${CHERRY_PG_DATABASE:-cherry}" -v ON_ERROR_STOP=1
-      -v url="$CHERRY_WEB_DATABASE_URL"
-      -v key="$CHERRY_ENCRYPTION_KEY"
-      -v base_url="$CHERRY_AI_BASE_URL"
-      -v model="$CHERRY_AI_MODEL"
-      -v api_key="$CHERRY_AI_API_KEY"
-      -v catalogue="$(cat apps/cherry-web/fixtures/demo/catalogue.json)"
-      < apps/cherry-web/fixtures/demo/seed.sql
+    env:
+      CHERRY_PG_ADMIN_USERNAME: postgres
+      CHERRY_PG_ADMIN_PASSWORD: postgres
+    script: |
+      url="$(node apps/cherry-web/scripts/web-database-url.ts)"
+      PGPASSWORD="$CHERRY_PG_ADMIN_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
+        -h "$CHERRY_PG_HOST" \
+        -p "$CHERRY_PG_PORT" \
+        -U "$CHERRY_PG_ADMIN_USERNAME" \
+        -d "$CHERRY_PG_DATABASE" \
+        -v url="$url" \
+        -v key="$CHERRY_ENCRYPTION_KEY" \
+        -v base_url="$CHERRY_AI_BASE_URL" \
+        -v model="$CHERRY_AI_MODEL" \
+        -v api_key="$CHERRY_AI_API_KEY" \
+        -v catalogue="$(cat apps/cherry-web/fixtures/demo/catalogue.json)" \
+        < apps/cherry-web/fixtures/demo/seed.sql
     options:
       cache: false
       envFile: true
       runFromWorkspaceRoot: true
 
   load-data:
-    script: >-
-      docker compose --profile cherry-web-db exec -T cherry-web-pg
-      psql -U postgres -d cherry_web
-      < apps/cherry-web/fixtures/demo/data.sql
+    deps:
+      - provision-db
+    script: |
+      PGHOST="$CHERRY_WEB_DATABASE_HOST" \
+      PGPORT="$CHERRY_WEB_DATABASE_PORT" \
+      PGDATABASE="$CHERRY_WEB_DATABASE_NAME" \
+      PGUSER="$CHERRY_WEB_DATABASE_USERNAME" \
+      PGPASSWORD="$CHERRY_WEB_DATABASE_PASSWORD" \
+      sh apps/cherry-web/scripts/load-demo-data.sh
     options:
       cache: false
+      envFile: true
       runFromWorkspaceRoot: true
 
   db-seed:

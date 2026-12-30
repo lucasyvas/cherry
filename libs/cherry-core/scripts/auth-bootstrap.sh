@@ -2,9 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Lucas Vasilakopoulos
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Bootstrap the local Zitadel development instance. Finds the first-instance
-# PAT, provisions the cherry-dev service account, resolves the seeded human
-# admin subject, and writes the resulting CHERRY_AUTH_* values to .env.
+# Bootstrap the local Zitadel development instance. Reads the first-instance
+# PAT staged at .auth/pat by `mise run auth:up`, provisions the cherry-dev
+# service account, resolves the seeded human admin subject, and writes the
+# resulting CHERRY_AUTH_* values to .env.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -62,36 +63,6 @@ wait_for_ready() {
   fail "Zitadel did not become ready at $API_BASE"
 }
 
-docker_logs() {
-  local output
-
-  if ! output="$(docker compose logs --no-log-prefix zitadel)"; then
-    fail "failed to read Zitadel logs with docker compose"
-  fi
-
-  printf '%s' "$output"
-}
-
-is_pat_candidate() {
-  local LC_ALL=C
-  local line="$1"
-
-  (( ${#line} >= 64 )) && [[ "$line" =~ ^[A-Za-z0-9._-]+$ ]]
-}
-
-extract_pat() {
-  local logs="$1" line
-
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    line="$(trim "$line")"
-
-    if is_pat_candidate "$line"; then
-      printf '%s' "$line"
-      return 0
-    fi
-  done <<< "$logs"
-}
-
 pat_is_valid() {
   local pat="$1" status
 
@@ -106,45 +77,23 @@ pat_is_valid() {
   [[ "$status" =~ ^2[0-9][0-9]$ ]]
 }
 
-secure_pat_file() {
-  local path="$1"
-
-  if ! chmod 600 "$path"; then
-    fail "failed to access $path: could not set permissions"
-  fi
-}
-
 load_pat() {
-  local saved="" logs pat
+  local saved=""
 
   if [[ -r "$PAT_STATE_PATH" ]]; then
     saved="$(cat "$PAT_STATE_PATH" 2>/dev/null || true)"
     saved="$(trim "$saved")"
-
-    if [[ -n "$saved" ]] && pat_is_valid "$saved"; then
-      secure_pat_file "$PAT_STATE_PATH"
-      printf '%s' "$saved"
-      return 0
-    fi
   fi
 
-  logs="$(docker_logs)"
-  pat="$(extract_pat "$logs")"
-
-  if [[ -z "$pat" ]] || ! pat_is_valid "$pat"; then
-    fail "could not find a valid first-instance PAT in Zitadel logs; run 'mise run auth:reset && mise run auth:up'"
+  if [[ -z "$saved" ]]; then
+    fail "missing local Zitadel PAT at $PAT_STATE_PATH; run 'mise run auth:up'"
   fi
 
-  if ! mkdir -p "$(dirname "$PAT_STATE_PATH")"; then
-    fail "failed to access $(dirname "$PAT_STATE_PATH"): could not create directory"
+  if ! pat_is_valid "$saved"; then
+    fail "local Zitadel PAT at $PAT_STATE_PATH is invalid; run 'mise run auth:reset && mise run auth:up'"
   fi
 
-  if ! printf '%s\n' "$pat" > "$PAT_STATE_PATH"; then
-    fail "failed to access $PAT_STATE_PATH: could not write PAT"
-  fi
-
-  secure_pat_file "$PAT_STATE_PATH"
-  printf '%s' "$pat"
+  printf '%s' "$saved"
 }
 
 api_call() {

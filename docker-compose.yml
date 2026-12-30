@@ -16,20 +16,6 @@ services:
     networks:
       - cherry
 
-  cherry-web-pg:
-    profiles: ["cherry-web-db", "cherry-web"]
-    image: postgres:19-alpine
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: cherry_web
-    ports:
-      - "5433:5432"
-    volumes:
-      - cherry-web-pg-data:/var/lib/postgresql
-    networks:
-      - cherry
-
   zitadel-pg:
     profiles: ["auth", "cherry-web"]
     image: postgres:19-alpine
@@ -206,6 +192,5 @@ networks:
 
 volumes:
   cherry-pg-data:
-  cherry-web-pg-data:
   zitadel-pg-data:
   zitadel-bootstrap:

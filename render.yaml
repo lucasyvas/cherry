@@ -8,10 +8,7 @@
 # Before creating the Blueprint:
 # - Add a Render container registry credential named cherry-ghcr for GHCR.
 # - Push the bootstrap images so :latest exists.
-# - Create the cherry-pg Postgres instance first if you want to fill the real
-#   CHERRY_PG_HOST and CHERRY_WEB_DATABASE_URL during Blueprint creation.
-# - Create the cherry_web database on cherry-pg and load its schema/data before
-#   the web service can serve the demo.
+# - Run release:seed after the database exists to create and load cherry_web.
 
 databases:
   - name: cherry-pg
@@ -37,34 +34,45 @@ services:
     envVars:
       - key: CHERRY_HOST
         value: "0.0.0.0"
+        sync: false
       - key: CHERRY_PORT
         value: "10000"
-      # Internal hostname of cherry-pg; fill after the database exists.
+        sync: false
       - key: CHERRY_PG_HOST
+        value: "dpg-dcqli55ckfvc73cftt3g-a"
         sync: false
       - key: CHERRY_PG_PORT
         value: "5432"
+        sync: false
       - key: CHERRY_PG_DATABASE
-        value: "cherry"
+        fromDatabase:
+          name: cherry-pg
+          property: database
       - key: CHERRY_PG_USERNAME
         value: "cherry"
-      # Must match CHERRY_PG_PASSWORD in .env.production.
+        sync: false
       - key: CHERRY_PG_PASSWORD
         sync: false
       - key: CHERRY_ENCRYPTION_KEY
-        generateValue: true
+        sync: false
       - key: CHERRY_AUTH_ISSUER
+        value: "https://cherry-xx8zts.eu1.zitadel.cloud"
         sync: false
       - key: CHERRY_AUTH_API_URL
+        value: "https://cherry-xx8zts.eu1.zitadel.cloud"
         sync: false
       - key: CHERRY_AUTH_JWKS_URL
+        value: "https://cherry-xx8zts.eu1.zitadel.cloud/oauth/v2/keys"
         sync: false
       - key: CHERRY_AUTH_AUDIENCE
+        value: "395039061061969124"
         sync: false
       - key: CHERRY_AUTH_ADMIN_SUBJECT
+        value: "395038699731657956"
         sync: false
       - key: RUST_LOG
         value: "info"
+        sync: false
 
   - type: web
     name: cherry-web
@@ -81,14 +89,29 @@ services:
     envVars:
       - key: HOST
         value: "0.0.0.0"
+        sync: false
       - key: PORT
         value: "10000"
+        sync: false
       - key: CHERRY_WEB_API_URL
         value: "https://cherry-server.onrender.com"
-      # Internal postgres:// URL for the cherry_web database.
-      - key: CHERRY_WEB_DATABASE_URL
+        sync: false
+      - key: CHERRY_WEB_DATABASE_HOST
+        value: "dpg-dcqli55ckfvc73cftt3g-a"
+        sync: false
+      - key: CHERRY_WEB_DATABASE_PORT
+        value: "5432"
+        sync: false
+      - key: CHERRY_WEB_DATABASE_NAME
+        value: "cherry_web"
+        sync: false
+      - key: CHERRY_WEB_DATABASE_USERNAME
+        value: "cherry_web"
+        sync: false
+      - key: CHERRY_WEB_DATABASE_PASSWORD
         sync: false
       - key: CHERRY_WEB_ZITADEL_API_URL
+        value: "https://cherry-xx8zts.eu1.zitadel.cloud"
         sync: false
       - key: CHERRY_WEB_ZITADEL_PROVISIONING_TOKEN
         sync: false

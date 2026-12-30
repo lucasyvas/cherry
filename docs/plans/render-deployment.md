@@ -22,8 +22,10 @@ devcontainer native arm64; run releases in a disposable linux/amd64 release cont
 - Configure Zitadel manually in Console; no Zitadel CLI or automation in the first pass.
 - Keep release-only values in a gitignored root `.env.production`.
 - Release tasks are ordered `release:login`, `release:build`, `release:images`,
-  `release:migrate`, then `release:deploy`. `release:deploy` is the single top-level
-  entrypoint and does all of it in order; there is no `release:publish`.
+  `release:migrate`, `release:seed`, then `release:deploy`. `release:deploy` is the single
+  top-level entrypoint for deploys and runs login, build, images, migrate, and deploy hooks;
+  `release:seed` is the explicit migrate + `cherry_web` bootstrap/load step. There is no
+  `release:publish`.
 
 ## Free-tier guardrails
 
@@ -146,12 +148,19 @@ committed.
 - `release:images`: build and push both `linux/amd64` images with the same immutable
   `sha-<short>` tag plus `:latest`. Deploy hooks never use `:latest`.
 - `release:migrate`: run the published server image as `migrate up` against Render's
-  external Postgres URL, passing only the admin connection variables. This runs before
-  either service is deployed.
+  external Postgres URL, passing only the admin connection variables. It sets the admin RLS
+  session scope via `PGOPTIONS` so non-superuser managed Postgres admins can run FORCE-RLS
+  migrations. This runs before either service is deployed.
+- `release:seed`: run `release:migrate`, then execute the project-owned
+  `apps/cherry-web/scripts/provision-db.sh` in a `postgres:19-alpine` client container
+  against Render's external admin host to idempotently create/update the `cherry_web`
+  role/database and grants, then run `apps/cherry-web/scripts/load-demo-data.sh --if-empty`
+  against the external host with `cherry_web` credentials. The SQL and load policy live in
+  the project scripts; mise supplies only Docker, external connection env, and ordering.
 - `release:deploy`: the top-level command. It first requires a clean `git status`, then
   runs login, build, images, and migration in order, and finally triggers both Render
   deploy hooks with the immutable SHA image URLs. Deploying the two services is the last
-  step.
+  step. It does not reseed web data; call `release:seed` explicitly for bootstrap.
 
 Tasks are defined in pipeline order, and partial tasks remain individually callable.
 `release:deploy` orchestrates sequentially rather than relying on parallel task
@@ -160,11 +169,16 @@ atomic; migrations must remain backward-compatible with the running version. Rol
 uses a previously pushed SHA image.
 
 `.env.production` is a gitignored root file (`.gitignore` blocks `*.env.*` and allows only
-`.env.example`). It holds
-release-only values: public web build values, Render deploy hook URLs, and external
-admin Postgres details for migration. Runtime secrets remain in Render. The build
-container receives only the public build values; the migration container receives only
-the DB/admin values; the whole file is never mounted into an image context.
+`.env.example`). It holds production values: public web build values, Render deploy hook
+URLs, external admin Postgres details for migration/seeding, the `CHERRY_WEB_DATABASE_*`
+component values shared with the Render web service, and the server `CHERRY_ENCRYPTION_KEY`
+shared with the Render server service. `.env.example` is the single env schema: its common
+block lists keys shared across local, release, and Render; its local-only block lists local
+tooling values; and its deploy-only block documents the `.env.production` / Render values
+commented out. Runtime secrets remain in Render except the explicitly managed encryption
+key, which is mirrored in `.env.production` and set manually on the server service. The
+build container receives only the public build values; migration/seed containers receive
+only the DB/admin values; the whole file is never mounted into an image context.
 
 ## Render Blueprint and image bootstrap
 
@@ -180,7 +194,8 @@ No bootstrap tag and no Render CLI are needed. Use a one-time setup commit:
 2. Commit `render.yaml` whose image URLs reference `ghcr.io/<owner>/<app>:latest`, then
    push it. The initial deployment uses that tag instead of a dead SHA that will never
    move forward.
-3. Create the Blueprint from that commit and disable auto-sync.
+3. Create the Blueprint from that commit, set the `sync: false` server values from
+   `.env.production` (including `CHERRY_ENCRYPTION_KEY`), and disable auto-sync.
 4. Every later release uses `release:deploy` and passes the current immutable SHA in the
    deploy hook `imgURL`. Render requires hook URLs to match the configured image URL
    except for the tag/digest, so `:latest` and `:sha-<short>` share the same repository
@@ -205,7 +220,8 @@ SHA pinning, not Dashboard "Deploy latest".
 
 - `CHERRY_HOST=0.0.0.0`, `CHERRY_PORT=10000`.
 - Internal Render Postgres connection for the runtime `cherry` role.
-- `CHERRY_ENCRYPTION_KEY`.
+- `CHERRY_ENCRYPTION_KEY` explicitly managed in `.env.production` and set manually on the
+  Render server service (`sync: false`) so the Blueprint never generates or rotates it.
 - Zitadel issuer, API URL, JWKS URL, audience/project ID, admin subject.
 - Optional server AI env vars are not required: rendering resolves the app's bound model.
 - Migration admin credentials are supplied only to the local migration container.
@@ -214,21 +230,23 @@ SHA pinning, not Dashboard "Deploy latest".
 
 - `HOST=0.0.0.0` and the Render web port.
 - `CHERRY_WEB_API_URL` set to the server's public `https://...onrender.com` URL.
-- `CHERRY_WEB_DATABASE_URL` pointing at `cherry_web` on the internal Postgres host.
+- `CHERRY_WEB_DATABASE_HOST/PORT/NAME/USERNAME/PASSWORD` pointing at `cherry_web` on the
+  internal Postgres host. The web runtime builds the Postgres URL from these components;
+  the same component contract is used locally and by `release:seed`.
 - `CHERRY_WEB_ZITADEL_API_URL` pointing at the EU Zitadel instance.
 - `CHERRY_WEB_ZITADEL_PROVISIONING_TOKEN` for the dedicated service account.
 - Browser-facing OIDC values are baked into the web build, not read at runtime.
 
 ### Database bootstrap
 
-- Create the second logical database `cherry_web` on the same Render Postgres instance.
-- Run Cherry migrations with the admin role to create the `cherry` schema, `cherry`
-  role, RLS, and extensions.
-- Load the demo schema/data into `cherry_web` out of band; do not run local Compose seed
-  tasks or demo seeding inside the containers.
+- Run `release:seed` (which runs `release:migrate`) to create/update the second logical
+  database and role `cherry_web` on the same Render Postgres instance, grant schema
+  privileges, and load `fixtures/demo/data.sql`.
+- `release:migrate` creates the `cherry` schema, `cherry` role, RLS, and extensions; local
+  Compose seed tasks are not run against production.
 - Validate early that Render's free Postgres admin role can create the required role,
-  extension, and RLS objects. If it cannot, adjust the migration/bootstrap approach
-  before deploying services.
+  database, extension, and RLS objects. If it cannot, adjust the migration/bootstrap
+  approach before deploying services.
 
 ## Zitadel Cloud setup
 
@@ -255,8 +273,8 @@ Manual one-time Console setup, documented in the repo:
 2. Build and push the first SHA images.
 3. Commit `render.yaml` referencing the `:latest` image URLs; create and approve the
    Blueprint with `sync: false` env values; disable auto-sync.
-4. Create `cherry_web`; if the initial service start raced ahead of migrations, run
-   `release:migrate` and then trigger the real deploy.
+4. Run `release:seed` to migrate and create/load `cherry_web` (or `release:migrate` if the
+   web database was already bootstrapped), then trigger the real deploy.
 5. Configure the Zitadel EU project/app/service account using the final web URL.
 6. Ensure the web artifact was built with the final OIDC public values.
 7. Run `release:deploy` from the clean release commit; verify health, cold start, login,
@@ -273,6 +291,8 @@ Manual one-time Console setup, documented in the repo:
 - `/api/docs` is present in the deployed server.
 - `release:migrate` succeeds on the Render free Postgres instance and admin credentials
   are absent from runtime services.
+- `release:seed` creates/updates `cherry_web`, loads `data.sql`, and is safe to rerun
+  (skips the data load once the schema exists).
 - Both services report healthy after a cold start; login returns to the web URL;
   credential provisioning works with the service-account PAT.
 - The runtime server uses the non-superuser `cherry` role with RLS enforced.

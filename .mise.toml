@@ -410,6 +410,11 @@ for key in "${env_keys[@]}"; do
   env_args+=(-e "$key")
 done
 
+# Managed Postgres admin roles do not bypass FORCE RLS. Put every migration
+# connection in admin scope (`''`) via libpq startup options, which SQLx reads.
+export PGOPTIONS="${PGOPTIONS:--c app.organization_id=}"
+env_args+=(-e PGOPTIONS)
+
 owner="${CHERRY_RELEASE_GHCR_OWNER:-$(gh repo view --json owner --jq .owner.login)}"
 sha="sha-$(git rev-parse --short=12 HEAD)"
 
@@ -417,6 +422,74 @@ docker run --rm --platform linux/amd64 \
   "${env_args[@]}" \
   -e RUST_LOG=info \
   "ghcr.io/${owner}/cherry-server:${sha}" migrate up
+'''
+
+[tasks."release:seed"]
+description = "Migrate Cherry, bootstrap cherry_web, and load the demo dataset"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -f .env.production ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env.production
+  set +a
+fi
+
+required=(
+  CHERRY_PG_HOST
+  CHERRY_PG_PORT
+  CHERRY_PG_DATABASE
+  CHERRY_PG_ADMIN_USERNAME
+  CHERRY_PG_ADMIN_PASSWORD
+  CHERRY_WEB_DATABASE_NAME
+  CHERRY_WEB_DATABASE_USERNAME
+  CHERRY_WEB_DATABASE_PASSWORD
+)
+
+for key in "${required[@]}"; do
+  if [ -z "${!key:-}" ]; then
+    echo "release:seed: $key is required" >&2
+    exit 1
+  fi
+done
+
+mise run release:migrate
+
+echo "release:seed: ensuring cherry_web role and database" >&2
+
+PGPASSWORD="$CHERRY_PG_ADMIN_PASSWORD" \
+CHERRY_WEB_DATABASE_PASSWORD="$CHERRY_WEB_DATABASE_PASSWORD" \
+docker run --rm \
+  -v "$PWD:/workspace:ro" \
+  -w /workspace \
+  -e PGHOST="$CHERRY_PG_HOST" \
+  -e PGPORT="$CHERRY_PG_PORT" \
+  -e PGDATABASE="$CHERRY_PG_DATABASE" \
+  -e PGUSER="$CHERRY_PG_ADMIN_USERNAME" \
+  -e PGPASSWORD \
+  -e PGSSLMODE=require \
+  -e CHERRY_WEB_DATABASE_NAME="$CHERRY_WEB_DATABASE_NAME" \
+  -e CHERRY_WEB_DATABASE_USERNAME="$CHERRY_WEB_DATABASE_USERNAME" \
+  -e CHERRY_WEB_DATABASE_PASSWORD \
+  postgres:19-alpine \
+  sh apps/cherry-web/scripts/provision-db.sh
+
+echo "release:seed: seeding cherry_web" >&2
+
+PGPASSWORD="$CHERRY_WEB_DATABASE_PASSWORD" \
+docker run --rm \
+  -v "$PWD:/workspace:ro" \
+  -w /workspace \
+  -e PGHOST="$CHERRY_PG_HOST" \
+  -e PGPORT="$CHERRY_PG_PORT" \
+  -e PGDATABASE="$CHERRY_WEB_DATABASE_NAME" \
+  -e PGUSER="$CHERRY_WEB_DATABASE_USERNAME" \
+  -e PGPASSWORD \
+  -e PGSSLMODE=require \
+  postgres:19-alpine \
+  sh apps/cherry-web/scripts/load-demo-data.sh --if-empty
 '''
 
 [tasks."release:deploy"]
@@ -556,6 +629,44 @@ description = "Run the web app"
 depends = ["cherry-web:up"]
 run = "mise run dev:exec 'moon run cherry-web:dev'"
 
+[tasks."auth:pat"]
+description = "Stage the local Zitadel first-instance PAT for project bootstrap"
+depends = ["check:docker"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+pat_path=".auth/pat"
+
+if [ -s "$pat_path" ]; then
+  chmod 600 "$pat_path"
+  exit 0
+fi
+
+logs="$(docker compose logs --no-log-prefix zitadel 2>/dev/null || true)"
+pat=""
+
+while IFS= read -r line; do
+  line="${line#"${line%%[![:space:]]*}"}"
+  line="${line%"${line##*[![:space:]]}"}"
+
+  if printf '%s' "$line" | LC_ALL=C grep -Eq '^[A-Za-z0-9._-]{64,}$'; then
+    pat="$line"
+    break
+  fi
+done <<< "$logs"
+
+if [ -z "$pat" ]; then
+  echo "auth:pat: could not find a Zitadel first-instance PAT in compose logs; run 'mise run auth:reset && mise run auth:up'" >&2
+  exit 1
+fi
+
+mkdir -p .auth
+umask 077
+printf '%s\n' "$pat" > "$pat_path"
+chmod 600 "$pat_path"
+'''
+
 [tasks."auth:up"]
 description = "Start the auth vertical, bootstrap the service account, and configure mail delivery"
 depends = ["check:docker"]
@@ -565,6 +676,7 @@ set -euo pipefail
 
 mise run docker:network
 docker compose --profile auth up -d --wait
+mise run auth:pat
 exec mise run dev:exec 'moon run cherry-core:bootstrap'
 '''
 
@@ -644,32 +756,6 @@ run = "mise run cherry-db:down"
 description = "Destroy Cherry's owned compose dependencies and data"
 run = "mise run cherry-db:reset"
 
-[tasks."cherry-web-db:up"]
-description = "Ensure the web demo Postgres is running"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-mise run docker:network
-docker compose --profile cherry-web-db up -d --wait cherry-web-pg
-'''
-
-[tasks."cherry-web-db:down"]
-description = "Stop the web demo Postgres"
-depends = ["check:docker"]
-run = "docker compose --profile cherry-web-db stop cherry-web-pg"
-
-[tasks."cherry-web-db:reset"]
-description = "Destroy the web demo Postgres container and volume"
-depends = ["check:docker"]
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-
-docker compose --profile cherry-web-db rm -sf cherry-web-pg
-docker volume rm -f cherry_cherry-web-pg-data
-'''
-
 [tasks."cherry-web:up"]
 description = "Start the full web dependency closure and register the web OIDC client"
 depends = ["check:docker", "auth:up"]
@@ -682,22 +768,14 @@ docker compose --profile cherry-web up -d --wait
 exec mise run dev:exec 'moon run cherry-web:register-oidc-app'
 '''
 
-[tasks."cherry-web:down"]
-description = "Stop the web-owned compose dependency"
-run = "mise run cherry-web-db:down"
-
-[tasks."cherry-web:reset"]
-description = "Destroy the web-owned compose dependency and data"
-run = "mise run cherry-web-db:reset"
-
 [tasks."db:seed"]
 description = "Migrate Cherry, seed the default organization demo, and load the cherry-web dataset"
-depends = ["cherry-db:up", "cherry-web-db:up"]
+depends = ["cherry-db:up"]
 run = "mise run dev:exec 'moon run cherry-web:db-seed'"
 
 [tasks."dev:up"]
-description = "Build and start the devcontainer and datastores"
-depends = ["check:host", "cherry-db:up", "cherry-web-db:up"]
+description = "Build and start the devcontainer and datastore"
+depends = ["check:host", "cherry-db:up"]
 run = "devcontainer up --workspace-folder ."
 
 [tasks."dev:down"]
@@ -712,7 +790,7 @@ run = "docker rm -f cherry_devcontainer >/dev/null 2>&1 || true"
 
 [tasks."dev:shell"]
 description = "Open an interactive shell in the dev workspace"
-depends = ["check:host", "cherry-db:up", "cherry-web-db:up"]
+depends = ["check:host", "cherry-db:up"]
 interactive = true
 run = "devcontainer up --workspace-folder . >/dev/null && exec devcontainer exec --workspace-folder . -- bash -l"
 
@@ -753,7 +831,6 @@ mise run dev:down
 mise run auth:down
 mise run mail:down
 mise run cherry:down
-mise run cherry-web:down
 '''
 
 [tasks."stack:reset"]
@@ -765,7 +842,6 @@ set -euo pipefail
 mise run auth:reset
 mise run mail:reset
 mise run cherry:reset
-mise run cherry-web:reset
 mise run dev:reset
 mise run docker:network:reset
 '''

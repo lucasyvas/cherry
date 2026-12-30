@@ -19,6 +19,7 @@ import type {
 } from './api-types.ts';
 
 import { CherryApiError, cherryData, cherryDelete, cherryList } from './cherry-server.ts';
+import { webDatabaseUrl } from './web-database.ts';
 
 import {
   DEMO_APP_NAME,
@@ -413,9 +414,9 @@ export async function initializeDemo(
     throw new DemoError(400, invalid);
   }
 
-  const demoDatabaseUrl = process.env.CHERRY_WEB_DATABASE_URL;
+  const demoDatabaseUrl = webDatabaseUrl();
 
-  if (demoDatabaseUrl === undefined || demoDatabaseUrl.trim() === '') {
+  if (demoDatabaseUrl === undefined) {
     throw new DemoError(503, 'Demo storage is not configured on this server.');
   }
 
