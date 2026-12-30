@@ -425,7 +425,7 @@ docker run --rm --platform linux/amd64 \
 '''
 
 [tasks."release:seed"]
-description = "Migrate Cherry, bootstrap cherry_web, and load the demo dataset"
+description = "Migrate Cherry, seed both demo apps, and load the demo dataset"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
@@ -443,9 +443,15 @@ required=(
   CHERRY_PG_DATABASE
   CHERRY_PG_ADMIN_USERNAME
   CHERRY_PG_ADMIN_PASSWORD
+  CHERRY_WEB_DATABASE_HOST
+  CHERRY_WEB_DATABASE_PORT
   CHERRY_WEB_DATABASE_NAME
   CHERRY_WEB_DATABASE_USERNAME
   CHERRY_WEB_DATABASE_PASSWORD
+  CHERRY_ENCRYPTION_KEY
+  CHERRY_AI_BASE_URL
+  CHERRY_AI_MODEL
+  CHERRY_AI_API_KEY
 )
 
 for key in "${required[@]}"; do
@@ -475,6 +481,35 @@ docker run --rm \
   -e CHERRY_WEB_DATABASE_PASSWORD \
   postgres:19-alpine \
   sh apps/cherry-web/scripts/provision-db.sh
+
+echo "release:seed: seeding Cherry demo data" >&2
+
+seed_url="$(node apps/cherry-web/scripts/web-database-url.ts)"
+export PGOPTIONS="${PGOPTIONS:--c app.organization_id=}"
+
+PGPASSWORD="$CHERRY_PG_ADMIN_PASSWORD" \
+CHERRY_SEED_DATABASE_URL="$seed_url" \
+CHERRY_ENCRYPTION_KEY="$CHERRY_ENCRYPTION_KEY" \
+CHERRY_AI_BASE_URL="$CHERRY_AI_BASE_URL" \
+CHERRY_AI_MODEL="$CHERRY_AI_MODEL" \
+CHERRY_AI_API_KEY="$CHERRY_AI_API_KEY" \
+docker run --rm \
+  -v "$PWD:/workspace:ro" \
+  -w /workspace \
+  -e PGHOST="$CHERRY_PG_HOST" \
+  -e PGPORT="$CHERRY_PG_PORT" \
+  -e PGDATABASE="$CHERRY_PG_DATABASE" \
+  -e PGUSER="$CHERRY_PG_ADMIN_USERNAME" \
+  -e PGPASSWORD \
+  -e PGSSLMODE=require \
+  -e PGOPTIONS \
+  -e CHERRY_SEED_DATABASE_URL \
+  -e CHERRY_ENCRYPTION_KEY \
+  -e CHERRY_AI_BASE_URL \
+  -e CHERRY_AI_MODEL \
+  -e CHERRY_AI_API_KEY \
+  postgres:19-alpine \
+  sh apps/cherry-web/scripts/seed-cherry.sh
 
 echo "release:seed: seeding cherry_web" >&2
 

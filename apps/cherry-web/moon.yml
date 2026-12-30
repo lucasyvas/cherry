@@ -125,18 +125,13 @@ tasks:
       CHERRY_PG_ADMIN_PASSWORD: postgres
     script: |
       url="$(node apps/cherry-web/scripts/web-database-url.ts)"
-      PGPASSWORD="$CHERRY_PG_ADMIN_PASSWORD" psql -X -v ON_ERROR_STOP=1 \
-        -h "$CHERRY_PG_HOST" \
-        -p "$CHERRY_PG_PORT" \
-        -U "$CHERRY_PG_ADMIN_USERNAME" \
-        -d "$CHERRY_PG_DATABASE" \
-        -v url="$url" \
-        -v key="$CHERRY_ENCRYPTION_KEY" \
-        -v base_url="$CHERRY_AI_BASE_URL" \
-        -v model="$CHERRY_AI_MODEL" \
-        -v api_key="$CHERRY_AI_API_KEY" \
-        -v catalogue="$(cat apps/cherry-web/fixtures/demo/catalogue.json)" \
-        < apps/cherry-web/fixtures/demo/seed.sql
+      PGHOST="$CHERRY_PG_HOST" \
+      PGPORT="$CHERRY_PG_PORT" \
+      PGDATABASE="$CHERRY_PG_DATABASE" \
+      PGUSER="$CHERRY_PG_ADMIN_USERNAME" \
+      PGPASSWORD="$CHERRY_PG_ADMIN_PASSWORD" \
+      CHERRY_SEED_DATABASE_URL="$url" \
+      sh apps/cherry-web/scripts/seed-cherry.sh
     options:
       cache: false
       envFile: true

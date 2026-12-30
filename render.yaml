@@ -71,7 +71,10 @@ services:
         value: "395038699731657956"
         sync: false
       - key: RUST_LOG
-        value: "info"
+        value: "info,cherry=debug"
+        sync: false
+      - key: CHERRY_AI_MAX_ATTEMPTS
+        value: "5"
         sync: false
 
   - type: web

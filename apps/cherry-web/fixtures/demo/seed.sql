@@ -2,10 +2,17 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
 -- Seed the playground demo into cherry-core's default organization with
--- fixed ids. Applied to the `cherry` database by cherry-web's `seed` moon task
--- using the configured Postgres admin, passing the catalogue and provider
--- settings as psql variables. Idempotent: re-running refreshes the catalogue,
+-- fixed ids. Applied to Cherry's database by seed-cherry.sh (shared by
+-- cherry-web:seed and release:seed) using the configured Postgres admin and
+-- environment-driven values. Idempotent: re-running refreshes the catalogue,
 -- database binding, and model.
+
+\getenv catalogue CHERRY_SEED_CATALOGUE
+\getenv url CHERRY_SEED_DATABASE_URL
+\getenv key CHERRY_ENCRYPTION_KEY
+\getenv base_url CHERRY_AI_BASE_URL
+\getenv model CHERRY_AI_MODEL
+\getenv api_key CHERRY_AI_API_KEY
 
 BEGIN;
 
