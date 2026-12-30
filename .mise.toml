@@ -251,7 +251,7 @@ run = "mise run dev:exec 'moon run :clean'"
 
 [tasks."clean:all"]
 description = "Remove all gitignored build output"
-run = "git clean -Xdf -e '!.env'"
+run = "git clean -Xdf -e '!.env' -e '!.env.production'"
 
 [tasks."npm:build"]
 description = "Build the publishable JS SDK packages"
@@ -276,6 +276,194 @@ description = "Log in, build, and publish the JS SDK packages to npm"
 depends = ["npm:login"]
 interactive = true
 run = "mise run npm:build && mise run dev:exec 'pnpm publish -r --filter @cherrytop.ai/sdk-js --filter @cherrytop.ai/sdk-react --access public --publish-wait-timeout 600000'"
+
+[tasks."release:login"]
+description = "Log in to GitHub Container Registry"
+interactive = true
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+gh_host="github.com"
+gh_scopes="write:packages,read:packages"
+
+gh_login() {
+  gh auth login --hostname "$gh_host" --git-protocol https --web --scopes "$gh_scopes"
+}
+
+gh_refresh_scopes() {
+  gh auth refresh --hostname "$gh_host" --scopes "$gh_scopes"
+}
+
+gh_has_package_scopes() {
+  local status
+  status="$(gh auth status 2>&1 || true)"
+
+  if ! printf '%s' "$status" | grep -q 'Token scopes:'; then
+    return 0
+  fi
+
+  printf '%s' "$status" | grep -q "'write:packages'" && printf '%s' "$status" | grep -q "'read:packages'"
+}
+
+ensure_gh_auth() {
+  if [ -n "${GH_TOKEN:-}" ]; then
+    return
+  fi
+
+  if ! gh auth status >/dev/null 2>&1; then
+    gh_login
+  fi
+
+  if gh_has_package_scopes; then
+    return
+  fi
+
+  echo "release:login: refreshing GitHub token scopes" >&2
+
+  if ! gh_refresh_scopes; then
+    echo "release:login: refresh failed; signing in again" >&2
+    gh_login
+  fi
+}
+
+ensure_gh_auth
+
+user="$(gh api user --jq .login)"
+token="$(gh auth token)"
+printf '%s\n' "$token" | docker login ghcr.io -u "$user" --password-stdin
+'''
+
+[tasks."release:build"]
+description = "Build both release artifacts into .build/release for linux/amd64"
+run = "bash .devcontainer/release.sh"
+
+[tasks."release:images"]
+description = "Build and push both images to GHCR"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -f .env.production ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env.production
+  set +a
+fi
+
+for app in cherry-server cherry-web; do
+  if [ ! -d ".build/release/$app" ]; then
+    echo "release:images: .build/release/$app is missing; run 'mise run release:build' first" >&2
+    exit 1
+  fi
+done
+
+owner="${CHERRY_RELEASE_GHCR_OWNER:-$(gh repo view --json owner --jq .owner.login)}"
+sha="sha-$(git rev-parse --short=12 HEAD)"
+
+for app in cherry-server cherry-web; do
+  image="ghcr.io/${owner}/${app}"
+
+  echo "release:images: pushing ${image}:${sha} and :latest" >&2
+
+  docker buildx build \
+    --platform linux/amd64 \
+    --push \
+    -f "apps/${app}/Dockerfile" \
+    -t "${image}:${sha}" \
+    -t "${image}:latest" \
+    ".build/release/${app}"
+done
+'''
+
+[tasks."release:migrate"]
+description = "Run the server migrations as the admin database role"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -f .env.production ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env.production
+  set +a
+fi
+
+env_keys=(
+  CHERRY_PG_HOST
+  CHERRY_PG_PORT
+  CHERRY_PG_DATABASE
+  CHERRY_PG_ADMIN_USERNAME
+  CHERRY_PG_ADMIN_PASSWORD
+  CHERRY_PG_USERNAME
+  CHERRY_PG_PASSWORD
+)
+
+env_args=()
+
+for key in "${env_keys[@]}"; do
+  if [ -z "${!key:-}" ]; then
+    echo "release:migrate: $key is required" >&2
+    exit 1
+  fi
+
+  env_args+=(-e "$key")
+done
+
+owner="${CHERRY_RELEASE_GHCR_OWNER:-$(gh repo view --json owner --jq .owner.login)}"
+sha="sha-$(git rev-parse --short=12 HEAD)"
+
+docker run --rm --platform linux/amd64 \
+  "${env_args[@]}" \
+  -e RUST_LOG=info \
+  "ghcr.io/${owner}/cherry-server:${sha}" migrate up
+'''
+
+[tasks."release:deploy"]
+description = "Log in, build, push, migrate, and trigger both Render deploys"
+interactive = true
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "release:deploy: the working tree must be clean" >&2
+  git status --short >&2
+  exit 1
+fi
+
+if [ -f .env.production ]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env.production
+  set +a
+fi
+
+for key in CHERRY_RELEASE_SERVER_DEPLOY_HOOK CHERRY_RELEASE_WEB_DEPLOY_HOOK; do
+  if [ -z "${!key:-}" ]; then
+    echo "release:deploy: $key is required" >&2
+    exit 1
+  fi
+done
+
+mise run release:login
+mise run release:build
+mise run release:images
+mise run release:migrate
+
+owner="${CHERRY_RELEASE_GHCR_OWNER:-$(gh repo view --json owner --jq .owner.login)}"
+sha="sha-$(git rev-parse --short=12 HEAD)"
+
+curl -fsS -G --data-urlencode "imgURL=ghcr.io/${owner}/cherry-server:${sha}" \
+  "$CHERRY_RELEASE_SERVER_DEPLOY_HOOK" >/dev/null
+
+echo "release:deploy: triggered cherry-server ${sha}" >&2
+
+curl -fsS -G --data-urlencode "imgURL=ghcr.io/${owner}/cherry-web:${sha}" \
+  "$CHERRY_RELEASE_WEB_DEPLOY_HOOK" >/dev/null
+
+echo "release:deploy: triggered cherry-web ${sha}" >&2
+'''
 
 [tasks."license:stamp"]
 description = "Write the SPDX header into the given files"
@@ -418,13 +606,6 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-# In CI the runner provides the datastores (GitHub services) and there is no Docker
-# daemon, so provisioning them through compose would only fail.
-if [ -n "${CI:-}" ]; then
-  echo "cherry-db:up: CI detected; datastores are provided by the runner" >&2
-  exit 0
-fi
-
 mise run docker:network
 docker compose --profile cherry-db up -d --wait cherry-pg
 '''
@@ -451,11 +632,6 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ -n "${CI:-}" ]; then
-  echo "cherry:up: CI detected; datastores are provided by the runner" >&2
-  exit 0
-fi
-
 mise run docker:network
 docker compose --profile cherry up -d --wait
 '''
@@ -473,11 +649,6 @@ description = "Ensure the web demo Postgres is running"
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
-
-if [ -n "${CI:-}" ]; then
-  echo "cherry-web-db:up: CI detected; datastores are provided by the runner" >&2
-  exit 0
-fi
 
 mise run docker:network
 docker compose --profile cherry-web-db up -d --wait cherry-web-pg

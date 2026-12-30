@@ -54,6 +54,18 @@ tasks:
     options:
       envFile: true
 
+  release:
+    script: |
+      rm -rf .build/release/cherry-web
+      pnpm --filter cherry-web deploy .build/release/cherry-web --prod --cpu x64 --os linux --libc glibc
+      rm -rf .build/release/cherry-web/dist
+      cp -R apps/cherry-web/dist .build/release/cherry-web/dist
+    deps:
+      - build
+    options:
+      cache: false
+      runFromWorkspaceRoot: true
+
   dev:
     script: pnpm exec astro dev
     options:

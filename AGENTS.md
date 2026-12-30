@@ -251,9 +251,18 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core (peers, with react/react-dom/z
 
 ## Development workflow
 
-- Host tooling is only `docker`, `devcontainer`, and `mise`; run workspace commands via
-  `mise run dev:exec '<command>'`. The devcontainer mounts the workspace at `/cherry` and uses
-  Docker outside-of-docker; `postStartCommand` installs deps and hooks.
+- Host tooling includes `docker`, `devcontainer`, `mise`, and release-only `gh`; run normal
+  workspace commands via `mise run dev:exec '<command>'`. `.mise.toml` tools are
+  devcontainer-compatible image dependencies only; install host-only release tools like `gh`
+  separately via Homebrew, not mise. The devcontainer mounts the workspace at `/cherry` and
+  uses Docker outside-of-docker; `postStartCommand` installs deps and hooks.
+- App releases use ordered `release:login`, `release:build`, `release:images`,
+  `release:migrate`, and `release:deploy` tasks (`release:deploy` runs them all). Release-only
+  values come from ignored `.env.production` (`.gitignore` blocks `*.env.*` and allows only
+  `.env.example`). Images are `linux/amd64`, pushed as immutable `sha-<short>` plus a moving
+  `:latest` alias; Render hooks always pass the SHA. `.devcontainer/release.sh` owns the
+  release build; its local arm64-host worktree fork is marked as safe to delete when
+  native amd64 builds replace it.
 - `stack:init` = deps + `cherry-web:up` + `db:seed` + apps; `stack:up` = deps +
   `cherry-web:up` + apps; `stack:down` stops container + all vertical containers; `stack:reset`
   resets every owned vertical, devcontainer, and shared network (`reset:all` also cleans build
@@ -286,8 +295,7 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core (peers, with react/react-dom/z
 - DB-backed task edges: `cherry-server:dev` → `cherry:up` + `auth:up`;
   `cherry-web:dev` → `cherry-web:up`; `dev:up`/`dev:shell`/`db:seed` → both DB slices;
   `test:integration` → `cherry-db:up`; `test:e2e` adds `auth:up`; `test:all` adds no extra slice
-  (Rust tests do not use the web demo DB). Datastore `*:up` tasks are no-ops under `CI=true`
-  (runner provides services).
+  (Rust tests do not use the web demo DB).
 - Tests: nextest with `.config/nextest.toml`; all tests run in parallel under READ COMMITTED,
   sharing the `cherry` DB and cleaning up their own orgs. **Do not reintroduce
   `libs/cherry-core/src/test_support.rs` or a shared test-support module.** Domain logic is
@@ -317,11 +325,11 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core (peers, with react/react-dom/z
   tagged `js-v<version>` after publishing. `npm:publish` runs `npm:login` before building and
   publishing; pnpm's git checks require a clean `main`. Package license files are real copies (not
   symlinks) so pnpm includes them in tarballs.
-- `clean:all` uses `git clean -Xdf -e '!.env'` (preserves root/web `.env`).
+- `clean:all` uses `git clean -Xdf -e '!.env' -e '!.env.production'` (preserves root/web
+  `.env` files and the release-only `.env.production`).
 
 ## Deferred / known gaps
 
-- GitHub Actions CI is designed in `docs/plans/github-actions-ci.md` but not currently shipped.
 - Non-Postgres dialects are exploratory; core remains Postgres-specific.
 - No non-React A2UI renderer host, no separate `cherry-worker`, no native
   `response_format: json_schema`, no per-test database, and no automated live-provider render.

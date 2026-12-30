@@ -1,116 +1,305 @@
-# Plan — Render deployment blueprint and GHCR image publishing
+# Plan — Render free-tier preview and GHCR image releases
 
-**Status:** proposed; not started.
+**Status:** in progress; release build tasks, local amd64 wrapper, and app Dockerfiles
+implemented; Render Blueprint and runbooks pending.
 
 ## Goal
 
-Deploy the server and web app on Render using prebuilt images from GHCR. Render is only the
-deployment target, not CI: build/test/publish tasks stay in mise so they can later run on a
-hosted CI runner unchanged.
+Deploy `cherry-server` and `cherry-web` together to Render from GHCR images, using one
+Render Postgres instance and the existing Zitadel Cloud EU instance. Keep the local
+devcontainer native arm64; run releases in a disposable linux/amd64 release container.
 
-## Current state
+## Decisions
 
-- No app Dockerfiles and no `render.yaml`; local stack runs through compose/devcontainer.
-- `gh` is not in the mise toolchain; there is no GHCR login/build/push task.
-- The server has a `/health` endpoint and a release build task; the docs site has a build
-  task but no container target.
-- The separate CI plan covers a devcontainer gate, not production images.
+- Both apps release together from one clean Git commit. Both images use the same immutable
+  tag, `sha-<short>`, derived from that commit for deploy hooks. A moving `:latest` alias is
+  also pushed for the initial Blueprint image and Dashboard convenience, but is never used
+  for release hooks. No version bump or Git tag.
+- Render Oregon, free plan; Zitadel Cloud Free EU instance; default `*.zitadel.cloud`
+  issuer and `onrender.com` URLs.
+- One Render Postgres instance hosts both logical databases: `cherry` and `cherry_web`.
+- Treat this as a free-tier preview: upgrade Render Postgres before its 30-day expiry.
+- Configure Zitadel manually in Console; no Zitadel CLI or automation in the first pass.
+- Keep release-only values in a gitignored root `.env.production`.
+- Release tasks are ordered `release:login`, `release:build`, `release:images`,
+  `release:migrate`, then `release:deploy`. `release:deploy` is the single top-level
+  entrypoint and does all of it in order; there is no `release:publish`.
 
-## Design
+## Free-tier guardrails
 
-### Tooling and local tasks
+### Render free Postgres
 
-- Add the GitHub CLI to `.mise.toml` (verify the aqua/mise backend name) and update
-  `mise.lock`.
-- Add image tasks under mise, e.g. `docker:build`, `docker:push`, `release:images`, with
-  buildx and explicit `linux/amd64` for Render. Authenticate to GHCR using `gh auth token` (or
-  `GH_TOKEN`), never committing credentials.
-- Tags should be immutable (`sha-<short>` or release tag); avoid making production depend on
-  a floating `latest`. Keep the task callable from a future hosted CI job.
+- One instance per workspace, 1 GB storage.
+- Expires 30 days after creation, with a 14-day upgrade grace period.
+- No backups or point-in-time recovery; use optional manual `pg_dump`.
+- No managed connection pooling.
+- Host both `cherry` and `cherry_web` on this instance and document the upgrade deadline.
 
-### Container artifacts
+### Render free web services
 
-- Use multi-stage Dockerfiles with **Google distroless** final runtime stages:
-  - `cherry-server` (Rust): a distroless **cc** image (e.g. `gcr.io/distroless/cc-debian*`)
-    is the preferred final stage. Copy only the release binary and required runtime files;
-    run as the image's non-root user; map Render's expected port to `CHERRY_PORT`; expose
-    `/health`.
-  - `cherry-web` (Node): use a distroless **Node.js** image (e.g.
-    `gcr.io/distroless/nodejs*-debian*` matching our Node major) running the Astro Node
-    standalone server (`dist/server/entry.mjs`). Starlight docs pages are prerendered, while
-    `/api/demo`, `/api/credentials`, `/v1/*`, `/api/docs`, and `/health` run on-demand. Serve
-    on Render's port; `/health` is the web HTTP check. Browser-safe values (same-origin API
-    base, OIDC issuer/client/redirect URIs) are baked at build time per environment; remove
-    local defaults from production builds. Server-only runtime env is read from the process
-    environment: upstream Cherry API URL, server-only `CHERRY_WEB_DATABASE_URL`, and the
-    Zitadel Management API provisioning URL/token.
-- Distroless has no shell, package manager, or `curl`; health checks must use Render's HTTP
-  check (`/health`), and runtime config must come from env/files, not entrypoint scripts
-  that shell out. Verify the `cc` image includes/copies the native-tls/OpenSSL libraries and
-  CA certificates the Rust binary needs at runtime.
+- Free web services support image-backed deploys and HTTP health checks.
+- No pre-deploy commands, one-off jobs, shell access, scaling, or private inbound traffic.
+- Web services can reach Postgres on its internal host, but free web services cannot
+  receive private network traffic. `cherry-web` therefore calls `cherry-server` via its
+  public HTTPS URL.
+- Idle services spin down after 15 minutes and take about a minute to cold-start.
+- Both services share 750 free instance hours per month. Do not add keep-warm pings.
+- Health checks use `/health`; both services bind `0.0.0.0:10000`, matching Render's
+  default web port.
+- No Render pre-deploy command: migrations run from the local release flow before the
+  deploy hooks are triggered.
 
-### Build-stage reuse (exploratory)
+### Zitadel Cloud Free
 
-- Prefer the **devcontainer as the single build environment** for every app artifact:
-  compile Rust and web outputs in a shared builder stage/image, then `COPY --from=...` only
-  the results into the distroless runtime stages. Avoid maintaining separate Rust and Node
-  toolchain Dockerfiles if the devcontainer image can be reused or published to GHCR and
-  cached by toolchain hash.
-- Explore practicality, since the devcontainer currently includes Docker CLI/Postgres
-  client/features and dev-only setup, and is built through the devcontainer CLI rather than
-  a plain multi-stage Dockerfile:
-  - extract a shared toolchain base/target or publish the devcontainer image and use it as
-    the builder base;
-  - build for `linux/amd64` even on arm64 hosts;
-  - align Debian/glibc versions between builder and distroless (the devcontainer is Debian
-    trixie; confirm the matching distroless release or align the builder base so the
-    binary's glibc requirement is met);
-  - copy only mise/toolchain plus the workspace inputs needed for the build.
-- If sharing the whole devcontainer proves impractical, allow a small shared builder base
-  or repeated stages, and record the tradeoff rather than keeping repo builds and the
-  devcontainer permanently out of sync.
-- Document which image is produced per app and keep `.dockerignore` tight so builds do not
-  ship `node_modules`, `target`, `.env`, or `.tmp`.
+- 100 daily active users; unlimited users, organizations, and service accounts.
+- No custom domain, so the default Zitadel issuer stays in use.
+- The existing EU identity instance with Render Oregon adds cross-region latency for
+  login and provisioning only. Keep the Zitadel instance in the EU.
 
-### Render Blueprint
+## Local linux/amd64 release build
 
-- Add root `render.yaml` with image-backed web services (`runtime: image`,
-  `image.url: ghcr.io/<owner>/cherry-server:<tag>` and `.../cherry-web:<tag>`); private
-  packages use Render registry credentials. Note that `autoDeployTrigger` has no effect for
-  prebuilt images, so choose a deploy trigger: Render deploy hook/API after push, or a manual
-  image deploy.
-- Server env vars (`sync: false` for secrets): database connection/admin migration vars,
-  `CHERRY_ENCRYPTION_KEY`, AI provider base URL/key/model, auth issuer/JWKS/audience/admin
-  subject. Decide whether Render Postgres (verify supported major version and RLS setup) or
-  an external Postgres instance is used.
-- Migrations/bootstrap: run `cherry-core` migrations against the production DB before the
-  new server serves traffic (via Render pre-deploy command if supported for image services,
-  or a one-off job), and keep admin migration credentials separate from the runtime app
-  role. Do not seed demo tenant-zero fixtures in production.
-- Auth: point production `CHERRY_AUTH_*` at the hosted Zitadel instance and update its
-  redirect/redirect-post-logout URLs for the web origin.
-- Web env/config: production same-origin API base, OIDC client id/issuer/redirect URIs,
-  and remove local defaults (`127.0.0.1`) from production builds. Server-only runtime env:
-  `CHERRY_WEB_API_URL`, `CHERRY_WEB_DATABASE_URL` (server-only operator demo DB),
-  `CHERRY_WEB_ZITADEL_API_URL`, and `CHERRY_WEB_ZITADEL_PROVISIONING_TOKEN` (dedicated
-  least-privilege service account, never a root PAT or `PUBLIC_*`). Hosted OIDC redirect and
-  post-logout URIs point at the web origin; production uses Zitadel Cloud provisioning owned
-  by `cherry-web` and never runs demo seeding. Demo data/role bootstrap is out-of-band; no
-  client secret, demo DB URL, or provisioning identity is ever sent to the browser.
+`devcontainer build` supports `--platform`; `devcontainer up` does not. Forcing the daily
+devcontainer to amd64 would require a prebuilt-image workaround, would run all local
+editing and tooling through QEMU, and would mix dependency architectures unless every
+cache is isolated. Instead, keep the daily devcontainer native arm64 and make only the
+release build amd64.
 
-### Non-goals
+The release build is a just-in-time rebuild at the release SHA, not a cross-compile and
+not a reuse of arm64 artifacts. The steps are:
 
-- No Render-hosted CI, no Render builds from the Git repo, and no PR preview environments in
-  the first pass. Hosted CI later calls the same mise tasks to build/push images.
+1. **Build/cache the release builder image.** Use the existing `.devcontainer/` Dockerfile
+   and features with the devcontainer CLI targeting `linux/amd64`; cache the resulting
+   image locally under a release-specific name. This is the same toolchain image used for
+   development, just built for the release architecture.
+2. **Create a disposable release worktree.** After the clean-tree check, create a detached
+   worktree of `HEAD` under `.build/amd64/worktree`, preserving `.git` for Moon. It does
+   not share the main checkout's `node_modules`, Cargo target, Moon cache, or ignored env
+   files. `.env`/`.env.production` are not present in this tree; public build values arrive as
+   environment variables. The worktree is removed when the build finishes, even on
+   failure.
+3. **Run a disposable release container.** Start the cached builder image with
+   `docker run --rm --init --platform linux/amd64`, mounting the worktree at `/cherry`.
+   Run as the image's `dev` user. No Docker socket is needed inside the build container;
+   image builds happen in the separate image step.
+4. **Install and build inside that container.** Run `mise trust`, install dependencies
+   with the frozen lockfile, then run the Moon release tasks. All amd64 dependencies,
+   Cargo target output, and intermediate artifacts stay inside the worktree and are
+   discarded with it, so nothing architecture-specific touches the main checkout. The
+   worktree is trashed after every release; there is no incremental local cache for now.
+5. **Publish artifacts to the host build directory.** The server artifact and the
+   self-contained web runtime are produced under the worktree's `.build/release`, copied
+   to host `.build/release/cherry-server` and `.build/release/cherry-web`, and the
+   worktree is removed. Those directories are the Docker build contexts for the app-local
+   distroless Dockerfiles.
+6. **Keep the local fork isolated.** `release:build` invokes
+   `.devcontainer/release.sh`, which owns the clean-tree/env guards and the build. On
+   amd64 hosts, the direct branch runs `mise trust`, `pnpm install`, and the Moon
+   release tasks on the clean checkout. The local arm64 worktree/container functions
+   are fenced by markers in the script and can be deleted when native amd64 builds
+   replace them. The script still refuses to run inside the arm64 devcontainer.
 
-## Acceptance
+The main implementation risks to validate first are that `devcontainer build --platform
+linux/amd64` produces a directly runnable image (including features), that Moon works in
+the worktree, and that bind-mounted files have expected ownership on Docker Desktop.
+Every local release build reinstalls and recompiles from scratch inside emulation; the
+builder image itself is still cached by Docker.
 
-- Local mise tasks build linux/amd64 server and web images and push them to GHCR using the
-  GitHub CLI login.
-- Final images use distroless `cc` (server) and Node.js (web) runtime stages with no build
-  toolchains or shells; the build-stage reuse decision (devcontainer vs shared builder
-  base) is documented.
-- `render.yaml` validates and defines both services, required env vars, health checks, and
-  the database strategy.
-- A deployed release can migrate the DB, pass `/health`, serve docs/playground, and complete
-  sign-in/credential onboarding against production configuration.
+### Build outputs
+
+- `cherry-server`: `cargo build --release` with default features. The only default feature
+  is `openapi`, so remove `--no-default-features` from the release build to include
+  `/api/docs` and the OpenAPI routes. No feature split is needed.
+- `cherry-web`: Astro build plus a self-contained production dependency tree via
+  `pnpm --filter cherry-web deploy --prod --cpu x64 --os linux --libc glibc`, then copy
+  `dist` into the deploy directory because it is a gitignored build output. The explicit
+  target platform keeps production optional dependencies correct. Built workspace SDK
+  dependencies are included in the deploy tree.
+- Production public web values (OIDC issuer, client ID, redirect URLs, empty same-origin
+  API base) come from `.env.production` and are passed as environment variables to the release
+  container. The clean checkout has no local `apps/cherry-web/.env`, so localhost values
+  cannot leak into the artifact.
+
+### Container images
+
+- `apps/cherry-server/Dockerfile`: `gcr.io/distroless/cc-debian13:nonroot`, copying only
+  the release binary. Entrypoint accepts `migrate up` for the migration task.
+- `apps/cherry-web/Dockerfile`: `gcr.io/distroless/nodejs26-debian13:nonroot`, copying the
+  Astro standalone output and production dependencies.
+- Both run as non-root and contain no shell, package manager, or build tools.
+- Images are built with Docker buildx for `linux/amd64` and pushed as both
+  `ghcr.io/<owner>/<app>:sha-<short>` (immutable, used by release hooks) and
+  `ghcr.io/<owner>/<app>:latest` (moving bootstrap/Dashboard alias).
+
+## Release tasks and `.env.production`
+
+Prerequisite: host-installed `gh` via Homebrew; it is not a mise/devcontainer tool. GHCR
+login uses `gh` credentials with `write:packages`/`read:packages`; credentials are never
+committed.
+
+- `release:login`: authenticate `gh` if needed and log Docker in to GHCR using the `gh`
+  token. It is the first step of the deploy flow, matching the `npm:login` pattern, and
+  skips interactive login when `GH_TOKEN`/existing auth is available.
+- `release:build`: clean-tree guard, disposable amd64 worktree and builder container
+  (local-only wrapper), server and web release artifacts in host `.build/release`. Also
+  refuses to run inside the arm64 devcontainer; on amd64 it runs directly with no
+  worktree wrapper.
+- `release:images`: build and push both `linux/amd64` images with the same immutable
+  `sha-<short>` tag plus `:latest`. Deploy hooks never use `:latest`.
+- `release:migrate`: run the published server image as `migrate up` against Render's
+  external Postgres URL, passing only the admin connection variables. This runs before
+  either service is deployed.
+- `release:deploy`: the top-level command. It first requires a clean `git status`, then
+  runs login, build, images, and migration in order, and finally triggers both Render
+  deploy hooks with the immutable SHA image URLs. Deploying the two services is the last
+  step.
+
+Tasks are defined in pipeline order, and partial tasks remain individually callable.
+`release:deploy` orchestrates sequentially rather than relying on parallel task
+dependencies. Both services are triggered with the same SHA, but traffic cutover is not
+atomic; migrations must remain backward-compatible with the running version. Rollback
+uses a previously pushed SHA image.
+
+`.env.production` is a gitignored root file (`.gitignore` blocks `*.env.*` and allows only
+`.env.example`). It holds
+release-only values: public web build values, Render deploy hook URLs, and external
+admin Postgres details for migration. Runtime secrets remain in Render. The build
+container receives only the public build values; the migration container receives only
+the DB/admin values; the whole file is never mounted into an image context.
+
+## Render Blueprint and image bootstrap
+
+Render Blueprints are Git-backed. The Render CLI can validate a local YAML file, but its
+`blueprints create/plan/approve` commands read the Blueprint from a pushed Git branch;
+there is no command that applies a locally generated Blueprint YAML. A commit also
+cannot contain its own SHA as an image tag. Therefore generating a Blueprint locally at
+release time and executing it is not a supported flow.
+
+No bootstrap tag and no Render CLI are needed. Use a one-time setup commit:
+
+1. Build and push images for the first release (both `sha-<short>` and `:latest`).
+2. Commit `render.yaml` whose image URLs reference `ghcr.io/<owner>/<app>:latest`, then
+   push it. The initial deployment uses that tag instead of a dead SHA that will never
+   move forward.
+3. Create the Blueprint from that commit and disable auto-sync.
+4. Every later release uses `release:deploy` and passes the current immutable SHA in the
+   deploy hook `imgURL`. Render requires hook URLs to match the configured image URL
+   except for the tag/digest, so `:latest` and `:sha-<short>` share the same repository
+   URL and are interchangeable there.
+
+`release:images` updates `:latest` on every successful image push, so the configured
+service image is not stale if someone uses Dashboard deployment. Release hooks remain the
+canonical path because they pin the exact SHA and because `:latest` can move before
+migration or deploy hooks complete.
+
+Creating the services directly through the Render CLI/API is the alternative if a
+Git-backed Blueprint is unwanted, but it adds a Render API key, another tool, and a
+duplicated service configuration. It is not needed for the minimal plan.
+
+`render.yaml` defines one free Postgres in Oregon and the two free image-backed services
+in Oregon, with `/health` checks and `autoDeployTrigger: off`. Deploy hooks with `imgURL`
+override the image for that deploy only; Render's service setting keeps its configured
+`:latest` image. Always release through `release:deploy` for migration ordering and exact
+SHA pinning, not Dashboard "Deploy latest".
+
+### Server runtime configuration
+
+- `CHERRY_HOST=0.0.0.0`, `CHERRY_PORT=10000`.
+- Internal Render Postgres connection for the runtime `cherry` role.
+- `CHERRY_ENCRYPTION_KEY`, AI provider settings.
+- Zitadel issuer, JWKS URL, audience/project ID, admin subject.
+- Migration admin credentials are supplied only to the local migration container.
+
+### Web runtime configuration
+
+- `HOST=0.0.0.0` and the Render web port.
+- `CHERRY_WEB_API_URL` set to the server's public `https://...onrender.com` URL.
+- `CHERRY_WEB_DATABASE_URL` pointing at `cherry_web` on the internal Postgres host.
+- `CHERRY_WEB_ZITADEL_API_URL` pointing at the EU Zitadel instance.
+- `CHERRY_WEB_ZITADEL_PROVISIONING_TOKEN` for the dedicated service account.
+- Browser-facing OIDC values are baked into the web build, not read at runtime.
+
+### Database bootstrap
+
+- Create the second logical database `cherry_web` on the same Render Postgres instance.
+- Run Cherry migrations with the admin role to create the `cherry` schema, `cherry`
+  role, RLS, and extensions.
+- Load the demo schema/data into `cherry_web` out of band; do not run local Compose seed
+  tasks or demo seeding inside the containers.
+- Validate early that Render's free Postgres admin role can create the required role,
+  extension, and RLS objects. If it cannot, adjust the migration/bootstrap approach
+  before deploying services.
+
+## Zitadel Cloud setup
+
+Manual one-time Console setup, documented in the repo:
+
+- Confirm the EU issuer URL, JWKS URL, and project ID.
+- Configure one OIDC User Agent application:
+  - Authorization Code + PKCE.
+  - Redirect URI: `https://<web-service>.onrender.com/auth/callback`.
+  - Post-logout redirect URI: `https://<web-service>.onrender.com/`.
+  - Development mode disabled.
+  - JWT access tokens.
+  - Allowed web origin configured if the Console requires it for browser token exchange.
+- Create/identify an admin human user and use its subject as
+  `CHERRY_AUTH_ADMIN_SUBJECT`.
+- Create a dedicated service account and PAT for web runtime credential provisioning.
+  Start with the least-privilege organization user-management role and verify it can
+  create machine users and issue secrets; broaden only if the Zitadel API requires it.
+- Leave local `auth-bootstrap.sh` and `register-oidc-app.ts` as local-only tooling.
+
+## First-release sequence
+
+1. Commit the release tooling, app build outputs, Dockerfiles, and docs.
+2. Build and push the first SHA images.
+3. Commit `render.yaml` referencing the `:latest` image URLs; create and approve the
+   Blueprint with `sync: false` env values; disable auto-sync.
+4. Create `cherry_web`; if the initial service start raced ahead of migrations, run
+   `release:migrate` and then trigger the real deploy.
+5. Configure the Zitadel EU project/app/service account using the final web URL.
+6. Ensure the web artifact was built with the final OIDC public values.
+7. Run `release:deploy` from the clean release commit; verify health, cold start, login,
+   credential provisioning, and demo flows.
+8. Record the 30-day Postgres upgrade deadline and manual backup/upgrade runbook.
+
+## Acceptance checks
+
+- `release:deploy` refuses a dirty worktree, logs in, builds, pushes, migrates, and
+  deploys both services in order.
+- Release artifacts are `linux/amd64` and come from a disposable worktree of the clean
+  committed release SHA; the worktree is removed after the build.
+- Both images are distroless, run as non-root, contain no shell, and start with `/health`.
+- `/api/docs` is present in the deployed server.
+- `release:migrate` succeeds on the Render free Postgres instance and admin credentials
+  are absent from runtime services.
+- Both services report healthy after a cold start; login returns to the web URL;
+  credential provisioning works with the service-account PAT.
+- The runtime server uses the non-superuser `cherry` role with RLS enforced.
+- No localhost URLs, local `.env` values, or dev secrets appear in the production web
+  artifact.
+- Free-tier constraints are documented: Postgres upgrade before day 30, Zitadel limits
+  (100 DAU, no custom domain), no keep-warm pings, and expected cold starts.
+
+## Main files to change
+
+- `.mise.toml`, `mise.lock`: ordered `release:*` tasks; host `gh` comes from Homebrew,
+  not mise.
+- `.gitignore`: ignore `*.env.*` with an explicit `!.env.example` allowlist;
+  `.build/` is already ignored.
+- `.devcontainer/release.sh`: release build script; its local arm64 worktree/amd64
+  section is marked as safe to delete when native amd64 builds replace it.
+- `apps/cherry-server/moon.yml`, `apps/cherry-server/Dockerfile`.
+- `apps/cherry-web/moon.yml`, `apps/cherry-web/Dockerfile`.
+- New `render.yaml` (committed in the one-time setup step with `:latest` image URLs).
+- `README.md` / `AGENTS.md`: release workflow, free-tier constraints, Zitadel Console
+  runbook.
+- This plan, superseded by the operating notes once implemented.
+
+## Non-goals
+
+- No Render Git builds or PR preview environments in the first pass; deploy from GHCR
+  images.
+- No Zitadel CLI or API automation in the first pass.
+- No forced amd64 daily devcontainer; only the release build is amd64 locally.
+- No semver Git tags or version bumps for apps; release hooks use Git SHA image tags only.
+  `:latest` is only a moving bootstrap/Dashboard alias, not a release pin.

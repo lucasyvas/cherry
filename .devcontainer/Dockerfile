@@ -40,8 +40,7 @@ RUN install -d /usr/share/postgresql-common/pgdg && \
     postgresql-client-${POSTGRES_VERSION} \
   && rm -rf /var/lib/apt/lists/*
 
-# Non-root user whose uid matches GitHub-hosted runners (so CI-build files stay
-# host-readable) with passwordless sudo, so the docker-outside-of-docker entrypoint and
+# Non-root user with passwordless sudo, so the docker-outside-of-docker entrypoint and
 # lifecycle commands never prompt. Docker Desktop reports the bind-mounted workspace as
 # root-owned, so git needs it declared safe for this user.
 RUN groupadd --gid "$USER_GID" dev \
@@ -55,7 +54,7 @@ ENV HOME=/home/dev
 ENV PATH=/home/dev/.local/bin:$PATH
 
 # Keep dev as the image's final USER: that makes it the container's default user, so
-# neither the dev container nor CI needs to set containerUser/remoteUser or a --user.
+# the dev container needs no containerUser/remoteUser or --user override.
 USER dev
 
 # mise owns the toolchain (Rust, Node, pnpm, moon, nextest, wasm-pack, cargo-llvm-cov,
