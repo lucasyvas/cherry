@@ -563,7 +563,6 @@ mod tests {
         let scopes = HashSet::new();
 
         assert!(service.seed_admin(actor, &subject).await.is_err());
-
         assert!(service.resolve(actor, &subject).await.is_err());
 
         assert!(
