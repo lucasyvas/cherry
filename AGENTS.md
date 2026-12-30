@@ -74,8 +74,10 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core (peers, with react/react-dom/z
   `org_admin` policy. Global admin bypasses org scope.
 - User principals are provisioned on first authentication or admin seeding with no implicit
   organization access (seeded admins rely on their global claim and default-org
-  `org_admin` policy). Client principals are created through a client binding and get only
-  the scopes selected at creation.
+  `org_admin` policy). User principals may create organizations; client principals cannot.
+  Client principals are created through a client binding and get only the scopes selected
+  at creation. Future client archival/deletion must keep former client principals
+  identifiable as clients so they cannot gain user-principal organization-creation rights.
 - Non-admin org access is additive: direct `principal_grants` ∪ scopes from assigned live
   policies. Request auth loads identity + admin claim only; each authorization check loads
   access for the explicit target organization, and an `org_admin` assignment short-circuits
@@ -95,11 +97,12 @@ cherry-sdk-react → @a2ui/react + @a2ui/web_core (peers, with react/react-dom/z
   scopes:[...]}` or `{version:1,type:"org_admin"}`. Each organization starts with one live
   system-managed `org_admin` policy assigned to its creator; it grants wildcard access only in
   its owning org. Organization listing/get require `organization_read` in each organization
-  (or global admin); create requires global admin or `organization_write` in at least one
-  organization (org admins qualify); rename/delete require global admin or target-org
-  `organization_write` (org admins qualify). Organization deletion keeps the children-first
-  guard (system policy must be removed too). `clients` is the org-scoped binding with a
-  Cherry uuid v7 id and a dedicated principal whose subject is the external machine-user id.
+  (or global admin); create is allowed for global admins and non-client principals, not
+  governed by org-scoped scopes, and always denied to client principals; rename/delete
+  require global admin or target-org `organization_write` (org admins qualify). Organization
+  deletion keeps the children-first guard (system policy must be removed too). `clients` is
+  the org-scoped binding with a Cherry uuid v7 id and a dedicated principal whose subject is
+  the external machine-user id.
   `POST /v1/auth/clients` atomically creates the client principal + selected scopes as a
   managed org policy; `GET /v1/auth/scopes` is the Rust-owned client scope catalogue.
 - `ScopedTx` roots a transaction with org and can derive `as_org()`/`as_admin()` views of the

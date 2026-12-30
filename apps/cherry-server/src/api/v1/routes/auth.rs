@@ -33,7 +33,7 @@ pub struct AuthMeResponse {
     pub subject: Subject,
     /// Whether the user or client has global admin access.
     pub admin: bool,
-    /// Whether the user or client may create organizations.
+    /// Whether the principal may create organizations.
     pub can_create_organization: bool,
     /// Organizations the user or client can access.
     pub organizations: Vec<AccessibleOrganization>,

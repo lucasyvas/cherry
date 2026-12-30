@@ -91,8 +91,10 @@ impl AuthService {
     }
 
     /// Whether the principal can create organizations. Global admins bypass
-    /// the check; everyone else must hold `organization_write` in at least
-    /// one organization. Org admins satisfy this through their wildcard.
+    /// the check; user principals may create as many organizations as they
+    /// choose. Client principals cannot create organizations, regardless of
+    /// their org-scoped grants. Organization creation is not an org-scoped
+    /// permission.
     ///
     /// # Errors
     ///
@@ -106,13 +108,17 @@ impl AuthService {
             return Ok(true);
         }
 
-        Ok(self
-            .accessible_organizations(actor, principal)
-            .await?
-            .iter()
-            .any(|organization| {
-                organization.org_admin || organization.scopes.contains(&Scope::OrganizationWrite)
-            }))
+        let mut tx = Tx::admin(self.repository.pool(), actor, None).await?;
+        let raw = tx.inner().await?;
+
+        let is_client = self
+            .repository
+            .has_client_binding(raw, principal.id())
+            .await?;
+
+        tx.commit().await?;
+
+        Ok(!is_client)
     }
 
     /// Add `scopes` to a principal's grant for `org_id`. The operation is

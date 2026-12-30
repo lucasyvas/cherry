@@ -96,6 +96,35 @@ impl AuthRepository {
         Ok(result.rows_affected() > 0)
     }
 
+    /// Whether the principal is bound to a live client record. Client
+    /// principals are created with a client binding; other principals are
+    /// user identities that authenticate directly.
+    ///
+    /// If client archival/deletion is added later, archived clients must stay
+    /// identifiable here so a former client principal cannot become a user
+    /// principal for organization creation.
+    pub(crate) async fn has_client_binding(
+        &self,
+        tx: &mut PgTransaction<'_>,
+        principal_id: PrincipalId,
+    ) -> Result<bool> {
+        let (sql, values) = Query::select()
+            .column(Clients::Id)
+            .from(Clients::Table)
+            .and_where(
+                Expr::col(Clients::PrincipalId)
+                    .binary(BinOper::Equal, Expr::val(principal_id.as_uuid())),
+            )
+            .limit(1)
+            .build_sqlx(PostgresQueryBuilder);
+
+        let client_id = sqlx::query_scalar_with::<_, Uuid, _>(AssertSqlSafe(sql.as_str()), values)
+            .fetch_optional(&mut **tx)
+            .await?;
+
+        Ok(client_id.is_some())
+    }
+
     /// Load a principal's typed admin claim (`None` when no claim row exists).
     pub(crate) async fn find_admin_claim(
         &self,

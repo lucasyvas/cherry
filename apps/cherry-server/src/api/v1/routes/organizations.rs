@@ -61,7 +61,7 @@ pub fn router() -> Router<V1Services> {
         tag = "Organizations",
         operation_id = "createOrganization",
         summary = "Create an organization",
-        description = "Creates an organization and makes the caller its organization admin. Requires global admin access or `organization_write` in at least one organization.",
+        description = "Creates an organization and makes the caller its organization admin. Allowed for global admins and non-client user principals; client principals cannot create organizations. Organization creation is not governed by org-scoped scopes.",
         request_body = OrganizationPayload,
         responses(
             (status = 201, description = "The created organization", body = DataResponse<Organization>),

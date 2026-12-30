@@ -33,10 +33,11 @@ wildcard access to every organization scope within their organization, including
 `organization_read` and `organization_write`.
 
 Other callers need explicit per-organization scopes. `organization_read` allows listing and
-reading an organization; `organization_write` allows renaming and deleting it. Creating an
-organization requires global admin access or `organization_write` in at least one
-organization (organization admins qualify). Creating an organization makes the caller its
-organization admin. Deletion still requires all live dependents to be removed first.
+reading an organization; `organization_write` allows renaming and deleting it. Global admins
+and non-client principals can create organizations; creation is not governed by
+organization-scoped permissions, and client principals cannot create organizations. Creating
+an organization makes the caller its organization admin. Deletion still requires all live
+dependents to be removed first.
 
 Access to an organization's resources requires the relevant scopes (for example `views_read`
 or `apps_write`). Users have no implicit organization grants, and clients receive only the

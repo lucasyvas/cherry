@@ -32,10 +32,11 @@ authenticated user or client.
 The configured administrator becomes the default organization's admin and can manage every
 organization. Organization admins have wildcard access to all organization scopes within
 their organization. Other callers need explicit `organization_read` or `organization_write`
-scopes per organization; creating an organization requires global admin access or
-`organization_write` in at least one organization. Organization creators become the
-organization's admin. Other access to an organization's resources is granted through scopes,
-and clients receive only the scopes selected when they are created.
+scopes per organization; `organization_write` covers renaming and deleting an organization,
+not creating one. Global admins and non-client principals can create organizations; client
+principals cannot. Organization creators become the organization's admin. Other access to an
+organization's resources is granted through scopes, and clients receive only the scopes
+selected when they are created.
 
 :::caution
 Rotating `CHERRY_ENCRYPTION_KEY` invalidates previously stored secrets. Re-register the
