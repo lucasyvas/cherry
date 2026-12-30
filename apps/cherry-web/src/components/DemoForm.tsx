@@ -17,7 +17,7 @@ import {
   DEMO_DATABASE_NAME,
 } from '../lib/demo-config';
 
-import { Button, Input, Label } from '../ui';
+import { Button, Input, Label, Select } from '../ui';
 
 interface DemoFormProps {
   status: DemoStatus | undefined;
@@ -110,9 +110,8 @@ export default function DemoForm({
       {mismatchOrganization === undefined && organizations.length > 1 && (
         <div className="flex flex-col gap-2">
           <Label htmlFor="demo-organization">Organization</Label>
-          <select
+          <Select
             id="demo-organization"
-            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
             value={organizationId}
             onChange={(event) => setOrganizationId(event.target.value)}
             disabled={busy || submitting}
@@ -122,7 +121,7 @@ export default function DemoForm({
                 {organization.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       )}
 
@@ -169,10 +168,10 @@ export default function DemoForm({
       </div>
 
       {replacing && (
-        <label className="flex items-start gap-2 text-sm">
+        <label className="flex items-start gap-2.5 text-sm">
           <input
             type="checkbox"
-            className="mt-1"
+            className="mt-0.5 size-4 shrink-0 accent-foreground"
             checked={confirmReplace}
             onChange={(event) => setConfirmReplace(event.target.checked)}
             disabled={busy || submitting}

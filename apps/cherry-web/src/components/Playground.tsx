@@ -26,26 +26,71 @@ const SAMPLES = [
   'show orders with customer name and status',
 ] as const;
 
-/** The saved view to open, read from the `?view=` query parameter. */
-function initialViewId(): string {
+const VIEW_PARAM = 'view';
+
+interface UrlState {
+  viewId: string;
+  params: Record<string, string>;
+}
+
+/** Read the saved view id and filter params from the address bar. */
+function readUrlState(): UrlState {
   if (typeof window === 'undefined') {
-    return '';
+    return { viewId: '', params: {} };
   }
 
-  return new URLSearchParams(window.location.search).get('view') ?? '';
+  const query = new URLSearchParams(window.location.search);
+  const viewId = query.get(VIEW_PARAM) ?? '';
+  const params: Record<string, string> = {};
+
+  query.delete(VIEW_PARAM);
+
+  for (const [key, value] of query) {
+    params[key] = value;
+  }
+
+  return { viewId, params };
+}
+
+/** Keep the saved view id and non-empty filter params in the address bar. */
+function writeUrlState(viewId: string, params: Record<string, string>): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  const url = new URL(window.location.href);
+
+  for (const key of [...url.searchParams.keys()]) {
+    url.searchParams.delete(key);
+  }
+
+  url.searchParams.set(VIEW_PARAM, viewId);
+
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== '') {
+      url.searchParams.set(key, value);
+    }
+  }
+
+  window.history.replaceState(null, '', url);
 }
 
 export default function Playground() {
   // `undefined` means the browser session has not been read yet.
   const [session, setSession] = useState<AuthSession | null | undefined>(undefined);
   const [prompt, setPrompt] = useState('');
-  const [viewId, setViewId] = useState(initialViewId);
-  const [params, setParams] = useState<Record<string, string>>({});
+  const [viewId, setViewId] = useState(() => readUrlState().viewId);
+  const [params, setParams] = useState<Record<string, string>>(() => readUrlState().params);
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<string | null>(null);
   const [surface, setSurface] = useState<RenderedSurface | null>(null);
   const [tab, setTab] = useState<Tab>('preview');
   const [showDemoForm, setShowDemoForm] = useState(false);
+
+  // The saved view to auto-open comes from the initial address bar state only.
+  const initialViewId = useRef(viewId).current;
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
 
   useEffect(() => {
     return subscribeSession((nextSession) => {
@@ -96,20 +141,30 @@ export default function Playground() {
 
     try {
       if (id === '') {
-        // Ad-hoc generation: keep the created view id so a filter can reload it.
+        // Ad-hoc generation starts with a fresh filter state and URL.
+        paramsRef.current = {};
+
+        setParams({});
+
         setSurface(
           await client.loadLayout(prompt, {
             database: demo.database,
-            onViewCreated: setViewId,
+            onViewCreated: (createdId) => {
+              setViewId(createdId);
+              writeUrlState(createdId, {});
+            },
           }),
         );
       } else {
-        setSurface(await client.loadView(id));
-        setParams({});
+        // Deep links carry filter params in the URL; only apply them to the same
+        // saved view so manually opening another view starts from defaults.
+        const urlState = readUrlState();
+        const activeParams = urlState.viewId === id ? urlState.params : {};
 
-        const url = new URL(window.location.href);
-        url.searchParams.set('view', id);
-        window.history.replaceState(null, '', url);
+        setSurface(await client.loadView(id, activeParams));
+        paramsRef.current = activeParams;
+        setParams(activeParams);
+        writeUrlState(id, activeParams);
       }
 
       setStatus('done');
@@ -127,14 +182,14 @@ export default function Playground() {
       autoOpened.current ||
       demo === null ||
       demoState.status?.status !== 'ready' ||
-      initialViewId() === ''
+      initialViewId === ''
     ) {
       return;
     }
 
     autoOpened.current = true;
     void generate();
-  }, [demo, demoState.status, generate]);
+  }, [demo, demoState.status, generate, initialViewId]);
 
   // The A2UI `filter` action asks the host to rebind the view's query params.
   const reload = useCallback(
@@ -145,9 +200,12 @@ export default function Playground() {
         return;
       }
 
-      const merged = { ...params, ...next };
+      const merged = { ...paramsRef.current, ...next };
+
+      paramsRef.current = merged;
 
       setParams(merged);
+      writeUrlState(id, merged);
       setStatus('loading');
       setError(null);
 
@@ -162,7 +220,7 @@ export default function Playground() {
           setStatus('error');
         });
     },
-    [client, viewId, params],
+    [client, viewId],
   );
 
   const raw = surface === null ? '' : JSON.stringify(surface, null, 2);

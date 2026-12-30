@@ -17,6 +17,33 @@
 @import '@fontsource-variable/jetbrains-mono';
 @import '../ui/tokens.css';
 
+/*
+ * Starlight resets prose, but `.not-content` app views do not get that reset.
+ * Normalize only those views so inputs, lists, fieldsets, and headings fill
+ * their cards instead of inheriting browser margins and indentation.
+ */
+@layer base {
+  .not-content :where(h1, h2, h3, h4, p, ul, ol, fieldset, legend, pre, blockquote, figure) {
+    margin: 0;
+  }
+
+  .not-content :where(ul, ol) {
+    padding: 0;
+    list-style: none;
+  }
+
+  .not-content :where(fieldset) {
+    min-width: 0;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .not-content :where(legend) {
+    padding: 0;
+  }
+}
+
 @source '../components';
 @source '../content';
 @source '../ui';
@@ -26,9 +53,11 @@
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Starlight ships a blurple accent. Cherry is achromatic, so retune the accent
-   ramp to neutral foregrounds; links, the wordmark, and icon hovers all derive
-   from these variables (including --sl-color-text-accent). */
+/*
+ * Starlight ships a blurple accent. Cherry is achromatic, so retune the accent
+ * ramp to neutral foregrounds; links, the wordmark, and icon hovers all derive
+ * from these variables (including --sl-color-text-accent).
+ */
 :root {
   --sl-color-accent-low: #27272a;
   --sl-color-accent: #d4d4d8;
@@ -41,10 +70,12 @@
   --sl-color-accent-high: #09090b;
 }
 
-/* The OpenAPI page embeds the Scalar reference full-bleed: hide Starlight's
-   title and pagination, drop the content padding and width cap, and let the
-   iframe fill the pane below the header. Unlayered so it beats Starlight's
-   `@layer starlight.core` rules. */
+/*
+ * The OpenAPI page embeds the Scalar reference full-bleed: hide Starlight's
+ * title and pagination, drop the content padding and width cap, and let the
+ * iframe fill the pane below the header. Unlayered so it beats Starlight's
+ * `@layer starlight.core` rules.
+ */
 body:has(.openapi-embed) main > .content-panel:has(h1) {
   display: none;
 }
@@ -55,6 +86,14 @@ body:has(.openapi-embed) main .sl-container {
   max-width: none;
 }
 body:has(.openapi-embed) main .sl-container > footer {
+  display: none;
+}
+
+/*
+ * The Account app page has no docs footer; frontmatter removes edit and
+ * pagination links, and this drops the empty footer's reserved top margin.
+ */
+body:has(.account-page) main .sl-container > footer {
   display: none;
 }
 body:has(.openapi-embed) .openapi-embed {

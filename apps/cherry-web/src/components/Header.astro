@@ -17,20 +17,35 @@ import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
 import AuthControl from './AuthControl';
 
 const links = [
-  { label: 'Concepts', href: '/concepts/organizations/' },
-  { label: 'Guides', href: '/guides/render-your-first-view/' },
-  { label: 'OpenAPI', href: '/openapi/' },
-  { label: 'SDK', href: '/sdk/javascript/' },
-  { label: 'Playground', href: '/playground/' },
-  { label: 'Account', href: '/account/' },
+  { label: 'Concepts', href: '/concepts/organizations/', section: '/concepts/' },
+  { label: 'Guides', href: '/guides/render-your-first-view/', section: '/guides/' },
+  { label: 'OpenAPI', href: '/openapi/', section: '/openapi/' },
+  { label: 'SDK', href: '/sdk/javascript/', section: '/sdk/' },
+  { label: 'Playground', href: '/playground/', section: '/playground/' },
 ];
+
+// Normalize the current pathname so section links mark both index and child pages.
+const currentPath = Astro.url.pathname.endsWith('/')
+  ? Astro.url.pathname
+  : `${Astro.url.pathname}/`;
+
+function isActive(section: string): boolean {
+  return currentPath.startsWith(section);
+}
 ---
 
 <div class="header">
   <div class="title-wrapper sl-flex">
     <SiteTitle />
     <nav class="top-nav" aria-label="Primary">
-      {links.map((link) => <a href={link.href}>{link.label}</a>)}
+      {links.map((link) => (
+        <a
+          href={link.href}
+          aria-current={isActive(link.section) ? 'page' : undefined}
+        >
+          {link.label}
+        </a>
+      ))}
     </nav>
   </div>
   <div class="sl-flex print:hidden">
@@ -79,7 +94,7 @@ const links = [
     .top-nav {
       display: none;
       align-items: center;
-      gap: 1.25rem;
+      gap: 0.25rem;
     }
     .top-nav a {
       color: var(--sl-color-gray-2);
@@ -87,9 +102,19 @@ const links = [
       font-size: var(--sl-text-sm);
       font-weight: 500;
       white-space: nowrap;
+      padding: 0.35rem 0.65rem;
+      border: 1px solid transparent;
+      border-radius: 0.4rem;
+      transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
     }
     .top-nav a:hover {
       color: var(--sl-color-white);
+      background-color: color-mix(in srgb, currentColor 10%, transparent);
+    }
+    .top-nav a[aria-current='page'] {
+      color: var(--sl-color-white);
+      border-color: color-mix(in srgb, currentColor 35%, transparent);
+      font-weight: 600;
     }
     @media (min-width: 72rem) {
       .top-nav {

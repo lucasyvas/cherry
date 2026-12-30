@@ -21,6 +21,7 @@ export default defineConfig({
       include: [
         '@base-ui/react/button',
         '@base-ui/react/input',
+        '@base-ui/react/menu',
         'class-variance-authority',
         'cn',
       ],

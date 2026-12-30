@@ -65,7 +65,117 @@ interface JwtClaims {
   email?: string;
   name?: string;
   preferred_username?: string;
+  nickname?: string;
+  given_name?: string;
   nonce?: string;
+}
+
+/** Pick the first non-empty standard OIDC claim for display. */
+function firstClaim(...values: Array<string | undefined>): string | undefined {
+  const value = values.find((claim) => typeof claim === 'string' && claim.trim() !== '');
+  return value?.trim();
+}
+
+const userInfoEndpoints = new Map<string, Promise<string | null>>();
+
+/** Discover a provider's standard OIDC UserInfo endpoint from its issuer. */
+function userInfoEndpoint(config: AuthConfig): Promise<string | null> {
+  let pending = userInfoEndpoints.get(config.issuer);
+
+  if (pending === undefined) {
+    pending = fetch(`${config.issuer}/.well-known/openid-configuration`, {
+      headers: { accept: 'application/json' },
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          return null;
+        }
+
+        const metadata = (await response.json()) as { userinfo_endpoint?: unknown };
+
+        return typeof metadata.userinfo_endpoint === 'string' &&
+          metadata.userinfo_endpoint !== ''
+          ? metadata.userinfo_endpoint
+          : null;
+      })
+      .catch(() => null);
+
+    userInfoEndpoints.set(config.issuer, pending);
+  }
+
+  return pending;
+}
+
+/** Fetch standard OIDC profile claims for a session when tokens omit them. */
+async function fetchUserInfo(config: AuthConfig, accessToken: string): Promise<JwtClaims> {
+  try {
+    const endpoint = await userInfoEndpoint(config);
+
+    if (endpoint === null) {
+      return {};
+    }
+
+    const response = await fetch(endpoint, {
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      return {};
+    }
+
+    const claims = (await response.json()) as JwtClaims;
+    return typeof claims === 'object' && claims !== null ? claims : {};
+  } catch {
+    return {};
+  }
+}
+
+function userFromClaims(claims: JwtClaims): AuthUser {
+  return {
+    subject: firstClaim(claims.sub),
+    email: firstClaim(claims.email),
+    name: firstClaim(
+      claims.name,
+      claims.preferred_username,
+      claims.email,
+      claims.nickname,
+      claims.given_name,
+    ),
+  };
+}
+
+function mergeUser(user: AuthUser, profile: AuthUser): AuthUser {
+  return {
+    subject: user.subject ?? profile.subject,
+    email: user.email ?? profile.email,
+    name: user.name ?? profile.name,
+  };
+}
+
+/** Fill missing display claims from OIDC UserInfo when the token lacks them. */
+async function withUserInfo(session: AuthSession, config: AuthConfig): Promise<AuthSession> {
+  if (session.user.name !== undefined) {
+    return session;
+  }
+
+  const claims = await fetchUserInfo(config, session.accessToken);
+  const subject = firstClaim(claims.sub);
+
+  if (
+    subject !== undefined &&
+    session.user.subject !== undefined &&
+    subject !== session.user.subject
+  ) {
+    return session;
+  }
+
+  return {
+    ...session,
+    user: mergeUser(session.user, userFromClaims(claims)),
+  };
 }
 
 /** The current auth configuration; throws when the client was not registered. */
@@ -136,12 +246,9 @@ function decodeJwt(token: string | undefined): JwtClaims {
 }
 
 function userFromTokens(accessToken: string, idToken: string | undefined): AuthUser {
-  const claims = decodeJwt(idToken ?? accessToken);
-  return {
-    subject: claims.sub,
-    email: claims.email,
-    name: claims.name ?? claims.preferred_username,
-  };
+  // Providers put profile claims in the ID token, the access token, or both;
+  // merge them so display labels do not depend on one provider's layout.
+  return userFromClaims({ ...decodeJwt(accessToken), ...decodeJwt(idToken) });
 }
 
 /** Keep only same-origin app paths as post-login destinations. */
@@ -251,6 +358,51 @@ export function subscribeSession(listener: SessionListener): () => void {
 function persistSession(session: AuthSession): void {
   window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   emitSessionChange();
+}
+
+/**
+ * Upgrade a stored session with OIDC UserInfo claims when its tokens only
+ * carry a subject. Safe to call repeatedly; no-ops once a display name exists.
+ */
+export async function resolveSessionUser(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  const session = currentSession();
+
+  if (session === null || session.user.name !== undefined) {
+    return;
+  }
+
+  let config: AuthConfig;
+
+  try {
+    config = authConfig();
+  } catch {
+    return;
+  }
+
+  const enriched = await withUserInfo(session, config);
+
+  if (
+    enriched.user.name === session.user.name &&
+    enriched.user.email === session.user.email
+  ) {
+    return;
+  }
+
+  const latest = currentSession();
+
+  // Do not overwrite a logout or refresh that happened while UserInfo loaded.
+  if (latest === null || latest.accessToken !== session.accessToken) {
+    return;
+  }
+
+  persistSession({
+    ...latest,
+    user: mergeUser(latest.user, enriched.user),
+  });
 }
 
 /** Clear local tokens (does not end the Zitadel SSO session). */
@@ -393,7 +545,9 @@ function sessionFromTokenResponse(
     refreshToken,
     idToken,
     expiresAt: Date.now() + expiresIn * 1000,
-    user: userFromTokens(accessToken, idToken),
+    user: previous === undefined
+      ? userFromTokens(accessToken, idToken)
+      : mergeUser(userFromTokens(accessToken, idToken), previous.user),
   };
 }
 
@@ -511,9 +665,11 @@ export async function handleCallback(
     throw new Error('The token response did not include an access token.');
   }
 
-  persistSession(session);
+  const enriched = await withUserInfo(session, config);
 
-  return { session, returnTo: safeReturnTo(pending.returnTo) };
+  persistSession(enriched);
+
+  return { session: enriched, returnTo: safeReturnTo(pending.returnTo) };
 }
 
 /** Refresh an expiring access token when a refresh token is available. */

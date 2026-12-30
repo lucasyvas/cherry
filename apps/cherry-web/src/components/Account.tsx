@@ -26,7 +26,7 @@ import {
 } from '../lib/browser-api';
 
 import { useDemo } from '../lib/use-demo';
-import { Button, Card, Input, Label } from '../ui';
+import { Button, Card, Input, Label, Select } from '../ui';
 import DemoForm from './DemoForm';
 
 function administrableOrganizations(me: AuthMe | null): AccessibleOrganization[] {
@@ -35,6 +35,19 @@ function administrableOrganizations(me: AuthMe | null): AccessibleOrganization[]
   }
 
   return me.organizations.filter((organization) => me.admin || organization.org_admin);
+}
+
+function IdChip({ label, value }: { label?: string; value: string }) {
+  return (
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-1 font-mono text-xs text-foreground">
+      {label !== undefined && (
+        <span className="font-sans text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">
+          {label}
+        </span>
+      )}
+      <span className="min-w-0 break-all">{value}</span>
+    </span>
+  );
 }
 
 export default function Account() {
@@ -214,7 +227,7 @@ export default function Account() {
 
   if (session === undefined) {
     return (
-      <div className="not-content mx-auto w-full max-w-5xl px-4 py-6">
+      <div className="account-page not-content mx-auto w-full max-w-5xl px-4 py-6">
         <Card className="min-h-48 p-6" />
       </div>
     );
@@ -222,7 +235,7 @@ export default function Account() {
 
   if (session === null) {
     return (
-      <div className="not-content mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">
+      <div className="account-page not-content mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">
         <Card className="flex flex-col items-center gap-3 p-8 text-center">
           <h2 className="text-xl font-semibold tracking-tight">Your Cherry account</h2>
           <p className="max-w-xl text-sm text-muted-foreground">
@@ -239,14 +252,26 @@ export default function Account() {
   }
 
   return (
-    <div className="not-content mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">
-      <Card className="flex flex-col gap-2 p-5">
+    <div className="account-page not-content mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6">
+      <Card className="flex flex-col gap-3 p-5">
         <h2 className="text-xl font-semibold tracking-tight">Your Cherry account</h2>
         {me !== null ? (
-          <p className="text-sm text-muted-foreground">
-            Signed in as <span className="font-mono">{me.subject}</span>. Principal{' '}
-            <span className="font-mono">{me.principal_id}</span>.
-          </p>
+          <dl className="m-0 grid gap-3 sm:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-muted/30 px-3 py-2.5">
+              <dt className="text-xs font-medium text-muted-foreground">
+                Sign-in provider subject
+              </dt>
+              <dd className="m-0">
+                <IdChip value={me.subject} />
+              </dd>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-muted/30 px-3 py-2.5">
+              <dt className="text-xs font-medium text-muted-foreground">Cherry principal ID</dt>
+              <dd className="m-0">
+                <IdChip value={me.principal_id} />
+              </dd>
+            </div>
+          </dl>
         ) : (
           <p className="text-sm text-muted-foreground">
             {loading ? 'Loading your account…' : 'Your account is signed in.'}
@@ -267,23 +292,21 @@ export default function Account() {
         {adminOrgs.length === 0 ? (
           <p className="text-sm text-muted-foreground">You do not administer any organizations yet.</p>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="flex list-none flex-col gap-2 p-0">
             {adminOrgs.map((organization) => (
               <li
                 key={organization.organization_id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-input px-3 py-2 text-sm"
+                className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between"
               >
-                <span>{organization.name}</span>
-                <span className="font-mono text-xs text-muted-foreground">
-                  {organization.organization_id}
-                </span>
+                <span className="min-w-0 break-words font-medium">{organization.name}</span>
+                <IdChip value={organization.organization_id} />
               </li>
             ))}
           </ul>
         )}
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <div className="flex flex-1 flex-col gap-2">
+        <div className="flex flex-col gap-2 border-t border-border/70 pt-4 sm:flex-row sm:items-end">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
             <Label htmlFor="new-organization">New organization name</Label>
             <Input
               id="new-organization"
@@ -325,10 +348,13 @@ export default function Account() {
         {demo !== null && !showDemoForm ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
-              Demo ready in organization <span className="font-mono">{demo.organization_id}</span>{' '}
-              (app <span className="font-mono">{demo.app_id}</span>, database{' '}
-              <span className="font-mono">{demo.database}</span>).
+              Demo ready with the shared catalogue and dataset bound to these resources:
             </p>
+            <div className="flex flex-wrap gap-2">
+              <IdChip label="Organization" value={demo.organization_id} />
+              <IdChip label="App" value={demo.app_id} />
+              <IdChip label="Database" value={demo.database} />
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" onClick={() => window.location.assign('/playground/')}>
                 Open playground
@@ -375,26 +401,31 @@ export default function Account() {
         </div>
 
         {credentialResult !== null ? (
-          <div className="flex flex-col gap-3 rounded-md border border-input p-4">
+          <div className="flex flex-col gap-4 rounded-lg border border-border bg-muted/20 p-4">
             <p className="text-sm font-medium">
               Credential created. Copy the client secret now; it will not be shown again.
             </p>
-            <div className="flex flex-col gap-2 text-sm">
-              <div className="flex flex-col gap-1">
-                <span className="text-muted-foreground">Client ID</span>
-                <code className="break-all rounded bg-muted px-2 py-1">{credentialResult.client_id}</code>
+            <div className="flex flex-col gap-3 text-sm">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Client ID
+                </span>
+                <code className="block w-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">
+                  {credentialResult.client_id}
+                </code>
               </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-muted-foreground">Client secret</span>
-                <code className="break-all rounded bg-muted px-2 py-1">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Client secret
+                </span>
+                <code className="block w-full break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">
                   {credentialResult.client_secret}
                 </code>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Cherry client <span className="font-mono">{credentialResult.cherry_client.id}</span>{' '}
-                bound to subject{' '}
-                <span className="font-mono">{credentialResult.cherry_client.subject}</span>.
-              </p>
+              <div className="flex flex-wrap gap-2">
+                <IdChip label="Cherry client" value={credentialResult.cherry_client.id} />
+                <IdChip label="Subject" value={credentialResult.cherry_client.subject} />
+              </div>
             </div>
             <Button
               type="button"
@@ -409,9 +440,8 @@ export default function Account() {
           <>
             <div className="flex flex-col gap-2">
               <Label htmlFor="credential-organization">Organization</Label>
-              <select
+              <Select
                 id="credential-organization"
-                className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
                 value={credentialOrgId}
                 onChange={(event) => setCredentialOrgId(event.target.value)}
                 disabled={credentialBusy || adminOrgs.length === 0}
@@ -425,7 +455,7 @@ export default function Account() {
                     {organization.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="flex flex-col gap-2">
@@ -434,28 +464,33 @@ export default function Account() {
                 id="credential-name"
                 value={credentialName}
                 onChange={(event) => setCredentialName(event.target.value)}
-                placeholder="Reporting integration"
+                placeholder="Enter client name..."
                 disabled={credentialBusy}
               />
             </div>
 
-            <fieldset className="flex flex-col gap-2">
+            <fieldset className="flex min-w-0 flex-col gap-2 border-0 p-0">
               <legend className="mb-1 text-sm font-medium">Scopes</legend>
-              {scopes.map((scope) => (
-                <label key={scope.name} className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={credentialScopesSelected.has(scope.name)}
-                    onChange={(event) => toggleScope(scope.name, event.target.checked)}
-                    disabled={credentialBusy}
-                  />
-                  <span>
-                    <span className="font-mono">{scope.name}</span>
-                    <span className="block text-xs text-muted-foreground">{scope.description}</span>
-                  </span>
-                </label>
-              ))}
+              <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/20 p-1.5">
+                {scopes.map((scope) => (
+                  <label
+                    key={scope.name}
+                    className="flex items-start gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-muted/40"
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 size-4 shrink-0 accent-foreground"
+                      checked={credentialScopesSelected.has(scope.name)}
+                      onChange={(event) => toggleScope(scope.name, event.target.checked)}
+                      disabled={credentialBusy}
+                    />
+                    <span className="min-w-0">
+                      <span className="font-mono text-xs">{scope.name}</span>
+                      <span className="block text-xs text-muted-foreground">{scope.description}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
             </fieldset>
 
             {credentialError !== null && (

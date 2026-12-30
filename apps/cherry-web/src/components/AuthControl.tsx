@@ -8,7 +8,16 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { getAccessToken, logout, startLogin, subscribeSession } from '../lib/auth';
+import { Menu } from '@base-ui/react/menu';
+
+import {
+  getAccessToken,
+  logout,
+  resolveSessionUser,
+  startLogin,
+  subscribeSession,
+} from '../lib/auth';
+
 import type { AuthSession } from '../lib/auth';
 
 interface State {
@@ -21,6 +30,12 @@ type CopyStatus = 'idle' | 'copied' | 'error';
 
 const buttonClass =
   'cursor-pointer rounded-full border border-[var(--sl-color-gray-5)] px-2.5 py-1 text-xs font-medium text-[var(--sl-color-gray-2)] transition-colors hover:text-[var(--sl-color-white)] disabled:cursor-default disabled:opacity-50';
+
+const pillSegmentClass =
+  'flex cursor-pointer items-center text-[var(--sl-color-gray-2)] no-underline transition-colors hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:text-[var(--sl-color-white)] focus-visible:outline-none focus-visible:text-[var(--sl-color-white)]';
+
+const menuItemClass =
+  'flex cursor-pointer items-center rounded-md px-2.5 py-1.5 text-xs font-medium text-popover-foreground outline-none select-none data-[highlighted]:bg-muted data-[highlighted]:text-foreground';
 
 const copyLabels: Record<CopyStatus, string> = {
   idle: 'Copy token',
@@ -42,6 +57,16 @@ export default function AuthControl() {
       }));
     });
   }, []);
+
+  // Sessions created before the UserInfo fallback only store a subject; fill
+  // the display name once so the generic "Account" label is not stuck forever.
+  useEffect(() => {
+    if (state.session === null || state.session.user.name !== undefined) {
+      return;
+    }
+
+    void resolveSessionUser();
+  }, [state.session?.accessToken, state.session?.user.name]);
 
   useEffect(() => {
     return () => {
@@ -109,20 +134,65 @@ export default function AuthControl() {
     );
   }
 
+  // `name` resolves token or UserInfo claims; email and "Account" cover
+  // providers that do not expose a profile name.
+  const accountLabel = state.session.user.name ?? state.session.user.email ?? 'Account';
+
+  const onAccountPage =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/account');
+
   return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        className={buttonClass}
-        onClick={() => {
-          void copyToken();
-        }}
+    <div className="inline-flex items-stretch overflow-hidden rounded-full border border-[var(--sl-color-gray-5)] text-xs font-medium text-[var(--sl-color-gray-2)]">
+      <a
+        href="/account/"
+        title="Account"
+        aria-current={onAccountPage ? 'page' : undefined}
+        aria-label={`Account: ${accountLabel}`}
+        className={`${pillSegmentClass} max-w-40 truncate px-2.5 py-1`}
       >
-        {copyLabels[copyStatus]}
-      </button>
-      <button type="button" className={buttonClass} onClick={logout}>
-        Log out
-      </button>
+        {accountLabel}
+      </a>
+      <span aria-hidden="true" className="w-px shrink-0 bg-[var(--sl-color-gray-5)]" />
+      <Menu.Root>
+        <Menu.Trigger
+          aria-label="Account menu"
+          className={`${pillSegmentClass} px-1.5 py-1`}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="none"
+            className="size-3.5"
+          >
+            <path
+              d="m5 7.5 5 5 5-5"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner side="bottom" align="end" sideOffset={8} className="z-50">
+            <Menu.Popup className="min-w-40 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
+              <Menu.Item
+                closeOnClick={false}
+                className={menuItemClass}
+                onClick={() => {
+                  void copyToken();
+                }}
+              >
+                {copyLabels[copyStatus]}
+              </Menu.Item>
+              <Menu.Separator className="my-1 h-px bg-border" />
+              <Menu.Item className={menuItemClass} onClick={logout}>
+                Log out
+              </Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
     </div>
   );
 }

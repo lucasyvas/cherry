@@ -2,25 +2,11 @@
 title: Account
 description: Manage organizations, the playground demo, and API client credentials.
 template: splash
+editUrl: false
+prev: false
+next: false
 ---
 
 import Account from '../../components/Account';
 
 <Account client:only="react" />
-
-## Signing in
-
-Use **Log in / Create account** to sign in with the configured identity provider. The same
-session works across the documentation, playground, and account pages.
-
-## Organizations and the demo
-
-After signing in you can create an organization, set up or reset the playground demo with
-your own OpenAI-compatible provider configuration, and open the playground against the
-resulting app.
-
-## API client credentials
-
-API access uses OIDC client credentials. Creating a credential provisions a dedicated machine
-user with the scopes you select and returns its client id and client secret once. The secret
-cannot be retrieved again; create another credential if you lose it.
